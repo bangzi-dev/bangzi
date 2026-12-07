@@ -25,7 +25,7 @@ export default defineConfig({
         // makes the login and overview screens load faster.
         manualChunks(id) {
           if (id.includes("node_modules/recharts") || id.includes("node_modules/d3-")) return "charts";
-          if (id.includes("node_modules/react") || id.includes("node_modules/@radix-ui")) return "vendor";
+          if (id.includes("node_modules/react") || id.includes("node_modules/radix-ui")) return "vendor";
           return undefined;
         },
       },
