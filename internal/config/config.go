@@ -30,15 +30,18 @@ type Config struct {
 	// WorkerBin overrides the executable used to spawn plugin workers.
 	// Empty means re-exec the current executable with `plugin-worker`.
 	WorkerBin string
+	// CookieSecure marks the session cookie Secure. Enable it when the host is
+	// served over HTTPS, which is the normal case behind a reverse proxy.
+	CookieSecure bool
 }
 
 // Defaults returns a Config populated with the documented defaults.
 func Defaults() Config {
 	return Config{
-		HTTPAddr:         ":8080",
-		DataDir:          "./data",
-		LogLevel:         "info",
-		LogFormat:        "text",
+		HTTPAddr:          ":8080",
+		DataDir:           "./data",
+		LogLevel:          "info",
+		LogFormat:         "text",
 		MaxWorkerMemoryMB: 256,
 	}
 }
@@ -52,6 +55,7 @@ func Load() (Config, error) {
 	c.LogFormat = strings.ToLower(env("BANGZI_LOG_FORMAT", c.LogFormat))
 	c.SessionSecret = env("BANGZI_SESSION_SECRET", "")
 	c.WorkerBin = env("BANGZI_WORKER_BIN", "")
+	c.CookieSecure = envBool("BANGZI_COOKIE_SECURE", false)
 
 	if raw := env("BANGZI_WORKER_MEMORY_MB", ""); raw != "" {
 		mb, err := strconv.Atoi(raw)
@@ -89,6 +93,21 @@ func (c Config) EnsureDirs() error {
 		}
 	}
 	return nil
+}
+
+func envBool(key string, fallback bool) bool {
+	raw, ok := os.LookupEnv(key)
+	if !ok || raw == "" {
+		return fallback
+	}
+	switch strings.ToLower(raw) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
 }
 
 func env(key, fallback string) string {

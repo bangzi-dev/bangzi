@@ -136,3 +136,13 @@ func monitorsFromRows(rows []dbgen.Monitor) []model.Monitor {
 	}
 	return out
 }
+
+// GetPushMonitorByToken resolves the push monitor addressed by a heartbeat
+// token.
+func (s *Store) GetPushMonitorByToken(ctx context.Context, token string) (model.Monitor, error) {
+	row, err := s.queries.GetPushMonitorByToken(ctx, token)
+	if err != nil {
+		return model.Monitor{}, wrapNotFound(err)
+	}
+	return monitorFromRow(row), nil
+}

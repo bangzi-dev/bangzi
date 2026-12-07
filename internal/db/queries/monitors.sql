@@ -29,3 +29,6 @@ DELETE FROM monitors WHERE id = ?;
 
 -- name: CountMonitors :one
 SELECT COUNT(*) FROM monitors;
+
+-- name: GetPushMonitorByToken :one
+SELECT * FROM monitors WHERE kind = 'push' AND target = ?;

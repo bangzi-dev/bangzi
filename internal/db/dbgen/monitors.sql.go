@@ -107,6 +107,34 @@ func (q *Queries) GetMonitor(ctx context.Context, id int64) (Monitor, error) {
 	return i, err
 }
 
+const getPushMonitorByToken = `-- name: GetPushMonitorByToken :one
+SELECT id, name, kind, plugin_id, target, config_json, interval_sec, timeout_sec, retries, retry_interval_sec, channel_ids, probe_ids, tags, enabled, created_at, updated_at FROM monitors WHERE kind = 'push' AND target = ?
+`
+
+func (q *Queries) GetPushMonitorByToken(ctx context.Context, target string) (Monitor, error) {
+	row := q.db.QueryRowContext(ctx, getPushMonitorByToken, target)
+	var i Monitor
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Kind,
+		&i.PluginID,
+		&i.Target,
+		&i.ConfigJson,
+		&i.IntervalSec,
+		&i.TimeoutSec,
+		&i.Retries,
+		&i.RetryIntervalSec,
+		&i.ChannelIds,
+		&i.ProbeIds,
+		&i.Tags,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listEnabledMonitors = `-- name: ListEnabledMonitors :many
 SELECT id, name, kind, plugin_id, target, config_json, interval_sec, timeout_sec, retries, retry_interval_sec, channel_ids, probe_ids, tags, enabled, created_at, updated_at FROM monitors WHERE enabled = 1 ORDER BY id
 `
