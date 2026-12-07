@@ -1,4 +1,4 @@
-import { ArrowLeft, Pencil, Play, Trash2 } from "lucide-react";
+import { Activity, ArrowLeft, MapPin, Pencil, Play, Timer, Trash2, type LucideIcon } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from "recharts";
 import { KindTag } from "@/components/kind-tag";
@@ -53,10 +53,13 @@ const FILL: Record<Status, string> = {
 };
 const AXIS_TICK = { fill: "var(--muted-foreground)", fontSize: 11 };
 
-function Metric({ label, value, children }: { label: string; value: string; children?: ReactNode }) {
+function Metric({ label, value, icon: Icon, children }: { label: string; value: string; icon: LucideIcon; children?: ReactNode }) {
   return (
     <Panel className="gap-2 p-5">
-      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Icon className="size-3.5" />
+        {label}
+      </span>
       <span className="num text-2xl font-semibold tracking-tight">{value}</span>
       {children}
     </Panel>
@@ -206,15 +209,15 @@ export function MonitorDetailPage({ id }: { id: number }) {
       {monitor ? (
         <>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Metric label={t("monitors.uptime")} value={card ? formatPercent(card.uptime24h, 2, locale) : "—"}>
+            <Metric icon={Activity} label={t("monitors.uptime")} value={card ? formatPercent(card.uptime24h, 2, locale) : "—"}>
               <StatusMeter ratio={card?.uptime24h ?? 0} status={status} />
             </Metric>
-            <Metric label={t("monitors.latency")} value={formatLatency(card?.avgLatency24h)}>
+            <Metric icon={Timer} label={t("monitors.latency")} value={formatLatency(card?.avgLatency24h)}>
               <span className="text-xs text-muted-foreground">
                 {t("monitors.interval")}: <span className="num">{monitor.intervalSec}</span>
               </span>
             </Metric>
-            <Metric label={t("overview.locations")} value={String(card?.states.length ?? monitor.probeIds.length)}>
+            <Metric icon={MapPin} label={t("overview.locations")} value={String(card?.states.length ?? monitor.probeIds.length)}>
               <span className="truncate font-mono text-xs text-muted-foreground">{probeOptions.join(", ")}</span>
             </Metric>
           </div>

@@ -1,5 +1,6 @@
 import { ArrowRight } from "lucide-react";
 import { useMemo } from "react";
+import { Chip } from "@/components/chip";
 import { KindTag } from "@/components/kind-tag";
 import { Panel } from "@/components/panel";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
@@ -224,7 +225,10 @@ export function OverviewPage() {
           <FleetHero counts={counts} total={tiles.length} meanUptime={meanUptime} openIncidents={openIncidents.length} />
 
           <section className="space-y-3">
-            <h2 className="text-sm font-semibold">{t("overview.incidents")}</h2>
+            <h2 className="flex items-center gap-2 text-sm font-semibold">
+              {t("overview.incidents")}
+              <Chip className="num">{openIncidents.length}</Chip>
+            </h2>
             <Panel className="py-0">
               <IncidentList incidents={openIncidents} monitors={data.monitors} />
             </Panel>
@@ -232,7 +236,10 @@ export function OverviewPage() {
 
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold">{t("overview.monitors")}</h2>
+              <h2 className="flex items-center gap-2 text-sm font-semibold">
+                {t("overview.monitors")}
+                <Chip className="num">{tiles.length}</Chip>
+              </h2>
               <a
                 href={routeHref({ name: "monitors" })}
                 className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"

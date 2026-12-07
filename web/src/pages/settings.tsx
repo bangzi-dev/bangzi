@@ -1,4 +1,4 @@
-import { Check, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
+import { Check, Copy, Globe, KeyRound, Plus, Radio, SlidersHorizontal, Trash2, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
@@ -29,6 +29,15 @@ import { toast } from "sonner";
 import { DANGER_ACTION } from "@/lib/styles";
 
 const DEFAULT_THEME = "default";
+
+function PanelTitle({ icon: Icon, children }: { icon: LucideIcon; children: React.ReactNode }) {
+  return (
+    <CardTitle className="flex items-center gap-2">
+      <Icon className="size-4 text-muted-foreground" />
+      {children}
+    </CardTitle>
+  );
+}
 
 function timeZones(): string[] {
   const supported = (Intl as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf;
@@ -170,7 +179,7 @@ export function SettingsPage() {
         <form className="grid gap-4 lg:grid-cols-2" onSubmit={save}>
           <Panel>
             <CardHeader>
-              <CardTitle>{t("settings.general")}</CardTitle>
+              <PanelTitle icon={SlidersHorizontal}>{t("settings.general")}</PanelTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <Field>
@@ -229,7 +238,7 @@ export function SettingsPage() {
 
           <Panel>
             <CardHeader>
-              <CardTitle>{t("settings.statusPage")}</CardTitle>
+              <PanelTitle icon={Globe}>{t("settings.statusPage")}</PanelTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <div className="flex items-center justify-between gap-3">
@@ -281,7 +290,7 @@ export function SettingsPage() {
 
       <Panel>
         <CardHeader>
-          <CardTitle>{t("settings.password")}</CardTitle>
+          <PanelTitle icon={KeyRound}>{t("settings.password")}</PanelTitle>
         </CardHeader>
         <CardContent>
           <form className="grid gap-3 sm:grid-cols-3" onSubmit={changePassword}>
@@ -333,7 +342,7 @@ export function SettingsPage() {
 
       <Panel className="gap-0 py-0">
         <CardHeader className="border-b py-4">
-          <CardTitle>{t("settings.probes")}</CardTitle>
+          <PanelTitle icon={Radio}>{t("settings.probes")}</PanelTitle>
           <CardDescription>{t("settings.probesHint")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 py-5">

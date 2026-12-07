@@ -1,6 +1,7 @@
 import { Pencil, Plus, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ChannelForm } from "@/components/channel-form";
+import { Chip } from "@/components/chip";
 import { Panel } from "@/components/panel";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import {
@@ -13,7 +14,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -130,11 +130,11 @@ export function ChannelsPage() {
                     <TableCell className="font-medium">{channel.name}</TableCell>
                     <TableCell>
                       {channel.type === "webhook" ? (
-                        <Badge variant="secondary">{t("channels.typeWebhook")}</Badge>
+                        <Chip>{t("channels.typeWebhook")}</Chip>
                       ) : (
-                        <Badge variant="default" className="font-mono">
+                        <Chip variant="ink" className="font-mono">
                           {channel.pluginId}
-                        </Badge>
+                        </Chip>
                       )}
                     </TableCell>
                     <TableCell>

@@ -1,5 +1,6 @@
 import { Download, ExternalLink, RotateCcw, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { Chip } from "@/components/chip";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { Panel } from "@/components/panel";
 import {
@@ -12,7 +13,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -38,9 +38,9 @@ function kindLabel(t: (key: TranslationKey) => string, kind: string): string {
 
 function SourceBadge({ source }: { source: string }) {
   const { t } = useI18n();
-  if (source === "official") return <Badge variant="default">{t("plugins.official")}</Badge>;
-  if (source === "community") return <Badge variant="secondary">{t("plugins.community")}</Badge>;
-  return <Badge variant="outline">{t("plugins.local")}</Badge>;
+  if (source === "official") return <Chip variant="ink">{t("plugins.official")}</Chip>;
+  if (source === "community") return <Chip>{t("plugins.community")}</Chip>;
+  return <Chip>{t("plugins.local")}</Chip>;
 }
 
 function PermissionList({ permissions }: { permissions: string[] }) {
