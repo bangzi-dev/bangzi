@@ -15,6 +15,15 @@ type CheckResult struct {
 	Message    string `json:"message"`
 }
 
+type ConfigSecret struct {
+	OwnerType  string `json:"owner_type"`
+	OwnerID    int64  `json:"owner_id"`
+	Key        string `json:"key"`
+	Ciphertext string `json:"ciphertext"`
+	CreatedAt  string `json:"created_at"`
+	UpdatedAt  string `json:"updated_at"`
+}
+
 type Incident struct {
 	ID                  int64   `json:"id"`
 	MonitorID           int64   `json:"monitor_id"`

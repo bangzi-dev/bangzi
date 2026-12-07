@@ -73,9 +73,17 @@ func (s *Store) UpdateChannel(ctx context.Context, ch model.NotificationChannel)
 	})
 }
 
-// DeleteChannel removes a channel.
+// DeleteChannel removes a channel together with its stored secrets.
 func (s *Store) DeleteChannel(ctx context.Context, id int64) error {
-	return s.queries.DeleteChannel(ctx, id)
+	return s.WithTx(ctx, func(q *dbgen.Queries) error {
+		if err := q.DeleteConfigSecretsForOwner(ctx, dbgen.DeleteConfigSecretsForOwnerParams{
+			OwnerType: SecretOwnerChannel,
+			OwnerID:   id,
+		}); err != nil {
+			return fmt.Errorf("delete channel secrets: %w", err)
+		}
+		return q.DeleteChannel(ctx, id)
+	})
 }
 
 func channelFromRow(row dbgen.NotificationChannel) model.NotificationChannel {

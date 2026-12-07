@@ -98,9 +98,18 @@ func (s *Store) SetMonitorEnabled(ctx context.Context, id int64, enabled bool) e
 	})
 }
 
-// DeleteMonitor removes a monitor and everything cascading from it.
+// DeleteMonitor removes a monitor and everything cascading from it, including
+// the secrets stored outside its configuration document.
 func (s *Store) DeleteMonitor(ctx context.Context, id int64) error {
-	return s.queries.DeleteMonitor(ctx, id)
+	return s.WithTx(ctx, func(q *dbgen.Queries) error {
+		if err := q.DeleteConfigSecretsForOwner(ctx, dbgen.DeleteConfigSecretsForOwnerParams{
+			OwnerType: SecretOwnerMonitor,
+			OwnerID:   id,
+		}); err != nil {
+			return fmt.Errorf("delete monitor secrets: %w", err)
+		}
+		return q.DeleteMonitor(ctx, id)
+	})
 }
 
 // CountMonitors returns the total number of monitors.
