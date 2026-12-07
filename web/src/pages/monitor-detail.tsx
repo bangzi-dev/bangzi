@@ -257,7 +257,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
               {buckets.length === 0 ? (
                 <EmptyBlock className="border-0" message={t("monitors.noResults")} />
               ) : (
-                <ChartContainer config={chartConfig} className="h-32">
+                <ChartContainer config={chartConfig} className="aspect-auto h-32 w-full">
                   <BarChart data={buckets} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barCategoryGap={1}>
                     <CartesianGrid vertical={false} strokeDasharray="2 2" />
                     <XAxis dataKey="start" tickFormatter={(value: string) => formatTime(value, locale)} minTickGap={32} tickLine={false} axisLine={false} />
@@ -289,7 +289,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
               {buckets.length === 0 ? (
                 <EmptyBlock className="border-0" message={t("monitors.noResults")} />
               ) : (
-                <ChartContainer config={chartConfig} className="h-52">
+                <ChartContainer config={chartConfig} className="aspect-auto h-52 w-full">
                   <AreaChart data={buckets} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                     <CartesianGrid vertical={false} strokeDasharray="2 2" />
                     <XAxis dataKey="start" tickFormatter={(value: string) => formatTime(value, locale)} minTickGap={32} tickLine={false} axisLine={false} />
