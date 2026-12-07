@@ -1,0 +1,443 @@
+// Package scheduler runs monitor checks on their intervals and turns the
+// results into state transitions, incidents and notifications.
+//
+// The local checker is modelled as one probe among several: results arriving
+// from remote probes are processed by the same code path, which is what keeps
+// the multi-location extension a configuration change rather than a rewrite.
+package scheduler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/bangzi-dev/bangzi/internal/checker"
+	"github.com/bangzi-dev/bangzi/internal/model"
+	"github.com/bangzi-dev/bangzi/internal/store"
+)
+
+// CheckRunner executes a check plugin. The plugin runtime implements it.
+type CheckRunner interface {
+	Check(ctx context.Context, pluginID, target string, cfg json.RawMessage) (model.CheckOutcome, error)
+}
+
+// CheckerRegistry resolves a monitor kind to its checker.
+type CheckerRegistry interface {
+	Get(kind model.MonitorKind) (checker.Checker, bool)
+}
+
+// EventSink receives the events produced by state transitions.
+type EventSink interface {
+	Dispatch(ctx context.Context, channelIDs []int64, event model.Event)
+}
+
+// ProbeLabeller resolves a probe id to the location label shown to users.
+type ProbeLabeller func(ctx context.Context, probeID string) string
+
+// Options configures a Scheduler.
+type Options struct {
+	Logger   *slog.Logger
+	Labeller ProbeLabeller
+	// Now is overridable for tests.
+	Now func() time.Time
+	// MinInterval and MaxInterval bound what a monitor may configure.
+	MinInterval time.Duration
+	MaxInterval time.Duration
+}
+
+// Scheduler owns the per-monitor check loops.
+type Scheduler struct {
+	store      *store.Store
+	registry   CheckerRegistry
+	dispatcher EventSink
+	plugins    CheckRunner
+	logger     *slog.Logger
+	labeller   ProbeLabeller
+	now        func() time.Time
+	minGap     time.Duration
+	maxGap     time.Duration
+
+	mu   sync.Mutex
+	jobs map[int64]context.CancelFunc
+	wg   sync.WaitGroup
+}
+
+// New builds a Scheduler. plugins may be nil when check plugins are not
+// installed; a monitor using one then fails with a clear message.
+func New(st *store.Store, registry CheckerRegistry, dispatcher EventSink, plugins CheckRunner, opts Options) *Scheduler {
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	if opts.MinInterval <= 0 {
+		opts.MinInterval = 10 * time.Second
+	}
+	if opts.MaxInterval <= 0 {
+		opts.MaxInterval = 24 * time.Hour
+	}
+	return &Scheduler{
+		store:      st,
+		registry:   registry,
+		dispatcher: dispatcher,
+		plugins:    plugins,
+		logger:     opts.Logger,
+		labeller:   opts.Labeller,
+		now:        opts.Now,
+		minGap:     opts.MinInterval,
+		maxGap:     opts.MaxInterval,
+		jobs:       make(map[int64]context.CancelFunc),
+	}
+}
+
+// Start launches a loop for every enabled monitor.
+func (s *Scheduler) Start(ctx context.Context) error {
+	return s.Reload(ctx)
+}
+
+// Stop cancels every loop and waits for the in-flight checks to finish.
+func (s *Scheduler) Stop() {
+	s.mu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(s.jobs))
+	for _, cancel := range s.jobs {
+		cancels = append(cancels, cancel)
+	}
+	s.jobs = make(map[int64]context.CancelFunc)
+	s.mu.Unlock()
+
+	for _, cancel := range cancels {
+		cancel()
+	}
+	s.wg.Wait()
+}
+
+// Reload reconciles the running loops with the monitors currently stored.
+// It is safe to call after any monitor create, update, delete or enable.
+func (s *Scheduler) Reload(ctx context.Context) error {
+	monitors, err := s.store.ListEnabledMonitors(ctx)
+	if err != nil {
+		return fmt.Errorf("load monitors: %w", err)
+	}
+	wanted := make(map[int64]model.Monitor, len(monitors))
+	for _, m := range monitors {
+		wanted[m.ID] = m
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for id, cancel := range s.jobs {
+		if _, ok := wanted[id]; !ok {
+			cancel()
+			delete(s.jobs, id)
+		}
+	}
+	for id := range wanted {
+		if _, running := s.jobs[id]; running {
+			continue
+		}
+		loopCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		s.jobs[id] = cancel
+		s.wg.Add(1)
+		go func(monitorID int64) {
+			defer s.wg.Done()
+			s.loop(loopCtx, monitorID)
+		}(id)
+	}
+	return nil
+}
+
+// TriggerNow runs one immediate check for a monitor.
+func (s *Scheduler) TriggerNow(ctx context.Context, monitorID int64) error {
+	m, err := s.store.GetMonitor(ctx, monitorID)
+	if err != nil {
+		return err
+	}
+	outcome := s.execute(ctx, m)
+	return s.process(ctx, m, model.LocalProbeID, outcome)
+}
+
+func (s *Scheduler) loop(ctx context.Context, monitorID int64) {
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+
+		m, err := s.store.GetMonitor(ctx, monitorID)
+		if err != nil {
+			if !errors.Is(err, store.ErrNotFound) {
+				s.logger.Error("load monitor for check", "monitor", monitorID, "error", err)
+			}
+			return
+		}
+		if !m.Enabled {
+			return
+		}
+
+		outcome := s.execute(ctx, m)
+		if err := s.process(ctx, m, model.LocalProbeID, outcome); err != nil {
+			s.logger.Error("process check result", "monitor", monitorID, "error", err)
+		}
+
+		timer.Reset(s.nextDelay(ctx, m))
+	}
+}
+
+// nextDelay shortens the gap while a monitor is failing so that both the
+// retry threshold and recovery are detected sooner than the normal interval.
+func (s *Scheduler) nextDelay(ctx context.Context, m model.Monitor) time.Duration {
+	interval := clampDuration(time.Duration(m.IntervalSec)*time.Second, s.minGap, s.maxGap)
+	retry := clampDuration(time.Duration(m.RetryIntervalSec)*time.Second, s.minGap, interval)
+
+	state, err := s.store.GetMonitorState(ctx, m.ID, model.LocalProbeID)
+	if err != nil || state.ConsecutiveFailures == 0 {
+		return interval
+	}
+	return retry
+}
+
+func (s *Scheduler) execute(ctx context.Context, m model.Monitor) model.CheckOutcome {
+	timeout := time.Duration(m.TimeoutSec) * time.Second
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+
+	switch m.Kind {
+	case model.KindPush:
+		return s.evaluatePush(ctx, m)
+	case model.KindPlugin:
+		if s.plugins == nil {
+			return model.CheckOutcome{OK: false, Message: "check plugins are not available"}
+		}
+		checkCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		outcome, err := s.plugins.Check(checkCtx, m.PluginID, m.Target, m.Config)
+		if err != nil {
+			return model.CheckOutcome{OK: false, Message: err.Error()}
+		}
+		return outcome
+	default:
+		impl, ok := s.registry.Get(m.Kind)
+		if !ok {
+			return model.CheckOutcome{OK: false, Message: fmt.Sprintf("no checker for kind %q", m.Kind)}
+		}
+		checkCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		result := impl.Check(checkCtx, checker.Request{
+			MonitorID: m.ID,
+			Kind:      m.Kind,
+			Address:   m.Target,
+			Options:   m.Config,
+			Timeout:   timeout,
+		})
+		return model.CheckOutcome{
+			OK:         result.OK,
+			LatencyMs:  result.LatencyMs,
+			StatusCode: result.StatusCode,
+			Message:    result.Message,
+		}
+	}
+}
+
+// evaluatePush treats an external heartbeat as the check: a push monitor is
+// down when no ping arrived within its interval.
+func (s *Scheduler) evaluatePush(ctx context.Context, m model.Monitor) model.CheckOutcome {
+	interval := clampDuration(time.Duration(m.IntervalSec)*time.Second, s.minGap, s.maxGap)
+	lastPing, _, err := s.store.GetPushPing(ctx, m.ID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return model.CheckOutcome{OK: false, Message: "no heartbeat received yet"}
+		}
+		return model.CheckOutcome{OK: false, Message: err.Error()}
+	}
+	age := s.now().Sub(lastPing)
+	if age > interval {
+		return model.CheckOutcome{
+			OK:      false,
+			Message: fmt.Sprintf("last heartbeat %s ago, expected one every %s", age.Round(time.Second), interval),
+		}
+	}
+	return model.CheckOutcome{OK: true, Message: fmt.Sprintf("last heartbeat %s ago", age.Round(time.Second))}
+}
+
+// ProcessResult records an outcome produced elsewhere — a remote probe, or a
+// caller that already ran the check — and applies the same state machine.
+func (s *Scheduler) ProcessResult(ctx context.Context, m model.Monitor, probeID string, outcome model.CheckOutcome) error {
+	return s.process(ctx, m, probeID, outcome)
+}
+
+func (s *Scheduler) process(ctx context.Context, m model.Monitor, probeID string, outcome model.CheckOutcome) error {
+	now := s.now().UTC()
+
+	result := model.CheckResult{
+		MonitorID:  m.ID,
+		ProbeID:    probeID,
+		At:         now,
+		OK:         outcome.OK,
+		StatusCode: outcome.StatusCode,
+		Message:    outcome.Message,
+	}
+	if outcome.LatencyMs > 0 {
+		latency := outcome.LatencyMs
+		result.LatencyMs = &latency
+	}
+	if err := s.store.InsertCheckResult(ctx, result); err != nil {
+		return fmt.Errorf("record check result: %w", err)
+	}
+
+	previous, err := s.store.GetMonitorState(ctx, m.ID, probeID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return fmt.Errorf("load monitor state: %w", err)
+	}
+
+	next := model.MonitorState{
+		MonitorID:   m.ID,
+		ProbeID:     probeID,
+		LastCheckAt: &now,
+		LastMessage: outcome.Message,
+	}
+	if result.LatencyMs != nil {
+		next.LastLatencyMs = result.LatencyMs
+	}
+
+	if outcome.OK {
+		next.Status = model.StatusUp
+		next.ConsecutiveFailures = 0
+	} else {
+		next.ConsecutiveFailures = previous.ConsecutiveFailures + 1
+		next.Status = previous.Status
+		if next.Status == model.StatusPending {
+			next.Status = model.StatusUp
+		}
+		retries := m.Retries
+		if retries < 1 {
+			retries = 1
+		}
+		if next.ConsecutiveFailures >= retries {
+			next.Status = model.StatusDown
+		}
+	}
+
+	if err := s.store.UpsertMonitorState(ctx, next); err != nil {
+		return fmt.Errorf("save monitor state: %w", err)
+	}
+
+	return s.reconcileIncident(ctx, m, probeID, previous, next, outcome, now)
+}
+
+func (s *Scheduler) reconcileIncident(
+	ctx context.Context,
+	m model.Monitor,
+	probeID string,
+	previous, next model.MonitorState,
+	outcome model.CheckOutcome,
+	now time.Time,
+) error {
+	switch {
+	case next.Status == model.StatusDown && previous.Status != model.StatusDown:
+		incident := model.Incident{
+			MonitorID:           m.ID,
+			ProbeID:             probeID,
+			StartedAt:           now,
+			ConsecutiveFailures: next.ConsecutiveFailures,
+			LastError:           outcome.Message,
+		}
+		if _, err := s.store.CreateIncident(ctx, incident); err != nil {
+			return fmt.Errorf("open incident: %w", err)
+		}
+		s.emit(ctx, m, probeID, model.EventDown, outcome, &incident, now)
+
+	case next.Status == model.StatusDown:
+		open, err := s.store.GetOpenIncident(ctx, m.ID, probeID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil
+			}
+			return fmt.Errorf("load open incident: %w", err)
+		}
+		if err := s.store.UpdateIncidentFailures(ctx, open.ID, next.ConsecutiveFailures, outcome.Message); err != nil {
+			return fmt.Errorf("update incident: %w", err)
+		}
+
+	case next.Status == model.StatusUp && previous.Status == model.StatusDown:
+		open, err := s.store.GetOpenIncident(ctx, m.ID, probeID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("load open incident: %w", err)
+		}
+		if err == nil {
+			if err := s.store.ResolveIncident(ctx, open.ID, now); err != nil {
+				return fmt.Errorf("resolve incident: %w", err)
+			}
+			s.emit(ctx, m, probeID, model.EventRecovered, outcome, &open, now)
+		}
+	}
+	return nil
+}
+
+func (s *Scheduler) emit(
+	ctx context.Context,
+	m model.Monitor,
+	probeID string,
+	eventType model.EventType,
+	outcome model.CheckOutcome,
+	incident *model.Incident,
+	now time.Time,
+) {
+	if s.dispatcher == nil || len(m.ChannelIDs) == 0 {
+		return
+	}
+
+	event := model.Event{
+		Type: eventType,
+		Monitor: model.EventMonitor{
+			ID:   m.ID,
+			Name: m.Name,
+			URL:  m.Target,
+			Kind: m.Kind,
+		},
+		Check: model.EventCheck{
+			Status:     string(model.StatusUp),
+			StatusCode: outcome.StatusCode,
+			Error:      outcome.Message,
+		},
+		OccurredAt: now,
+	}
+	if eventType == model.EventDown {
+		event.Check.Status = string(model.StatusDown)
+	}
+	if outcome.LatencyMs > 0 {
+		latency := outcome.LatencyMs
+		event.Check.LatencyMs = &latency
+	}
+	if incident != nil {
+		event.Incident = &model.EventIncident{
+			StartedAt:           incident.StartedAt,
+			ConsecutiveFailures: incident.ConsecutiveFailures,
+		}
+	}
+	if probeID != model.LocalProbeID && s.labeller != nil {
+		event.Probe = s.labeller(ctx, probeID)
+	}
+
+	s.dispatcher.Dispatch(ctx, m.ChannelIDs, event)
+}
+
+func clampDuration(value, low, high time.Duration) time.Duration {
+	if value < low {
+		return low
+	}
+	if value > high {
+		return high
+	}
+	return value
+}
