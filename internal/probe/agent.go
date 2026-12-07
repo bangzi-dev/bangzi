@@ -1,0 +1,442 @@
+package probe
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bangzi-dev/bangzi/internal/checker"
+	"github.com/bangzi-dev/bangzi/internal/model"
+	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
+	"github.com/bangzi-dev/bangzi/internal/plugin/market"
+)
+
+// CheckRunner executes a check plugin locally on the probe.
+type CheckRunner interface {
+	Check(ctx context.Context, pluginID, target string, cfg json.RawMessage) (model.CheckOutcome, error)
+}
+
+// AgentOptions configures a probe agent.
+type AgentOptions struct {
+	ServerURL string
+	Token     string
+	Name      string
+	Location  string
+	Version   string
+	DataDir   string
+	Logger    *slog.Logger
+	// Plugins runs check plugins; nil disables plugin-backed monitors.
+	Plugins CheckRunner
+	// Registry resolves built-in check kinds.
+	Registry *checker.Registry
+	// PollInterval is used when the event stream is unavailable.
+	PollInterval time.Duration
+	// FlushInterval is how often buffered results are uploaded.
+	FlushInterval time.Duration
+	// OnConfigApplied runs after the assignment has been applied, which is
+	// where the host records newly installed plugins.
+	OnConfigApplied func(ctx context.Context) error
+}
+
+// Agent runs checks for one probe and reports the results.
+type Agent struct {
+	opts    AgentOptions
+	client  *Client
+	buffer  *Buffer
+	logger  *slog.Logger
+	mu      sync.Mutex
+	running map[int64]context.CancelFunc
+	specs   map[int64]MonitorSpec
+	wg      sync.WaitGroup
+}
+
+// NewAgent builds an agent and opens its result buffer.
+func NewAgent(opts AgentOptions) (*Agent, error) {
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
+	}
+	if opts.Registry == nil {
+		opts.Registry = checker.NewRegistry()
+	}
+	if opts.PollInterval <= 0 {
+		opts.PollInterval = 30 * time.Second
+	}
+	if opts.FlushInterval <= 0 {
+		opts.FlushInterval = 5 * time.Second
+	}
+	if err := os.MkdirAll(filepath.Join(opts.DataDir, "plugins"), 0o750); err != nil {
+		return nil, fmt.Errorf("create probe data directory: %w", err)
+	}
+
+	buffer, err := OpenBuffer(filepath.Join(opts.DataDir, "results.jsonl"))
+	if err != nil {
+		return nil, err
+	}
+	return &Agent{
+		opts:    opts,
+		client:  NewClient(opts.ServerURL, opts.Token, opts.Logger),
+		buffer:  buffer,
+		logger:  opts.Logger,
+		running: map[int64]context.CancelFunc{},
+		specs:   map[int64]MonitorSpec{},
+	}, nil
+}
+
+// Run keeps the probe connected until ctx is cancelled.
+func (a *Agent) Run(ctx context.Context) error {
+	handshake, err := a.handshakeWithRetry(ctx)
+	if err != nil {
+		return err
+	}
+	a.logger.Info("registered with the server",
+		"probe", handshake.ProbeID, "location", handshake.Location, "server", handshake.ServerVersion)
+
+	if handshake.HeartbeatSec > 0 {
+		a.opts.PollInterval = time.Duration(handshake.HeartbeatSec) * time.Second
+	}
+
+	a.wg.Add(1)
+	go a.flushLoop(ctx)
+
+	// The stream is preferred; whenever it breaks the loop falls back to
+	// polling, so a proxy that buffers responses cannot stop the probe.
+	for ctx.Err() == nil {
+		if err := a.refresh(ctx); err != nil {
+			a.logger.Warn("could not refresh the assignment", "error", err)
+		}
+
+		streamCtx, cancelStream := context.WithCancel(ctx)
+		changed := make(chan struct{}, 1)
+		streamDone := make(chan struct{})
+		go func() {
+			defer close(streamDone)
+			if err := a.client.Stream(streamCtx, func(string) {
+				select {
+				case changed <- struct{}{}:
+				default:
+				}
+			}); err != nil && streamCtx.Err() == nil {
+				a.logger.Debug("event stream closed", "error", err)
+			}
+		}()
+
+		select {
+		case <-ctx.Done():
+		case <-changed:
+		case <-streamDone:
+		}
+		cancelStream()
+		<-streamDone
+
+		if ctx.Err() != nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(a.opts.PollInterval):
+		}
+	}
+
+	a.stopAll()
+	a.wg.Wait()
+	return nil
+}
+
+func (a *Agent) handshakeWithRetry(ctx context.Context) (HandshakeResponse, error) {
+	backoff := time.Second
+	for {
+		response, err := a.client.Handshake(ctx, HandshakeRequest{
+			Name:            a.opts.Name,
+			Location:        a.opts.Location,
+			Version:         a.opts.Version,
+			ProtocolVersion: ProtocolVersion,
+		})
+		if err == nil {
+			return response, nil
+		}
+		if ctx.Err() != nil {
+			return HandshakeResponse{}, ctx.Err()
+		}
+		a.logger.Warn("handshake failed, retrying", "error", err, "retryIn", backoff)
+		select {
+		case <-ctx.Done():
+			return HandshakeResponse{}, ctx.Err()
+		case <-time.After(backoff):
+		}
+		if backoff < 30*time.Second {
+			backoff *= 2
+		}
+	}
+}
+
+// refresh pulls the assignment and reconciles the running checks with it.
+func (a *Agent) refresh(ctx context.Context) error {
+	cfg, err := a.client.Config(ctx)
+	if err != nil {
+		return err
+	}
+
+	for _, spec := range cfg.Plugins {
+		if err := a.ensurePlugin(ctx, spec); err != nil {
+			a.logger.Error("could not install a check plugin", "plugin", spec.ID, "error", err)
+		}
+	}
+	a.reconcile(ctx, cfg.Monitors)
+
+	if a.opts.OnConfigApplied != nil {
+		if err := a.opts.OnConfigApplied(ctx); err != nil {
+			a.logger.Error("post-assignment hook failed", "error", err)
+		}
+	}
+	return nil
+}
+
+func (a *Agent) reconcile(ctx context.Context, monitors []MonitorSpec) {
+	wanted := make(map[int64]MonitorSpec, len(monitors))
+	for _, spec := range monitors {
+		wanted[spec.ID] = spec
+	}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	for id, cancel := range a.running {
+		if _, ok := wanted[id]; !ok {
+			cancel()
+			delete(a.running, id)
+			delete(a.specs, id)
+		}
+	}
+	for id, spec := range wanted {
+		if current, ok := a.specs[id]; ok && sameSpec(current, spec) {
+			continue
+		}
+		if cancel, ok := a.running[id]; ok {
+			cancel()
+		}
+		loopCtx, cancel := context.WithCancel(ctx)
+		a.running[id] = cancel
+		a.specs[id] = spec
+		a.wg.Add(1)
+		go func(spec MonitorSpec) {
+			defer a.wg.Done()
+			a.runMonitor(loopCtx, spec)
+		}(spec)
+	}
+}
+
+// sameSpec reports whether a monitor assignment is unchanged, so a poll that
+// returns the same list does not restart every check loop.
+func sameSpec(a, b MonitorSpec) bool {
+	return a.ID == b.ID &&
+		a.Kind == b.Kind &&
+		a.PluginID == b.PluginID &&
+		a.Target == b.Target &&
+		a.IntervalSec == b.IntervalSec &&
+		a.TimeoutSec == b.TimeoutSec &&
+		string(a.Config) == string(b.Config)
+}
+
+func (a *Agent) stopAll() {
+	a.mu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(a.running))
+	for _, cancel := range a.running {
+		cancels = append(cancels, cancel)
+	}
+	a.running = map[int64]context.CancelFunc{}
+	a.specs = map[int64]MonitorSpec{}
+	a.mu.Unlock()
+
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+func (a *Agent) runMonitor(ctx context.Context, spec MonitorSpec) {
+	interval := time.Duration(spec.IntervalSec) * time.Second
+	if interval < 10*time.Second {
+		interval = 10 * time.Second
+	}
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+
+		outcome := a.execute(ctx, spec)
+		result := Result{
+			MonitorID:  spec.ID,
+			At:         time.Now().UTC(),
+			OK:         outcome.OK,
+			LatencyMs:  outcome.LatencyMs,
+			StatusCode: outcome.StatusCode,
+			Message:    outcome.Message,
+		}
+		if err := a.buffer.Add(result); err != nil {
+			a.logger.Error("could not buffer a result", "monitor", spec.ID, "error", err)
+		}
+		timer.Reset(interval)
+	}
+}
+
+func (a *Agent) execute(ctx context.Context, spec MonitorSpec) model.CheckOutcome {
+	timeout := time.Duration(spec.TimeoutSec) * time.Second
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+
+	if model.MonitorKind(spec.Kind) == model.KindPlugin {
+		if a.opts.Plugins == nil {
+			return model.CheckOutcome{OK: false, Message: "check plugins are not available on this probe"}
+		}
+		checkCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		outcome, err := a.opts.Plugins.Check(checkCtx, spec.PluginID, spec.Target, spec.Config)
+		if err != nil {
+			return model.CheckOutcome{OK: false, Message: err.Error()}
+		}
+		return outcome
+	}
+
+	impl, ok := a.opts.Registry.Get(model.MonitorKind(spec.Kind))
+	if !ok {
+		return model.CheckOutcome{OK: false, Message: fmt.Sprintf("this probe cannot run checks of kind %q", spec.Kind)}
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	result := impl.Check(checkCtx, checker.Request{
+		MonitorID: spec.ID,
+		Kind:      model.MonitorKind(spec.Kind),
+		Address:   spec.Target,
+		Options:   spec.Config,
+		Timeout:   timeout,
+	})
+	return model.CheckOutcome{
+		OK:         result.OK,
+		LatencyMs:  result.LatencyMs,
+		StatusCode: result.StatusCode,
+		Message:    result.Message,
+	}
+}
+
+func (a *Agent) flushLoop(ctx context.Context) {
+	defer a.wg.Done()
+	ticker := time.NewTicker(a.opts.FlushInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		a.flush(ctx)
+	}
+}
+
+// flush uploads buffered results, oldest first, and only drops the ones the
+// server accepted.
+func (a *Agent) flush(ctx context.Context) {
+	for {
+		batch := a.buffer.Peek(500)
+		if len(batch) == 0 {
+			return
+		}
+		accepted, err := a.client.SubmitResults(ctx, batch)
+		if err != nil {
+			a.logger.Debug("could not upload results", "error", err, "buffered", a.buffer.Len())
+			return
+		}
+		if accepted <= 0 {
+			// The server refused every result in this batch; retrying forever
+			// would stall the queue behind something it will never take.
+			if err := a.buffer.Commit(len(batch)); err != nil {
+				a.logger.Error("could not discard rejected results", "error", err)
+			}
+			a.logger.Warn("server rejected a batch of results", "count", len(batch))
+			return
+		}
+		if err := a.buffer.Commit(accepted); err != nil {
+			a.logger.Error("could not commit uploaded results", "error", err)
+			return
+		}
+	}
+}
+
+// ensurePlugin downloads and installs a check plugin the server assigned.
+func (a *Agent) ensurePlugin(ctx context.Context, spec PluginSpec) error {
+	if !manifestIDPattern(spec.ID) {
+		return fmt.Errorf("invalid plugin id %q", spec.ID)
+	}
+	dir := filepath.Join(a.opts.DataDir, "plugins", spec.ID)
+	if installed, err := manifest.Load(dir); err == nil && installed.Version == spec.Version {
+		return nil
+	}
+
+	payload, version, integrity, err := a.client.FetchPlugin(ctx, spec.ID)
+	if err != nil {
+		return err
+	}
+	if err := verifyPluginIntegrity(payload, integrity); err != nil {
+		return err
+	}
+
+	staged := dir + ".staging"
+	if err := os.RemoveAll(staged); err != nil {
+		return fmt.Errorf("clear staging: %w", err)
+	}
+	if err := market.UnpackFlat(payload, staged); err != nil {
+		os.RemoveAll(staged)
+		return err
+	}
+
+	if err := os.RemoveAll(dir); err != nil {
+		os.RemoveAll(staged)
+		return fmt.Errorf("remove previous plugin: %w", err)
+	}
+	if err := os.Rename(staged, dir); err != nil {
+		os.RemoveAll(staged)
+		return fmt.Errorf("activate plugin: %w", err)
+	}
+	a.logger.Info("installed check plugin", "plugin", spec.ID, "version", version)
+	return nil
+}
+
+func verifyPluginIntegrity(payload []byte, integrity string) error {
+	digest, ok := strings.CutPrefix(integrity, "sha256-")
+	if !ok {
+		return fmt.Errorf("server sent no usable integrity hash for the plugin")
+	}
+	sum := sha256.Sum256(payload)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), digest) {
+		return fmt.Errorf("downloaded plugin does not match its integrity hash")
+	}
+	return nil
+}
+
+func manifestIDPattern(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for i, r := range id {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+		case r == '-' && i > 0:
+		default:
+			return false
+		}
+	}
+	return true
+}

@@ -313,11 +313,13 @@ func (s *Server) validateMonitor(r *http.Request, m model.Monitor) error {
 }
 
 func (s *Server) reloadScheduler(r *http.Request) {
-	if s.deps.Scheduler == nil {
-		return
+	if s.deps.Scheduler != nil {
+		if err := s.deps.Scheduler.Reload(r.Context()); err != nil {
+			s.deps.Logger.Error("reload scheduler", "error", err)
+		}
 	}
-	if err := s.deps.Scheduler.Reload(r.Context()); err != nil {
-		s.deps.Logger.Error("reload scheduler", "error", err)
+	if s.deps.ConfigChanged != nil {
+		s.deps.ConfigChanged()
 	}
 }
 

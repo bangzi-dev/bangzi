@@ -119,6 +119,12 @@ type Dependencies struct {
 	Market     MarketService
 	Probes     ProbeService
 	Logger     *slog.Logger
+	// ProbeAgent serves the probe-facing endpoints, which authenticate with a
+	// bearer token rather than a session.
+	ProbeAgent http.Handler
+	// ConfigChanged is called after a monitor changes so open probe streams can
+	// be told to re-read their assignment.
+	ConfigChanged func()
 	// StatusPage renders the public status page; nil disables the routes.
 	StatusPage http.Handler
 	// WebUI serves the embedded single-page app; nil serves a placeholder.
@@ -206,6 +212,10 @@ func (s *Server) routes() {
 
 	m.HandleFunc("POST /push/{token}", s.handlePush)
 	m.HandleFunc("GET /push/{token}", s.handlePush)
+
+	if s.deps.ProbeAgent != nil {
+		m.Handle("/api/v1/probe/", s.deps.ProbeAgent)
+	}
 
 	if s.deps.StatusPage != nil {
 		m.Handle("/status", s.deps.StatusPage)

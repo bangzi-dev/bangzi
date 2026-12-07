@@ -30,6 +30,7 @@ import (
 	"github.com/bangzi-dev/bangzi/internal/logx"
 	"github.com/bangzi-dev/bangzi/internal/notify"
 	"github.com/bangzi-dev/bangzi/internal/plugin/runtime"
+	"github.com/bangzi-dev/bangzi/internal/probe"
 	"github.com/bangzi-dev/bangzi/internal/retention"
 	"github.com/bangzi-dev/bangzi/internal/scheduler"
 	"github.com/bangzi-dev/bangzi/internal/server"
@@ -209,7 +210,12 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 	}
 
 	dispatcher := notify.New(st, manager, logger, notify.Defaults())
-	sched := scheduler.New(st, checker.NewRegistry(), dispatcher, manager, scheduler.Options{Logger: logger})
+	sched := scheduler.New(st, checker.NewRegistry(), dispatcher, manager, scheduler.Options{
+		Logger:   logger,
+		Labeller: probeLabeller(st),
+	})
+
+	probeAgent := probe.NewServer(cfg, st, sched, version, logger)
 
 	h := &host{
 		cfg:        cfg,
@@ -225,17 +231,20 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 	}
 
 	deps := server.Dependencies{
-		Config:       cfg,
-		Store:        st,
-		Sessions:     sessions,
-		Scheduler:    sched,
-		Dispatcher:   dispatcher,
-		Plugins:      pluginService,
-		Market:       pluginService,
-		Logger:       logger,
-		Version:      version,
-		ApplyRestore: h.applyRestore,
-		StatusPage:   statuspage.New(st, cfg.ThemesDir(), logger).Handler(),
+		Config:        cfg,
+		Store:         st,
+		Sessions:      sessions,
+		Scheduler:     sched,
+		Dispatcher:    dispatcher,
+		Plugins:       pluginService,
+		Market:        pluginService,
+		Probes:        app.NewProbeService(st),
+		ProbeAgent:    probeAgent.Handler(),
+		ConfigChanged: probeAgent.NotifyConfigChanged,
+		Logger:        logger,
+		Version:       version,
+		ApplyRestore:  h.applyRestore,
+		StatusPage:    statuspage.New(st, cfg.ThemesDir(), logger).Handler(),
 	}
 	if ui, err := webui.Handler(); err == nil {
 		deps.WebUI = ui
@@ -260,6 +269,23 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 		IdleTimeout:  120 * time.Second,
 	}
 	return h, nil
+}
+
+// probeLabeller turns a probe id into the location shown next to a result.
+func probeLabeller(st *store.Store) scheduler.ProbeLabeller {
+	return func(ctx context.Context, probeID string) string {
+		record, err := st.GetProbe(ctx, probeID)
+		if err != nil {
+			return probeID
+		}
+		if record.Location == "" {
+			return record.Name
+		}
+		if record.Name == "" {
+			return record.Location
+		}
+		return record.Location + " · " + record.Name
+	}
 }
 
 func (h *host) close() {

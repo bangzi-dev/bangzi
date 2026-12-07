@@ -296,10 +296,10 @@ func (s *Scheduler) process(ctx context.Context, m model.Monitor, probeID string
 		StatusCode: outcome.StatusCode,
 		Message:    outcome.Message,
 	}
-	if outcome.LatencyMs > 0 {
-		latency := outcome.LatencyMs
-		result.LatencyMs = &latency
-	}
+	// A sub-millisecond check is still a measurement, so the value is kept
+	// rather than dropped for being zero.
+	latency := outcome.LatencyMs
+	result.LatencyMs = &latency
 	if err := s.store.InsertCheckResult(ctx, result); err != nil {
 		return fmt.Errorf("record check result: %w", err)
 	}
@@ -315,9 +315,7 @@ func (s *Scheduler) process(ctx context.Context, m model.Monitor, probeID string
 		LastCheckAt: &now,
 		LastMessage: outcome.Message,
 	}
-	if result.LatencyMs != nil {
-		next.LastLatencyMs = result.LatencyMs
-	}
+	next.LastLatencyMs = result.LatencyMs
 
 	if outcome.OK {
 		next.Status = model.StatusUp
