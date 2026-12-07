@@ -123,6 +123,12 @@ type Dependencies struct {
 	StatusPage http.Handler
 	// WebUI serves the embedded single-page app; nil serves a placeholder.
 	WebUI http.Handler
+	// ApplyRestore validates an uploaded archive, swaps the data directory for
+	// it and restarts the process. Main supplies it because only main can tear
+	// the runtime down safely.
+	ApplyRestore func(ctx context.Context, archive io.Reader) error
+	// Version is the build version recorded in backup archives.
+	Version string
 }
 
 // Server owns the HTTP routing table.
@@ -190,6 +196,9 @@ func (s *Server) routes() {
 	m.Handle("GET /api/v1/settings", s.authenticated(s.handleGetSettings))
 	m.Handle("PUT /api/v1/settings", s.authenticated(s.handleUpdateSettings))
 	m.Handle("POST /api/v1/settings/password", s.authenticated(s.handleChangePassword))
+
+	m.Handle("GET /api/v1/backup", s.authenticated(s.handleBackup))
+	m.Handle("POST /api/v1/restore", s.authenticated(s.handleRestore))
 
 	m.Handle("GET /api/v1/probes", s.authenticated(s.handleListProbes))
 	m.Handle("POST /api/v1/probes", s.authenticated(s.handleRegisterProbe))

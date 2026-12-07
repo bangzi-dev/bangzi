@@ -4,29 +4,36 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/alexedwards/scs/v2"
+	_ "modernc.org/sqlite"
 
+	"github.com/bangzi-dev/bangzi/internal/backup"
 	"github.com/bangzi-dev/bangzi/internal/checker"
 	"github.com/bangzi-dev/bangzi/internal/config"
 	"github.com/bangzi-dev/bangzi/internal/db"
 	"github.com/bangzi-dev/bangzi/internal/logx"
 	"github.com/bangzi-dev/bangzi/internal/notify"
+	"github.com/bangzi-dev/bangzi/internal/retention"
 	"github.com/bangzi-dev/bangzi/internal/scheduler"
 	"github.com/bangzi-dev/bangzi/internal/server"
 	"github.com/bangzi-dev/bangzi/internal/server/webui"
 	"github.com/bangzi-dev/bangzi/internal/sessionstore"
+	"github.com/bangzi-dev/bangzi/internal/statuspage"
 	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
@@ -89,6 +96,20 @@ func printVersion() {
 	}
 }
 
+// host owns the runtime so that a restore can tear it down cleanly.
+type host struct {
+	cfg        config.Config
+	logger     *slog.Logger
+	ctx        context.Context
+	cancel     context.CancelFunc
+	db         *sql.DB
+	store      *store.Store
+	sessions   *scs.SessionManager
+	dispatcher *notify.Dispatcher
+	scheduler  *scheduler.Scheduler
+	httpServer *http.Server
+}
+
 func serve() error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -104,12 +125,50 @@ func serve() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	handle, err := db.Open(ctx, cfg.DBPath())
+	h, err := newHost(ctx, cfg, logger)
 	if err != nil {
 		return err
 	}
-	defer handle.Close()
+	defer h.close()
 
+	listener, err := net.Listen("tcp", cfg.HTTPAddr)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", cfg.HTTPAddr, err)
+	}
+	logger.Info("bangzi is listening", "addr", cfg.HTTPAddr, "dataDir", cfg.DataDir, "version", version)
+
+	errc := make(chan error, 1)
+	go func() {
+		err := h.httpServer.Serve(listener)
+		if errors.Is(err, http.ErrServerClosed) {
+			errc <- nil
+			return
+		}
+		errc <- err
+	}()
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+		logger.Info("shutting down")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := h.httpServer.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("shutdown: %w", err)
+		}
+		return nil
+	}
+}
+
+func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*host, error) {
+	ctx, cancel := context.WithCancel(parent)
+
+	handle, err := db.Open(ctx, cfg.DBPath())
+	if err != nil {
+		cancel()
+		return nil, err
+	}
 	st := store.New(handle)
 
 	sessions := scs.New()
@@ -122,17 +181,31 @@ func serve() error {
 	sessions.Cookie.Secure = cfg.CookieSecure
 	sessions.Cookie.Persist = true
 
-	registry := checker.NewRegistry()
 	dispatcher := notify.New(st, nil, logger, notify.Defaults())
-	sched := scheduler.New(st, registry, dispatcher, nil, scheduler.Options{Logger: logger})
+	sched := scheduler.New(st, checker.NewRegistry(), dispatcher, nil, scheduler.Options{Logger: logger})
+
+	h := &host{
+		cfg:        cfg,
+		logger:     logger,
+		ctx:        ctx,
+		cancel:     cancel,
+		db:         handle,
+		store:      st,
+		sessions:   sessions,
+		dispatcher: dispatcher,
+		scheduler:  sched,
+	}
 
 	deps := server.Dependencies{
-		Config:     cfg,
-		Store:      st,
-		Sessions:   sessions,
-		Scheduler:  sched,
-		Dispatcher: dispatcher,
-		Logger:     logger,
+		Config:       cfg,
+		Store:        st,
+		Sessions:     sessions,
+		Scheduler:    sched,
+		Dispatcher:   dispatcher,
+		Logger:       logger,
+		Version:      version,
+		ApplyRestore: h.applyRestore,
+		StatusPage:   statuspage.New(st, cfg.ThemesDir(), logger).Handler(),
 	}
 	if ui, err := webui.Handler(); err == nil {
 		deps.WebUI = ui
@@ -141,51 +214,100 @@ func serve() error {
 	}
 
 	dispatcher.Start(ctx)
-	defer dispatcher.Stop()
-
 	if err := sched.Start(ctx); err != nil {
-		return err
+		h.close()
+		return nil, err
 	}
-	defer sched.Stop()
-
 	go sessionstore.New(handle, 5*time.Minute).StartJanitor(ctx)
+	go retention.New(st, logger).Start(ctx)
 
-	httpServer := &http.Server{
-		Addr:              cfg.HTTPAddr,
+	h.httpServer = &http.Server{
 		Handler:           server.New(deps).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       120 * time.Second,
+		// Generous enough for a large backup download, still bounded.
+		WriteTimeout: 5 * time.Minute,
+		IdleTimeout:  120 * time.Second,
 	}
+	return h, nil
+}
 
-	listener, err := net.Listen("tcp", cfg.HTTPAddr)
-	if err != nil {
-		return fmt.Errorf("listen on %s: %w", cfg.HTTPAddr, err)
+func (h *host) close() {
+	h.cancel()
+	if h.scheduler != nil {
+		h.scheduler.Stop()
 	}
-	logger.Info("bangzi is listening", "addr", cfg.HTTPAddr, "dataDir", cfg.DataDir, "version", version)
+	if h.dispatcher != nil {
+		h.dispatcher.Stop()
+	}
+	if h.db != nil {
+		h.db.Close()
+	}
+}
 
-	errc := make(chan error, 1)
-	go func() {
-		if err := httpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errc <- err
-			return
-		}
-		errc <- nil
-	}()
-
-	select {
-	case err := <-errc:
+// applyRestore validates an archive and schedules the swap. The data directory
+// is replaced only after the response has been written, and the previous
+// directory is kept so a bad archive is never destructive.
+func (h *host) applyRestore(ctx context.Context, archive io.Reader) error {
+	staged := h.cfg.DataDir + ".restore"
+	if err := os.RemoveAll(staged); err != nil {
+		return fmt.Errorf("clear restore staging: %w", err)
+	}
+	if err := backup.Restore(staged, archive); err != nil {
+		os.RemoveAll(staged)
 		return err
-	case <-ctx.Done():
-		logger.Info("shutting down")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		if err := httpServer.Shutdown(shutdownCtx); err != nil {
-			return fmt.Errorf("shutdown: %w", err)
-		}
-		return nil
 	}
+	if err := verifyDatabase(filepath.Join(staged, "bangzi.db")); err != nil {
+		os.RemoveAll(staged)
+		return err
+	}
+
+	go h.swapAndRestart(staged)
+	return nil
+}
+
+func (h *host) swapAndRestart(staged string) {
+	// Give the HTTP response time to reach the client before the process goes
+	// away; a restore always invalidates the current session.
+	time.Sleep(time.Second)
+
+	h.logger.Info("applying restore", "staged", staged)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = h.httpServer.Shutdown(shutdownCtx)
+	h.close()
+
+	replaced := h.cfg.DataDir + ".replaced-" + time.Now().UTC().Format("20060102-150405")
+	if err := os.Rename(h.cfg.DataDir, replaced); err != nil {
+		h.logger.Error("move current data directory aside", "error", err)
+		os.Exit(1)
+	}
+	if err := os.Rename(staged, h.cfg.DataDir); err != nil {
+		h.logger.Error("move restored data directory into place", "error", err)
+		if err := os.Rename(replaced, h.cfg.DataDir); err != nil {
+			h.logger.Error("could not put the original data directory back", "error", err)
+		}
+		os.Exit(1)
+	}
+	h.logger.Info("restore applied, exiting so the supervisor restarts the server", "previous", replaced)
+	os.Exit(0)
+}
+
+func verifyDatabase(path string) error {
+	handle, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
+	if err != nil {
+		return fmt.Errorf("open restored database: %w", err)
+	}
+	defer handle.Close()
+
+	var result string
+	if err := handle.QueryRow(`PRAGMA integrity_check`).Scan(&result); err != nil {
+		return fmt.Errorf("verify restored database: %w", err)
+	}
+	if result != "ok" {
+		return fmt.Errorf("restored database failed its integrity check: %s", result)
+	}
+	return nil
 }
 
 // healthcheck probes the local server so a distroless container, which has no

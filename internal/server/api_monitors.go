@@ -14,19 +14,19 @@ import (
 
 // monitorInput is the writable part of a monitor.
 type monitorInput struct {
-	Name             string          `json:"name"`
+	Name             string            `json:"name"`
 	Kind             model.MonitorKind `json:"kind"`
-	PluginID         string          `json:"pluginId"`
-	Target           string          `json:"target"`
-	Config           json.RawMessage `json:"config"`
-	IntervalSec      int             `json:"intervalSec"`
-	TimeoutSec       int             `json:"timeoutSec"`
-	Retries          int             `json:"retries"`
-	RetryIntervalSec int             `json:"retryIntervalSec"`
-	ChannelIDs       []int64         `json:"channelIds"`
-	ProbeIDs         []string        `json:"probeIds"`
-	Tags             []string        `json:"tags"`
-	Enabled          *bool           `json:"enabled"`
+	PluginID         string            `json:"pluginId"`
+	Target           string            `json:"target"`
+	Config           json.RawMessage   `json:"config"`
+	IntervalSec      int               `json:"intervalSec"`
+	TimeoutSec       int               `json:"timeoutSec"`
+	Retries          int               `json:"retries"`
+	RetryIntervalSec int               `json:"retryIntervalSec"`
+	ChannelIDs       []int64           `json:"channelIds"`
+	ProbeIDs         []string          `json:"probeIds"`
+	Tags             []string          `json:"tags"`
+	Enabled          *bool             `json:"enabled"`
 }
 
 func (in monitorInput) toModel() model.Monitor {
