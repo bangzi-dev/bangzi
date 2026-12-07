@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{if not .AllowIndexing}}<meta name="robots" content="noindex, nofollow">{{end}}
+<meta http-equiv="refresh" content="{{.RefreshSec}}">
+<title>{{.Title}}</title>
+{{if .ThemeURL}}<link rel="stylesheet" href="{{.ThemeURL}}">{{end}}
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f7f8fa;
+  --panel: #ffffff;
+  --line: #e3e6ea;
+  --text: #1c1f24;
+  --muted: #666e7a;
+  --ok: #2f9e6b;
+  --partial: #c08a2e;
+  --bad: #c2483d;
+  --none: #d5d9de;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14161a;
+    --panel: #1c1f24;
+    --line: #2b2f36;
+    --text: #e8eaed;
+    --muted: #99a1ad;
+    --none: #343941;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 2rem 1rem 4rem;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.55 ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+.wrap { max-width: 46rem; margin: 0 auto; }
+h1 { font-size: 1.35rem; margin: 0 0 .25rem; letter-spacing: -.01em; }
+.sub { color: var(--muted); font-size: .82rem; margin: 0 0 1.5rem; }
+.banner {
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  background: var(--panel);
+  border-radius: var(--radius);
+  padding: .85rem 1rem;
+  margin-bottom: 1.5rem;
+  font-weight: 600;
+}
+.banner.up { border-left-color: var(--ok); }
+.banner.down { border-left-color: var(--bad); }
+.banner.pending { border-left-color: var(--partial); }
+.monitor {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: .9rem 1rem 1rem;
+  margin-bottom: .75rem;
+}
+.monitor-head { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+.name { font-weight: 600; }
+.target { color: var(--muted); font-size: .8rem; word-break: break-all; }
+.uptime { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); font-size: .82rem; }
+.pill {
+  font-size: .7rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  padding: .15rem .45rem;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+.pill.up { color: var(--ok); }
+.pill.down { color: var(--bad); }
+.pill.pending { color: var(--partial); }
+.bars { display: flex; gap: 2px; margin-top: .75rem; height: 26px; align-items: stretch; }
+.bar { flex: 1; border-radius: 2px; background: var(--none); min-width: 3px; }
+.bar.ok { background: var(--ok); }
+.bar.partial { background: var(--partial); }
+.bar.bad { background: var(--bad); }
+.legend { display: flex; justify-content: space-between; color: var(--muted); font-size: .72rem; margin-top: .35rem; }
+.note { color: var(--muted); font-size: .8rem; margin-top: .6rem; }
+.incidents h2 { font-size: 1rem; margin: 2rem 0 .75rem; }
+.incident {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--bad);
+  border-radius: var(--radius);
+  padding: .8rem 1rem;
+  margin-bottom: .6rem;
+}
+.incident .meta { color: var(--muted); font-size: .8rem; margin-top: .2rem; }
+footer { color: var(--muted); font-size: .75rem; margin-top: 2.5rem; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>{{.Title}}</h1>
+  <p class="sub">Updated {{.GeneratedAt}} · {{.Timezone}}</p>
+
+  <div class="banner {{.Overall}}">
+    {{if eq .Overall "down"}}Some systems are down
+    {{else if eq .Overall "pending"}}Checking systems
+    {{else}}All systems operational{{end}}
+  </div>
+
+  {{range .Monitors}}
+  <section class="monitor">
+    <div class="monitor-head">
+      <span class="name">{{.Name}}</span>
+      <span class="pill {{.Status}}">{{.Status}}</span>
+      <span class="uptime">{{if .HasUptime}}{{percent .Uptime}} uptime{{else}}no data{{end}}</span>
+      <div class="target">{{.Target}}</div>
+    </div>
+    <div class="bars">
+      {{range .Days}}<span class="bar {{.Class}}" title="{{.Date}} {{percent .Ratio}}"></span>{{end}}
+    </div>
+    <div class="legend"><span>30 days ago</span><span>today</span></div>
+    {{if and (eq .Status "down") .LastMessage}}<p class="note">{{.LastMessage}}</p>{{end}}
+  </section>
+  {{end}}
+
+  {{if .Incidents}}
+  <div class="incidents">
+    <h2>Ongoing incidents</h2>
+    {{range .Incidents}}
+    <div class="incident">
+      <strong>{{.MonitorName}}</strong>
+      <div class="meta">Down for {{.Since}} · started {{.StartedAt}}{{if .ProbeID}} · {{.ProbeID}}{{end}}</div>
+      {{if .Error}}<div class="meta">{{.Error}}</div>{{end}}
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+
+  <footer>Bangzi · refreshed every {{.RefreshSec}}s</footer>
+</div>
+</body>
+</html>
