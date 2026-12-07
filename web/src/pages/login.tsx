@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
+import { BrandMark } from "@/components/brand";
 import { ErrorBlock } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
@@ -31,52 +31,57 @@ export function LoginPage({ setupRequired, onAuthenticated }: { setupRequired: b
   };
 
   return (
-    <div className="flex min-h-dvh items-center justify-center p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <div className="flex items-center gap-2">
-            <CardTitle className="text-base">{setupRequired ? t("login.setupTitle") : t("login.title")}</CardTitle>
-            <span className="font-mono text-[10px] uppercase text-muted-foreground">{t("app.name")}</span>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {setupRequired ? t("login.setupSubtitle") : t("login.subtitle")}
-          </p>
-        </CardHeader>
-        <CardContent>
-          <form className="flex flex-col gap-3" onSubmit={submit}>
-            {error ? <ErrorBlock error={errorMessage(error)} /> : null}
-            <Field>
-              <FieldLabel htmlFor="username">{t("login.username")}</FieldLabel>
-              <Input
-                id="username"
-                name="username"
-                autoComplete="username"
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-                required
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="password">{t("login.password")}</FieldLabel>
-              <Input
-                id="password"
-                name="password"
-                type="password"
-                autoComplete={setupRequired ? "new-password" : "current-password"}
-                minLength={setupRequired ? 8 : undefined}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-              />
+    <div className="relative flex min-h-dvh items-center justify-center overflow-hidden px-4 py-12">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -top-48 left-1/2 size-[38rem] -translate-x-1/2 rounded-full bg-brand-soft/70 blur-3xl"
+      />
+      <div className="panel-shadow relative w-full max-w-sm rounded-2xl bg-card p-7 ring-1 ring-border/60">
+        <div className="flex items-center gap-2.5">
+          <BrandMark className="size-8" />
+          <span className="text-sm font-semibold tracking-tight">{t("app.name")}</span>
+        </div>
 
-              {(setupRequired ? t("login.passwordHint") : undefined) ? <FieldDescription>{setupRequired ? t("login.passwordHint") : undefined}</FieldDescription> : null}
-            </Field>
-            <Button type="submit" disabled={submitting}>
-              {setupRequired ? t("login.createAdmin") : t("login.submit")}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+        <h1 className="mt-6 text-xl font-semibold tracking-tight">
+          {setupRequired ? t("login.setupTitle") : t("login.title")}
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {setupRequired ? t("login.setupSubtitle") : t("login.subtitle")}
+        </p>
+
+        <form className="mt-6 flex flex-col gap-4" onSubmit={submit}>
+          {error ? <ErrorBlock error={errorMessage(error)} /> : null}
+          <Field>
+            <FieldLabel htmlFor="username">{t("login.username")}</FieldLabel>
+            <Input
+              id="username"
+              name="username"
+              autoComplete="username"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              required
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="password">{t("login.password")}</FieldLabel>
+            <Input
+              id="password"
+              name="password"
+              type="password"
+              autoComplete={setupRequired ? "new-password" : "current-password"}
+              minLength={setupRequired ? 8 : undefined}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+            />
+
+            {setupRequired ? <FieldDescription>{t("login.passwordHint")}</FieldDescription> : null}
+          </Field>
+          <Button type="submit" size="lg" className="mt-1 w-full" disabled={submitting}>
+            {setupRequired ? t("login.createAdmin") : t("login.submit")}
+          </Button>
+        </form>
+      </div>
     </div>
   );
 }
