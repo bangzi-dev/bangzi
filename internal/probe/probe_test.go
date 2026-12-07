@@ -71,7 +71,7 @@ func newHarness(t *testing.T) *harness {
 		},
 	})
 
-	srv := httptest.NewServer(NewServer(cfg, st, sched, "test", nil).Handler())
+	srv := httptest.NewServer(NewServer(cfg, st, sched, nil, "test", nil).Handler())
 	t.Cleanup(srv.Close)
 
 	return &harness{cfg: cfg, store: st, sched: sched, probe: record, token: token, server: srv}

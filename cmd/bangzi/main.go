@@ -33,6 +33,7 @@ import (
 	"github.com/bangzi-dev/bangzi/internal/probe"
 	"github.com/bangzi-dev/bangzi/internal/retention"
 	"github.com/bangzi-dev/bangzi/internal/scheduler"
+	"github.com/bangzi-dev/bangzi/internal/secrets"
 	"github.com/bangzi-dev/bangzi/internal/server"
 	"github.com/bangzi-dev/bangzi/internal/server/webui"
 	"github.com/bangzi-dev/bangzi/internal/sessionstore"
@@ -209,13 +210,30 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 		logger.Error("sync installed plugins", "error", err)
 	}
 
-	dispatcher := notify.New(st, manager, logger, notify.Defaults())
+	secretKey, err := secrets.LoadKey(cfg)
+	if err != nil {
+		cancel()
+		handle.Close()
+		return nil, fmt.Errorf("load secret key: %w", err)
+	}
+	cipher, err := secrets.NewCipher(secretKey)
+	if err != nil {
+		cancel()
+		handle.Close()
+		return nil, fmt.Errorf("secret cipher: %w", err)
+	}
+	secretResolver := secrets.NewResolver(st, cipher)
+
+	notifyOptions := notify.Defaults()
+	notifyOptions.Secrets = secretResolver
+	dispatcher := notify.New(st, manager, logger, notifyOptions)
 	sched := scheduler.New(st, checker.NewRegistry(), dispatcher, manager, scheduler.Options{
 		Logger:   logger,
 		Labeller: probeLabeller(st),
+		Secrets:  secretResolver,
 	})
 
-	probeAgent := probe.NewServer(cfg, st, sched, version, logger)
+	probeAgent := probe.NewServer(cfg, st, sched, secretResolver, version, logger)
 
 	h := &host{
 		cfg:        cfg,

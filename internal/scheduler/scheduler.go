@@ -30,6 +30,12 @@ type CheckerRegistry interface {
 	Get(kind model.MonitorKind) (checker.Checker, bool)
 }
 
+// SecretResolver merges a monitor's stored secrets back into its
+// configuration document before a plugin runs.
+type SecretResolver interface {
+	Monitor(ctx context.Context, m model.Monitor) (json.RawMessage, error)
+}
+
 // EventSink receives the events produced by state transitions.
 type EventSink interface {
 	Dispatch(ctx context.Context, channelIDs []int64, event model.Event)
@@ -42,6 +48,9 @@ type ProbeLabeller func(ctx context.Context, probeID string) string
 type Options struct {
 	Logger   *slog.Logger
 	Labeller ProbeLabeller
+	// Secrets is optional; without it a check plugin receives the stored
+	// configuration without its secrets.
+	Secrets SecretResolver
 	// Now is overridable for tests.
 	Now func() time.Time
 	// MinInterval and MaxInterval bound what a monitor may configure.
@@ -55,6 +64,7 @@ type Scheduler struct {
 	registry   CheckerRegistry
 	dispatcher EventSink
 	plugins    CheckRunner
+	secrets    SecretResolver
 	logger     *slog.Logger
 	labeller   ProbeLabeller
 	now        func() time.Time
@@ -86,6 +96,7 @@ func New(st *store.Store, registry CheckerRegistry, dispatcher EventSink, plugin
 		registry:   registry,
 		dispatcher: dispatcher,
 		plugins:    plugins,
+		secrets:    opts.Secrets,
 		logger:     opts.Logger,
 		labeller:   opts.Labeller,
 		now:        opts.Now,
@@ -240,9 +251,17 @@ func (s *Scheduler) execute(ctx context.Context, m model.Monitor) model.CheckOut
 		if s.plugins == nil {
 			return model.CheckOutcome{OK: false, Message: "check plugins are not available"}
 		}
+		cfg := m.Config
+		if s.secrets != nil {
+			merged, err := s.secrets.Monitor(ctx, m)
+			if err != nil {
+				return model.CheckOutcome{OK: false, Message: err.Error()}
+			}
+			cfg = merged
+		}
 		checkCtx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		outcome, err := s.plugins.Check(checkCtx, m.PluginID, m.Target, m.Config)
+		outcome, err := s.plugins.Check(checkCtx, m.PluginID, m.Target, cfg)
 		if err != nil {
 			return model.CheckOutcome{OK: false, Message: err.Error()}
 		}

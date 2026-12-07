@@ -26,10 +26,17 @@ type PluginSender interface {
 	Test(ctx context.Context, pluginID string, cfg json.RawMessage) (string, error)
 }
 
+// SecretResolver merges a channel's stored secrets back into its
+// configuration document before a plugin runs.
+type SecretResolver interface {
+	Channel(ctx context.Context, ch model.NotificationChannel) (json.RawMessage, error)
+}
+
 // Dispatcher fans an event out to the channels a monitor subscribes to.
 type Dispatcher struct {
 	store    *store.Store
 	plugins  PluginSender
+	secrets  SecretResolver
 	client   *http.Client
 	logger   *slog.Logger
 	limiter  *Limiter
@@ -62,6 +69,9 @@ type Options struct {
 	Workers int
 	// HTTPClient overrides the client used for webhook deliveries.
 	HTTPClient *http.Client
+	// Secrets is optional; without it a notifier plugin receives the stored
+	// configuration without its secrets.
+	Secrets SecretResolver
 }
 
 // Defaults returns the documented default options.
@@ -97,6 +107,7 @@ func New(st *store.Store, plugins PluginSender, logger *slog.Logger, opts Option
 	d := &Dispatcher{
 		store:          st,
 		plugins:        plugins,
+		secrets:        opts.Secrets,
 		client:         opts.HTTPClient,
 		logger:         logger,
 		limiter:        NewLimiter(opts.RatePerChannel, opts.RateWindow),
@@ -237,7 +248,15 @@ func (d *Dispatcher) deliver(ctx context.Context, ch model.NotificationChannel, 
 		if d.plugins == nil {
 			return "", fmt.Errorf("plugin runtime is not available")
 		}
-		if err := d.plugins.Notify(ctx, ch.PluginID, event, ch.Config); err != nil {
+		cfg := ch.Config
+		if d.secrets != nil {
+			merged, err := d.secrets.Channel(ctx, ch)
+			if err != nil {
+				return "", err
+			}
+			cfg = merged
+		}
+		if err := d.plugins.Notify(ctx, ch.PluginID, event, cfg); err != nil {
 			return "", err
 		}
 		return "plugin accepted", nil

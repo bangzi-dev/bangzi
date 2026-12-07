@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 )
 
 // KeySize is the master key length in bytes (AES-256).
@@ -34,6 +35,12 @@ func NewCipher(key []byte) (*Cipher, error) {
 		return nil, fmt.Errorf("secrets: new gcm: %w", err)
 	}
 	return &Cipher{aead: aead}, nil
+}
+
+// AAD binds a ciphertext to the row and path it belongs to, so a value cannot
+// be moved to another owner or field.
+func AAD(ownerType string, ownerID int64, key string) []byte {
+	return []byte(ownerType + "|" + strconv.FormatInt(ownerID, 10) + "|" + key)
 }
 
 // Encrypt seals plaintext with aad and returns base64(nonce || ciphertext).

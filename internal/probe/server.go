@@ -27,6 +27,12 @@ type ResultSink interface {
 	ProcessResultAt(ctx context.Context, m model.Monitor, probeID string, outcome model.CheckOutcome, at time.Time) error
 }
 
+// SecretResolver merges a monitor's stored secrets back into the
+// configuration a probe receives.
+type SecretResolver interface {
+	Monitor(ctx context.Context, m model.Monitor) (json.RawMessage, error)
+}
+
 // Server serves the probe-facing endpoints. Probes authenticate with a bearer
 // token rather than a session, so these routes never see an administrator
 // cookie.
@@ -34,6 +40,7 @@ type Server struct {
 	cfg           config.Config
 	store         *store.Store
 	sink          ResultSink
+	secrets       SecretResolver
 	logger        *slog.Logger
 	serverVersion string
 
@@ -41,8 +48,9 @@ type Server struct {
 	streams map[string]chan struct{}
 }
 
-// NewServer builds the probe-facing HTTP handler.
-func NewServer(cfg config.Config, st *store.Store, sink ResultSink, serverVersion string, logger *slog.Logger) *Server {
+// NewServer builds the probe-facing HTTP handler. secrets may be nil, in which
+// case monitors are sent without their stored secrets.
+func NewServer(cfg config.Config, st *store.Store, sink ResultSink, secrets SecretResolver, serverVersion string, logger *slog.Logger) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -50,6 +58,7 @@ func NewServer(cfg config.Config, st *store.Store, sink ResultSink, serverVersio
 		cfg:           cfg,
 		store:         st,
 		sink:          sink,
+		secrets:       secrets,
 		logger:        logger,
 		serverVersion: serverVersion,
 		streams:       map[string]chan struct{}{},
@@ -270,13 +279,21 @@ func (s *Server) assignment(ctx context.Context, probeID string) (ConfigResponse
 		if !containsProbe(m.ProbeIDs, probeID) {
 			continue
 		}
+		cfg := m.Config
+		if s.secrets != nil && m.Kind == model.KindPlugin {
+			merged, err := s.secrets.Monitor(ctx, m)
+			if err != nil {
+				return ConfigResponse{}, "", err
+			}
+			cfg = merged
+		}
 		response.Monitors = append(response.Monitors, MonitorSpec{
 			ID:          m.ID,
 			Name:        m.Name,
 			Kind:        string(m.Kind),
 			PluginID:    m.PluginID,
 			Target:      m.Target,
-			Config:      m.Config,
+			Config:      cfg,
 			IntervalSec: m.IntervalSec,
 			TimeoutSec:  m.TimeoutSec,
 		})
