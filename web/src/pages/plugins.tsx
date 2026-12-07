@@ -1,0 +1,539 @@
+import { Download, ExternalLink, RefreshCw, RotateCcw, Search, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
+import { useToast } from "@/components/toast";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { api } from "@/lib/api";
+import type { TranslationKey } from "@/lib/i18n";
+import type { MarketEntry, PluginInfo } from "@/lib/types";
+import { useAsync } from "@/lib/use-async";
+import { useI18n } from "@/lib/use-i18n";
+import { errorMessage } from "@/lib/utils";
+
+const KINDS = ["notifier", "check", "theme"] as const;
+const ALL_KINDS = "all";
+
+function kindLabel(t: (key: TranslationKey) => string, kind: string): string {
+  return (KINDS as readonly string[]).includes(kind) ? t(`plugins.kind.${kind}` as TranslationKey) : kind;
+}
+
+function SourceBadge({ source }: { source: string }) {
+  const { t } = useI18n();
+  if (source === "official") return <Badge variant="default">{t("plugins.official")}</Badge>;
+  if (source === "community") return <Badge variant="neutral">{t("plugins.community")}</Badge>;
+  return <Badge variant="outline">{t("plugins.local")}</Badge>;
+}
+
+function PermissionList({ permissions }: { permissions: string[] }) {
+  const { t } = useI18n();
+  if (permissions.length === 0) return <p className="text-xs text-muted-foreground">{t("plugins.noPermissions")}</p>;
+  return (
+    <ul className="flex flex-wrap gap-1">
+      {permissions.map((permission) => (
+        <li key={permission} className="rounded-sm border border-border px-1.5 py-0.5 font-mono text-xs">
+          {permission}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function DetailDialog({
+  pluginId,
+  entry,
+  onClose,
+  onChanged,
+}: {
+  pluginId: string | null;
+  entry: MarketEntry | null;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const detail = useAsync(() => (pluginId ? api.plugin(pluginId) : Promise.resolve(undefined)), [pluginId]);
+
+  const run = async (action: () => Promise<unknown>, successKey: TranslationKey) => {
+    setBusy(true);
+    try {
+      await action();
+      toast({ title: t(successKey) });
+      onChanged();
+      detail.reload();
+    } catch (cause) {
+      toast({ title: errorMessage(cause), variant: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const manifest = detail.data?.manifest;
+  const permissions = detail.data?.permissions.network ?? [];
+  const versions = detail.data?.installedVersions ?? [];
+
+  return (
+    <Dialog open={pluginId !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{manifest?.name ?? entry?.name ?? pluginId}</DialogTitle>
+          <DialogDescription>{manifest?.description ?? entry?.description}</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3 overflow-y-auto px-4 py-3 text-xs">
+          {detail.error ? <ErrorBlock error={detail.error} onRetry={detail.reload} /> : null}
+          <div className="grid grid-cols-2 gap-2">
+            <span className="text-muted-foreground">{t("plugins.id")}</span>
+            <span className="font-mono">{pluginId}</span>
+            <span className="text-muted-foreground">{t("plugins.version")}</span>
+            <span className="num font-mono">{detail.data?.version ?? entry?.version}</span>
+            <span className="text-muted-foreground">{t("plugins.kind")}</span>
+            <span>{kindLabel(t, detail.data?.kind ?? entry?.kind ?? "")}</span>
+            <span className="text-muted-foreground">{t("plugins.author")}</span>
+            <span>{manifest?.author ?? entry?.author ?? t("state.unknown")}</span>
+            <span className="text-muted-foreground">{t("plugins.source")}</span>
+            <span>
+              <SourceBadge source={detail.data?.source ?? entry?.source ?? "community"} />
+            </span>
+            <span className="text-muted-foreground">{t("plugins.hostApiVersion")}</span>
+            <span className="font-mono">{manifest?.hostApiVersion ?? entry?.hostApiVersion}</span>
+            {entry ? (
+              <>
+                <span className="text-muted-foreground">{t("plugins.npmPackage")}</span>
+                <span className="font-mono">{entry.npmPackage}</span>
+              </>
+            ) : null}
+            {detail.data?.lastError ? (
+              <>
+                <span className="text-muted-foreground">{t("plugins.lastError")}</span>
+                <span className="text-down">{detail.data.lastError}</span>
+              </>
+            ) : null}
+          </div>
+
+          {(manifest?.homepage ?? entry?.homepage) ? (
+            <a
+              className="inline-flex items-center gap-1 text-primary hover:underline"
+              href={manifest?.homepage ?? entry?.homepage}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t("plugins.homepage")}
+              <ExternalLink className="size-3" />
+            </a>
+          ) : null}
+
+          {detail.data ? (
+            <div className="space-y-1.5">
+              <h4 className="font-medium">{t("plugins.permissions")}</h4>
+              <PermissionList permissions={permissions} />
+            </div>
+          ) : null}
+
+          {versions.length > 0 ? (
+            <div className="space-y-1.5">
+              <h4 className="font-medium">{t("plugins.versions")}</h4>
+              <p className="num font-mono text-muted-foreground">{versions.join(", ")}</p>
+            </div>
+          ) : null}
+        </div>
+        <DialogFooter>
+          {detail.data ? (
+            <>
+              <Button
+                variant="ghost"
+                className="mr-auto"
+                disabled={busy || versions.length < 2}
+                title={t("plugins.rollbackHint")}
+                onClick={() => void run(() => api.rollbackPlugin(pluginId ?? ""), "plugins.rolledBack")}
+              >
+                <RotateCcw />
+                {t("action.rollback")}
+              </Button>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">{t("plugins.enable")}</span>
+                <Switch
+                  checked={detail.data.enabled}
+                  disabled={busy}
+                  onCheckedChange={(checked) =>
+                    void run(() => api.setPluginEnabled(pluginId ?? "", checked), checked ? "plugins.enabled" : "plugins.disabled")
+                  }
+                />
+              </div>
+            </>
+          ) : null}
+          <Button variant="outline" onClick={onClose}>
+            {t("action.close")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function PluginsPage() {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const installed = useAsync(() => api.plugins(), []);
+  const market = useAsync(() => api.market(), []);
+  const [search, setSearch] = useState("");
+  const [kind, setKind] = useState(ALL_KINDS);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detailEntry, setDetailEntry] = useState<MarketEntry | null>(null);
+  const [installing, setInstalling] = useState<MarketEntry | null>(null);
+  const [uninstalling, setUninstalling] = useState<PluginInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const entries = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return (market.data?.plugins ?? []).filter((entry) => {
+      if (kind !== ALL_KINDS && entry.kind !== kind) return false;
+      if (needle === "") return true;
+      return `${entry.name} ${entry.id} ${entry.description} ${entry.author}`.toLowerCase().includes(needle);
+    });
+  }, [market.data, search, kind]);
+
+  const reloadAll = () => {
+    installed.reload();
+    market.reload();
+  };
+
+  const install = async (entry: MarketEntry) => {
+    setBusy(true);
+    try {
+      const result = await api.installPlugin(entry.id);
+      toast({
+        title: t("plugins.installedDone"),
+        description: t("plugins.grantedPermissions", {
+          permissions: result.permissions.length > 0 ? result.permissions.join(", ") : t("plugins.noPermissions"),
+        }),
+      });
+      setInstalling(null);
+      reloadAll();
+    } catch (cause) {
+      toast({ title: errorMessage(cause), variant: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const upgrade = async (entry: MarketEntry) => {
+    setBusy(true);
+    try {
+      await api.upgradePlugin(entry.id);
+      toast({ title: t("plugins.upgraded") });
+      reloadAll();
+    } catch (cause) {
+      toast({ title: errorMessage(cause), variant: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const uninstall = async (plugin: PluginInfo) => {
+    setBusy(true);
+    try {
+      await api.uninstallPlugin(plugin.id);
+      toast({ title: t("plugins.uninstalled") });
+      setUninstalling(null);
+      reloadAll();
+    } catch (cause) {
+      toast({ title: errorMessage(cause), variant: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleEnabled = async (plugin: PluginInfo, enabled: boolean) => {
+    setBusy(true);
+    try {
+      await api.setPluginEnabled(plugin.id, enabled);
+      installed.reload();
+    } catch (cause) {
+      toast({ title: errorMessage(cause), variant: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const plugins = installed.data ?? [];
+
+  return (
+    <>
+      <PageHeader
+        title={t("plugins.title")}
+        description={t("plugins.subtitle")}
+        actions={
+          <Button variant="outline" size="sm" onClick={reloadAll}>
+            <RefreshCw />
+            {t("action.refresh")}
+          </Button>
+        }
+      />
+
+      <Tabs defaultValue="installed">
+        <TabsList>
+          <TabsTrigger value="installed">{t("plugins.installed")}</TabsTrigger>
+          <TabsTrigger value="market">{t("plugins.market")}</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="installed" className="mt-3 space-y-3">
+          {installed.error ? <ErrorBlock error={installed.error} onRetry={installed.reload} /> : null}
+          {installed.loading && !installed.data ? <LoadingBlock rows={3} /> : null}
+          {installed.data ? (
+            <Card>
+              {plugins.length === 0 ? (
+                <EmptyBlock className="border-0" message={t("plugins.noInstalled")} />
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("plugins.id")}</TableHead>
+                      <TableHead>{t("plugins.kind")}</TableHead>
+                      <TableHead>{t("plugins.version")}</TableHead>
+                      <TableHead>{t("plugins.source")}</TableHead>
+                      <TableHead className="text-right">{t("plugins.failureCount")}</TableHead>
+                      <TableHead>{t("plugins.enable")}</TableHead>
+                      <TableHead className="text-right" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {plugins.map((plugin) => (
+                      <TableRow key={plugin.id}>
+                        <TableCell>
+                          <button
+                            type="button"
+                            className="cursor-pointer font-mono text-xs hover:underline"
+                            onClick={() => {
+                              setDetailEntry(null);
+                              setDetailId(plugin.id);
+                            }}
+                          >
+                            {plugin.id}
+                          </button>
+                          {plugin.lastError ? (
+                            <span className="block max-w-64 truncate text-xs text-down">{plugin.lastError}</span>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="text-xs">{kindLabel(t, plugin.kind)}</TableCell>
+                        <TableCell className="num font-mono text-xs">{plugin.version}</TableCell>
+                        <TableCell>
+                          <SourceBadge source={plugin.source} />
+                        </TableCell>
+                        <TableCell className="num text-right text-xs">{plugin.failureCount}</TableCell>
+                        <TableCell>
+                          <Switch
+                            checked={plugin.enabled}
+                            disabled={busy}
+                            aria-label={t("plugins.enable")}
+                            onCheckedChange={(checked) => void toggleEnabled(plugin, checked)}
+                          />
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setDetailEntry(null);
+                                setDetailId(plugin.id);
+                              }}
+                            >
+                              {t("action.details")}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label={t("action.uninstall")}
+                              onClick={() => setUninstalling(plugin)}
+                            >
+                              <Trash2 />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </Card>
+          ) : null}
+        </TabsContent>
+
+        <TabsContent value="market" className="mt-3 space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-56 flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                className="pl-8"
+                placeholder={t("plugins.searchPlaceholder")}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </div>
+            <Select value={kind} onValueChange={setKind}>
+              <SelectTrigger className="w-40" aria-label={t("plugins.allKinds")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_KINDS}>{t("plugins.allKinds")}</SelectItem>
+                {KINDS.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {kindLabel(t, option)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {market.error ? <ErrorBlock error={market.error} onRetry={market.reload} /> : null}
+          {market.loading && !market.data ? <LoadingBlock rows={4} /> : null}
+          {market.data ? (
+            <Card>
+              {entries.length === 0 ? (
+                <EmptyBlock className="border-0" message={t("plugins.noMarket")} />
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("plugins.id")}</TableHead>
+                      <TableHead>{t("plugins.kind")}</TableHead>
+                      <TableHead>{t("plugins.author")}</TableHead>
+                      <TableHead>{t("plugins.version")}</TableHead>
+                      <TableHead className="text-right" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {entries.map((entry) => (
+                      <TableRow key={entry.id}>
+                        <TableCell className="max-w-80">
+                          <button
+                            type="button"
+                            className="cursor-pointer text-left font-medium hover:underline"
+                            onClick={() => {
+                              setDetailEntry(entry);
+                              setDetailId(entry.installedVersion ? entry.id : null);
+                            }}
+                          >
+                            {entry.name}
+                          </button>
+                          <span className="block truncate text-xs text-muted-foreground">{entry.description}</span>
+                        </TableCell>
+                        <TableCell className="text-xs">{kindLabel(t, entry.kind)}</TableCell>
+                        <TableCell className="text-xs">
+                          <div className="flex items-center gap-1.5">
+                            <SourceBadge source={entry.source} />
+                            <span>{entry.author}</span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="num font-mono text-xs">
+                          {entry.version}
+                          {entry.installedVersion ? (
+                            <span className="block text-muted-foreground">
+                              {t("plugins.installedVersion")}: {entry.installedVersion}
+                            </span>
+                          ) : null}
+                          {entry.updateAvailable ? (
+                            <Badge variant="degraded" className="mt-1">
+                              {t("plugins.updateAvailable")}
+                            </Badge>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setDetailEntry(entry);
+                                setDetailId(entry.installedVersion ? entry.id : null);
+                              }}
+                            >
+                              {t("action.details")}
+                            </Button>
+                            {entry.updateAvailable ? (
+                              <Button variant="outline" size="sm" disabled={busy} onClick={() => void upgrade(entry)}>
+                                <Download />
+                                {t("action.upgrade")}
+                              </Button>
+                            ) : entry.installedVersion ? null : (
+                              <Button size="sm" disabled={busy} onClick={() => setInstalling(entry)}>
+                                <Download />
+                                {t("action.install")}
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </Card>
+          ) : null}
+        </TabsContent>
+      </Tabs>
+
+      {detailId !== null || detailEntry !== null ? (
+        <DetailDialog
+          pluginId={detailId}
+          entry={detailEntry}
+          onClose={() => {
+            setDetailId(null);
+            setDetailEntry(null);
+          }}
+          onChanged={reloadAll}
+        />
+      ) : null}
+
+      <AlertDialog open={installing !== null} onOpenChange={(open) => !open && setInstalling(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("plugins.installTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("plugins.installConfirm", { name: installing?.name ?? "", version: installing?.version ?? "" })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
+            <AlertDialogAction disabled={busy} onClick={() => installing && void install(installing)}>
+              {t("action.install")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={uninstalling !== null} onOpenChange={(open) => !open && setUninstalling(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("plugins.uninstallTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("plugins.uninstallConfirm", { name: uninstalling?.id ?? "" })}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
+            <AlertDialogAction disabled={busy} onClick={() => uninstalling && void uninstall(uninstalling)}>
+              {t("action.uninstall")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}

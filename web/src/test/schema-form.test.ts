@@ -1,0 +1,162 @@
+import { expect, test } from "bun:test";
+import {
+  buildConfig,
+  defaultValues,
+  fieldsFromSchema,
+  validateFields,
+  valuesFromConfig,
+  type JsonSchema,
+} from "@/lib/schema-form";
+
+const schema: JsonSchema = {
+  type: "object",
+  required: ["url", "token"],
+  properties: {
+    url: { type: "string", title: "Endpoint", description: "Where to post" },
+    token: { type: "string", format: "password" },
+    retries: { type: "integer", default: 3 },
+    ratio: { type: "number" },
+    secure: { type: "boolean", default: true },
+    mode: { type: "string", enum: ["fast", "slow"] },
+    hosts: { type: "array", items: { type: "string" } },
+    tags: { type: "array", items: { type: "object", properties: { key: { type: "string" } } } },
+    auth: {
+      type: "object",
+      required: ["user"],
+      properties: { user: { type: "string" }, pass: { type: "string", format: "password" } },
+    },
+    extra: { type: "object" },
+    mystery: {},
+  },
+};
+
+test("maps JSON Schema properties to form fields", () => {
+  const fields = fieldsFromSchema(schema);
+  expect(fields.map((field) => field.path)).toEqual([
+    "url",
+    "token",
+    "retries",
+    "ratio",
+    "secure",
+    "mode",
+    "hosts",
+    "tags",
+    "auth",
+    "extra",
+    "mystery",
+  ]);
+
+  const byPath = new Map(fields.map((field) => [field.path, field]));
+  expect(byPath.get("url")).toMatchObject({ type: "string", title: "Endpoint", description: "Where to post", required: true, secret: false });
+  expect(byPath.get("token")).toMatchObject({ type: "string", secret: true, required: true });
+  expect(byPath.get("retries")).toMatchObject({ type: "integer", default: 3 });
+  expect(byPath.get("secure")).toMatchObject({ type: "boolean", default: true });
+  expect(byPath.get("mode")).toMatchObject({ type: "string", enum: ["fast", "slow"] });
+  expect(byPath.get("hosts")).toMatchObject({ type: "array", itemType: "string" });
+  expect(byPath.get("tags")).toMatchObject({ type: "json" });
+  expect(byPath.get("extra")).toMatchObject({ type: "json" });
+  expect(byPath.get("mystery")).toMatchObject({ type: "json" });
+
+  const auth = byPath.get("auth");
+  expect(auth?.type).toBe("object");
+  expect(auth?.fields?.map((field) => field.path)).toEqual(["auth.user", "auth.pass"]);
+  expect(auth?.fields?.[0]?.required).toBe(true);
+  expect(auth?.fields?.[1]?.secret).toBe(true);
+});
+
+test("derives a title when the schema omits one", () => {
+  const fields = fieldsFromSchema({ type: "object", properties: { retryIntervalSec: { type: "integer" } } });
+  expect(fields[0]?.title).toBe("Retry Interval Sec");
+});
+
+test("returns no fields for a missing or property-less schema", () => {
+  expect(fieldsFromSchema(undefined)).toEqual([]);
+  expect(fieldsFromSchema({ type: "object" })).toEqual([]);
+});
+
+test("seeds defaults and keeps stored values, leaving hidden secrets empty", () => {
+  const fields = fieldsFromSchema(schema);
+  const values = valuesFromConfig(fields, { url: "https://example.test", retries: 5, auth: { user: "ops" }, extra: { a: 1 } });
+  expect(values.url).toBe("https://example.test");
+  expect(values.retries).toBe(5);
+  expect(values.secure).toBe(true);
+  expect(values.hosts).toEqual([]);
+  expect(values["auth.user"]).toBe("ops");
+  expect(values["auth.pass"]).toBe("");
+  expect(values.token).toBe("");
+  expect(values.extra).toEqual({ a: 1 });
+});
+
+test("defaults come from the schema when there is no config", () => {
+  const values = defaultValues(fieldsFromSchema(schema));
+  expect(values.retries).toBe(3);
+  expect(values.secure).toBe(true);
+  expect(values.url).toBeUndefined();
+});
+
+test("validates required, numeric, enum and JSON fields", () => {
+  const fields = fieldsFromSchema(schema);
+  const errors = validateFields(fields, {
+    url: "",
+    token: "",
+    retries: "abc",
+    ratio: "1.5",
+    mode: "turbo",
+    extra: "{oops",
+    auth: { user: "" },
+    "auth.user": "",
+  });
+  expect(errors).toEqual({
+    url: "required",
+    token: "required",
+    retries: "integer",
+    mode: "enum",
+    extra: "json",
+    "auth.user": "required",
+  });
+});
+
+test("rejects a fractional value for an integer field", () => {
+  const fields = fieldsFromSchema({ type: "object", properties: { count: { type: "integer" } } });
+  expect(validateFields(fields, { count: "2.5" })).toEqual({ count: "integer" });
+  expect(validateFields(fields, { count: "2" })).toEqual({});
+});
+
+test("builds a nested config, coercing numbers and dropping empty numerics", () => {
+  const fields = fieldsFromSchema(schema);
+  const config = buildConfig(fields, {
+    url: "https://example.test",
+    token: "",
+    retries: "4",
+    ratio: "",
+    secure: false,
+    mode: "fast",
+    hosts: ["a.example", "b.example"],
+    tags: '[{"key":"x"}]',
+    "auth.user": "ops",
+    "auth.pass": "",
+    extra: '{"a":1}',
+    mystery: "",
+  });
+  expect(config).toEqual({
+    url: "https://example.test",
+    token: "",
+    retries: 4,
+    secure: false,
+    mode: "fast",
+    hosts: ["a.example", "b.example"],
+    tags: [{ key: "x" }],
+    auth: { user: "ops", pass: "" },
+    extra: { a: 1 },
+  });
+  expect(config).not.toHaveProperty("ratio");
+  expect(config).not.toHaveProperty("mystery");
+});
+
+test("does not let a schema property named __proto__ reach the prototype chain", () => {
+  // JSON.parse keeps "__proto__" as an own property; an object literal would set the prototype instead.
+  const fields = fieldsFromSchema(JSON.parse('{"type":"object","properties":{"__proto__":{"type":"string"}}}') as JsonSchema);
+  const config = buildConfig(fields, JSON.parse('{"__proto__":"polluted"}') as Record<string, unknown>);
+  expect(Object.getPrototypeOf(config)).toBe(Object.prototype);
+  expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+});

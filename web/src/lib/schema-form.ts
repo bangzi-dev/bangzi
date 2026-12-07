@@ -1,0 +1,210 @@
+export type FieldType = "string" | "number" | "integer" | "boolean" | "array" | "object" | "json";
+
+export type FieldError = "required" | "number" | "integer" | "enum" | "json";
+
+export type FormField = {
+  /** Dot path into the config object, e.g. `auth.token`. */
+  path: string;
+  name: string;
+  type: FieldType;
+  title: string;
+  description?: string;
+  required: boolean;
+  enum?: Array<string | number>;
+  default?: unknown;
+  secret: boolean;
+  itemType?: FieldType;
+  fields?: FormField[];
+};
+
+export type FormValues = Record<string, unknown>;
+
+export type JsonSchema = Record<string, unknown>;
+
+function assign(target: Record<string, unknown>, key: string, value: unknown): void {
+  // A property literally named "__proto__" in a plugin schema must not reach the prototype chain.
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+const PRIMITIVE_ITEM_TYPES: ReadonlyArray<FieldType> = ["string", "number", "integer", "boolean"];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function humanize(name: string): string {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .replace(/^./, (char) => char.toUpperCase());
+}
+
+function itemFieldType(schema: JsonSchema): FieldType {
+  const items = isRecord(schema.items) ? schema.items : {};
+  const type = items.type;
+  if (typeof type === "string" && (PRIMITIVE_ITEM_TYPES as string[]).includes(type)) return type as FieldType;
+  if (Array.isArray(items.enum)) return "string";
+  return "json";
+}
+
+function fieldType(schema: JsonSchema): FieldType {
+  const type = schema.type;
+  if (type === "string") return "string";
+  if (type === "number") return "number";
+  if (type === "integer") return "integer";
+  if (type === "boolean") return "boolean";
+  // Arrays of objects have no list editor, so they fall back to raw JSON like any other opaque value.
+  if (type === "array") return itemFieldType(schema) === "json" ? "json" : "array";
+  if (type === "object") return isRecord(schema.properties) && Object.keys(schema.properties).length > 0 ? "object" : "json";
+  // An enum without a declared type is still a usable select; anything else stays opaque.
+  if (Array.isArray(schema.enum)) return "string";
+  return "json";
+}
+
+function toField(name: string, path: string, raw: unknown, required: boolean): FormField {
+  const schema = isRecord(raw) ? raw : {};
+  const type = fieldType(schema);
+  const field: FormField = {
+    path,
+    name,
+    type,
+    title: typeof schema.title === "string" && schema.title.length > 0 ? schema.title : humanize(name),
+    required,
+    secret: schema.format === "password",
+  };
+  if (typeof schema.description === "string" && schema.description.length > 0) field.description = schema.description;
+  if (Array.isArray(schema.enum)) {
+    const options = schema.enum.filter((value): value is string | number => typeof value === "string" || typeof value === "number");
+    if (options.length > 0) field.enum = options;
+  }
+  if (schema.default !== undefined) field.default = schema.default;
+  if (field.type === "array") field.itemType = itemFieldType(schema);
+  if (type === "object") {
+    const properties = isRecord(schema.properties) ? schema.properties : {};
+    const nested = Array.isArray(schema.required) ? schema.required.filter((value): value is string => typeof value === "string") : [];
+    field.fields = Object.entries(properties).map(([childName, childSchema]) =>
+      toField(childName, `${path}.${childName}`, childSchema, nested.includes(childName)),
+    );
+  }
+  return field;
+}
+
+export function fieldsFromSchema(schema: JsonSchema | undefined): FormField[] {
+  if (!schema || !isRecord(schema.properties)) return [];
+  const properties = schema.properties;
+  const required = Array.isArray(schema.required) ? schema.required.filter((value): value is string => typeof value === "string") : [];
+  return Object.entries(properties).map(([name, raw]) => toField(name, name, raw, required.includes(name)));
+}
+
+function isEmpty(value: unknown): boolean {
+  return value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
+}
+
+export function defaultValues(fields: FormField[]): FormValues {
+  const values: FormValues = {};
+  for (const field of fields) {
+    if (field.type === "object") {
+      for (const [path, value] of Object.entries(defaultValues(field.fields ?? []))) assign(values, path, value);
+      continue;
+    }
+    if (field.default !== undefined) {
+      assign(values, field.path, field.default);
+      continue;
+    }
+    if (field.type === "boolean") assign(values, field.path, false);
+    if (field.type === "array") assign(values, field.path, []);
+  }
+  return values;
+}
+
+function readPath(config: Record<string, unknown>, path: string): unknown {
+  let current: unknown = config;
+  for (const segment of path.split(".")) {
+    if (!isRecord(current)) return undefined;
+    current = current[segment];
+  }
+  return current;
+}
+
+export function valuesFromConfig(fields: FormField[], config: Record<string, unknown> | undefined): FormValues {
+  const values: FormValues = defaultValues(fields);
+  if (!config) return values;
+  for (const field of fields) {
+    if (field.type === "object") {
+      for (const [path, value] of Object.entries(valuesFromConfig(field.fields ?? [], config))) assign(values, path, value);
+      continue;
+    }
+    const existing = readPath(config, field.path);
+    if (existing !== undefined) assign(values, field.path, existing);
+    // Secrets never come back from the API, so an empty field means "unchanged" rather than "unset".
+    if (field.secret && existing === undefined) assign(values, field.path, "");
+  }
+  return values;
+}
+
+function validateField(field: FormField, value: unknown): FieldError | undefined {
+  if (field.type === "object") return undefined;
+  if (field.required && isEmpty(value)) return "required";
+  if (isEmpty(value)) return undefined;
+  if (field.type === "number" || field.type === "integer") {
+    const parsed = typeof value === "number" ? value : Number(value);
+    if (Number.isNaN(parsed)) return field.type === "integer" ? "integer" : "number";
+    if (field.type === "integer" && !Number.isInteger(parsed)) return "integer";
+  }
+  if (field.type === "json" && typeof value === "string") {
+    try {
+      JSON.parse(value);
+    } catch {
+      return "json";
+    }
+  }
+  if (field.enum && !field.enum.includes(value as string | number)) return "enum";
+  return undefined;
+}
+
+export function validateFields(fields: FormField[], values: FormValues): Record<string, FieldError> {
+  const errors: Record<string, FieldError> = {};
+  for (const field of fields) {
+    if (field.type === "object") {
+      for (const [path, error] of Object.entries(validateFields(field.fields ?? [], values))) assign(errors, path, error);
+      continue;
+    }
+    const error = validateField(field, values[field.path]);
+    if (error) assign(errors, field.path, error);
+  }
+  return errors;
+}
+
+function coerce(field: FormField, value: unknown): unknown {
+  if (value === undefined || value === null) return undefined;
+  if (field.type === "number" || field.type === "integer") {
+    if (value === "") return undefined;
+    const parsed = typeof value === "number" ? value : Number(value);
+    return Number.isNaN(parsed) ? undefined : parsed;
+  }
+  if (field.type === "boolean") return Boolean(value);
+  if (field.type === "json") {
+    if (typeof value !== "string") return value;
+    if (value.trim() === "") return undefined;
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      return undefined;
+    }
+  }
+  return value;
+}
+
+export function buildConfig(fields: FormField[], values: FormValues): Record<string, unknown> {
+  const root: Record<string, unknown> = {};
+  for (const field of fields) {
+    if (field.type === "object") {
+      const nested = buildConfig(field.fields ?? [], values);
+      if (Object.keys(nested).length > 0) assign(root, field.name, nested);
+      continue;
+    }
+    const value = coerce(field, values[field.path]);
+    if (value !== undefined) assign(root, field.name, value);
+  }
+  return root;
+}

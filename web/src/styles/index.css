@@ -1,0 +1,133 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.375rem;
+
+  --background: oklch(0.982 0.002 255);
+  --foreground: oklch(0.21 0.012 255);
+  --card: oklch(1 0 0);
+  --card-foreground: var(--foreground);
+  --muted: oklch(0.955 0.004 255);
+  --muted-foreground: oklch(0.47 0.014 255);
+  --border: oklch(0.9 0.006 255);
+  --input: oklch(0.86 0.008 255);
+  --primary: oklch(0.46 0.12 262);
+  --primary-foreground: oklch(0.985 0 0);
+  --accent: oklch(0.95 0.006 255);
+  --accent-foreground: oklch(0.24 0.014 255);
+  --destructive: oklch(0.52 0.2 27);
+  --destructive-foreground: oklch(0.985 0 0);
+  --ring: oklch(0.46 0.12 262);
+
+  /* Status palette: the only saturated colours in the interface, so a single glance finds them. */
+  --up: oklch(0.5 0.14 152);
+  --up-soft: oklch(0.95 0.035 152);
+  --down: oklch(0.52 0.2 27);
+  --down-soft: oklch(0.955 0.03 27);
+  --degraded: oklch(0.55 0.14 68);
+  --degraded-soft: oklch(0.96 0.04 80);
+  --pending: oklch(0.5 0.012 255);
+  --pending-soft: oklch(0.95 0.004 255);
+
+  --chart-latency: oklch(0.46 0.12 262);
+  --chart-grid: oklch(0.91 0.005 255);
+}
+
+.dark {
+  --background: oklch(0.17 0.008 255);
+  --foreground: oklch(0.93 0.006 255);
+  --card: oklch(0.205 0.01 255);
+  --card-foreground: var(--foreground);
+  --muted: oklch(0.245 0.01 255);
+  --muted-foreground: oklch(0.7 0.014 255);
+  --border: oklch(0.3 0.012 255);
+  --input: oklch(0.33 0.014 255);
+  --primary: oklch(0.72 0.12 262);
+  --primary-foreground: oklch(0.18 0.01 255);
+  --accent: oklch(0.26 0.012 255);
+  --accent-foreground: oklch(0.93 0.006 255);
+  --destructive: oklch(0.68 0.19 25);
+  --destructive-foreground: oklch(0.16 0.01 255);
+  --ring: oklch(0.72 0.12 262);
+
+  --up: oklch(0.76 0.16 152);
+  --up-soft: oklch(0.27 0.05 152);
+  --down: oklch(0.7 0.19 25);
+  --down-soft: oklch(0.29 0.07 27);
+  --degraded: oklch(0.8 0.14 78);
+  --degraded-soft: oklch(0.3 0.06 78);
+  --pending: oklch(0.72 0.012 255);
+  --pending-soft: oklch(0.27 0.01 255);
+
+  --chart-latency: oklch(0.72 0.12 262);
+  --chart-grid: oklch(0.28 0.01 255);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-ring: var(--ring);
+
+  --color-up: var(--up);
+  --color-up-soft: var(--up-soft);
+  --color-down: var(--down);
+  --color-down-soft: var(--down-soft);
+  --color-degraded: var(--degraded);
+  --color-degraded-soft: var(--degraded-soft);
+  --color-pending: var(--pending);
+  --color-pending-soft: var(--pending-soft);
+
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+
+  /* System stacks only: the binary is self-contained and must never fetch a web font. */
+  --font-sans: "Inter", ui-sans-serif, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas,
+    monospace;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+}
+
+/* Metrics must line up column-wise; proportional digits make latency tables unreadable. */
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "cv11" 1;
+}

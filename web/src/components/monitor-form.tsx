@@ -1,0 +1,293 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Field } from "@/components/field";
+import { SchemaForm } from "@/components/schema-form";
+import { ErrorBlock } from "@/components/states";
+import { useToast } from "@/components/toast";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { api } from "@/lib/api";
+import { monitorConfigSchema } from "@/lib/monitor-schemas";
+import {
+  buildConfig,
+  fieldsFromSchema,
+  validateFields,
+  valuesFromConfig,
+  type FieldError,
+  type FormValues,
+} from "@/lib/schema-form";
+import type { Monitor, MonitorInput, MonitorKind } from "@/lib/types";
+import { useAsync } from "@/lib/use-async";
+import { useI18n } from "@/lib/use-i18n";
+import { errorMessage, parseTags } from "@/lib/utils";
+
+const KINDS: MonitorKind[] = ["http", "tcp", "icmp", "dns", "push", "plugin"];
+// Radix Select reserves the empty string, so "nothing chosen" needs its own sentinel value.
+const NO_PLUGIN = "none";
+
+type Option = { value: string; label: string };
+
+function CheckList({
+  options,
+  selected,
+  onToggle,
+  empty,
+}: {
+  options: Option[];
+  selected: string[];
+  onToggle: (value: string) => void;
+  empty: string;
+}) {
+  if (options.length === 0) return <p className="text-xs text-muted-foreground">{empty}</p>;
+  return (
+    <div className="max-h-36 overflow-y-auto rounded-md border border-border p-1">
+      {options.map((option) => (
+        <label
+          key={option.value}
+          className="flex cursor-pointer items-center gap-2 rounded-sm px-1.5 py-1 text-xs hover:bg-accent"
+        >
+          <Checkbox
+            checked={selected.includes(option.value)}
+            onCheckedChange={() => onToggle(option.value)}
+          />
+          <span className="truncate">{option.label}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+export function MonitorForm({
+  open,
+  onOpenChange,
+  monitor,
+  onSaved,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  monitor?: Monitor;
+  onSaved: () => void;
+}) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const [name, setName] = useState(monitor?.name ?? "");
+  const [kind, setKind] = useState<MonitorKind>(monitor?.kind ?? "http");
+  const [pluginId, setPluginId] = useState(monitor?.pluginId ?? NO_PLUGIN);
+  const [target, setTarget] = useState(monitor?.target ?? "");
+  const [intervalSec, setIntervalSec] = useState(String(monitor?.intervalSec ?? 60));
+  const [timeoutSec, setTimeoutSec] = useState(String(monitor?.timeoutSec ?? 10));
+  const [retries, setRetries] = useState(String(monitor?.retries ?? 2));
+  const [retryIntervalSec, setRetryIntervalSec] = useState(String(monitor?.retryIntervalSec ?? 30));
+  const [tagsText, setTagsText] = useState((monitor?.tags ?? []).join(", "));
+  const [probeIds, setProbeIds] = useState<string[]>(monitor?.probeIds ?? ["local"]);
+  const [channelIds, setChannelIds] = useState<number[]>(monitor?.channelIds ?? []);
+  const [enabled, setEnabled] = useState(monitor?.enabled ?? true);
+  const [configValues, setConfigValues] = useState<FormValues>({});
+  const [configErrors, setConfigErrors] = useState<Record<string, FieldError>>({});
+  const [error, setError] = useState<unknown>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const lookups = useAsync(
+    () => Promise.all([api.channels(), api.probes(), api.plugins()]),
+    [],
+  );
+
+  const pluginDetail = useAsync(
+    () => (kind === "plugin" && pluginId !== NO_PLUGIN ? api.plugin(pluginId) : Promise.resolve(undefined)),
+    [kind, pluginId],
+  );
+
+  const schema = useMemo(() => {
+    if (kind !== "plugin") return monitorConfigSchema(kind, t);
+    return pluginDetail.data?.configSchema ?? pluginDetail.data?.manifest.configSchema;
+  }, [kind, t, pluginDetail.data]);
+
+  const fields = useMemo(() => fieldsFromSchema(schema), [schema]);
+
+  useEffect(() => {
+    setConfigValues(valuesFromConfig(fields, monitor?.config));
+    setConfigErrors({});
+  }, [fields, monitor]);
+
+  const channels = lookups.data?.[0] ?? [];
+  const probes = lookups.data?.[1] ?? [];
+  const checkPlugins = (lookups.data?.[2] ?? []).filter((plugin) => plugin.kind === "check" && plugin.enabled);
+
+  const probeOptions: Option[] = [
+    { value: "local", label: "local" },
+    ...probes.map((probe) => ({ value: probe.id, label: `${probe.name} · ${probe.location}` })),
+  ];
+  const channelOptions: Option[] = channels.map((channel) => ({ value: String(channel.id), label: channel.name }));
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const errors = validateFields(fields, configValues);
+    setConfigErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+
+    setSubmitting(true);
+    setError(null);
+    const input: MonitorInput = {
+      name,
+      kind,
+      pluginId: kind === "plugin" && pluginId !== NO_PLUGIN ? pluginId : undefined,
+      target,
+      // Unknown keys from an earlier plugin version survive an edit that no longer renders them.
+      config: { ...monitor?.config, ...buildConfig(fields, configValues) },
+      intervalSec: Number(intervalSec),
+      timeoutSec: Number(timeoutSec),
+      retries: Number(retries),
+      retryIntervalSec: Number(retryIntervalSec),
+      channelIds,
+      probeIds,
+      tags: parseTags(tagsText),
+      enabled,
+    };
+    try {
+      if (monitor) await api.updateMonitor(monitor.id, input);
+      else await api.createMonitor(input);
+      toast({ title: monitor ? t("monitors.updated") : t("monitors.created") });
+      onSaved();
+      onOpenChange(false);
+    } catch (cause) {
+      setError(cause);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{monitor ? t("monitors.edit") : t("monitors.new")}</DialogTitle>
+          <DialogDescription>{t("monitors.subtitle")}</DialogDescription>
+        </DialogHeader>
+        <form className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]" onSubmit={submit}>
+          <div className="flex flex-col gap-3 overflow-y-auto px-4 py-3">
+            {error ? <ErrorBlock error={errorMessage(error)} /> : null}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={t("monitors.name")} htmlFor="monitor-name">
+                <Input id="monitor-name" value={name} onChange={(event) => setName(event.target.value)} required />
+              </Field>
+              <Field label={t("monitors.kind")} htmlFor="monitor-kind">
+                <Select value={kind} onValueChange={(value) => setKind(value as MonitorKind)}>
+                  <SelectTrigger id="monitor-kind">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {KINDS.map((option) => (
+                      <SelectItem key={option} value={option}>
+                        {option}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+
+            {kind === "plugin" ? (
+              <Field label={t("monitors.plugin")} htmlFor="monitor-plugin" description={checkPlugins.length === 0 ? t("monitors.noCheckPlugins") : undefined}>
+                <Select value={pluginId} onValueChange={setPluginId}>
+                  <SelectTrigger id="monitor-plugin">
+                    <SelectValue placeholder={t("monitors.selectPlugin")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {checkPlugins.map((plugin) => (
+                      <SelectItem key={plugin.id} value={plugin.id}>
+                        {plugin.id}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            ) : null}
+
+            <Field label={t("monitors.target")} htmlFor="monitor-target" description={t("monitors.targetHint")}>
+              <Input
+                id="monitor-target"
+                className="font-mono"
+                value={target}
+                onChange={(event) => setTarget(event.target.value)}
+                required
+              />
+            </Field>
+
+            <div className="grid gap-3 sm:grid-cols-4">
+              <Field label={t("monitors.interval")} htmlFor="monitor-interval">
+                <Input id="monitor-interval" type="number" min={1} value={intervalSec} onChange={(event) => setIntervalSec(event.target.value)} required />
+              </Field>
+              <Field label={t("monitors.timeout")} htmlFor="monitor-timeout">
+                <Input id="monitor-timeout" type="number" min={1} value={timeoutSec} onChange={(event) => setTimeoutSec(event.target.value)} required />
+              </Field>
+              <Field label={t("monitors.retries")} htmlFor="monitor-retries">
+                <Input id="monitor-retries" type="number" min={0} value={retries} onChange={(event) => setRetries(event.target.value)} required />
+              </Field>
+              <Field label={t("monitors.retryInterval")} htmlFor="monitor-retry-interval">
+                <Input id="monitor-retry-interval" type="number" min={1} value={retryIntervalSec} onChange={(event) => setRetryIntervalSec(event.target.value)} required />
+              </Field>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={t("monitors.probes")} description={t("monitors.probesHint")}>
+                <CheckList
+                  options={probeOptions}
+                  selected={probeIds}
+                  empty={t("state.empty")}
+                  onToggle={(value) =>
+                    setProbeIds((current) => (current.includes(value) ? current.filter((item) => item !== value) : [...current, value]))
+                  }
+                />
+              </Field>
+              <Field label={t("monitors.channels")}>
+                <CheckList
+                  options={channelOptions}
+                  selected={channelIds.map(String)}
+                  empty={t("channels.noChannels")}
+                  onToggle={(value) =>
+                    setChannelIds((current) =>
+                      current.includes(Number(value)) ? current.filter((item) => item !== Number(value)) : [...current, Number(value)],
+                    )
+                  }
+                />
+              </Field>
+            </div>
+
+            <Field label={t("monitors.tags")} htmlFor="monitor-tags" description={t("monitors.tagsHint")}>
+              <Input id="monitor-tags" value={tagsText} onChange={(event) => setTagsText(event.target.value)} />
+            </Field>
+
+            {fields.length > 0 ? (
+              <div className="space-y-2">
+                <h4 className="text-xs font-medium">{t("monitors.config")}</h4>
+                <SchemaForm
+                  schema={schema}
+                  values={configValues}
+                  errors={configErrors}
+                  idPrefix="monitor-config"
+                  onChange={(path, value) => setConfigValues((current) => ({ ...current, [path]: value }))}
+                />
+              </div>
+            ) : null}
+
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-medium">{t("monitors.enabled")}</span>
+              <Switch checked={enabled} onCheckedChange={setEnabled} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              {t("action.cancel")}
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {t("action.save")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

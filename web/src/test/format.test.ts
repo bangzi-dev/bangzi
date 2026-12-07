@@ -1,0 +1,34 @@
+import { expect, test } from "bun:test";
+import { EMPTY, formatDuration, formatLatency, formatPercent, formatRelativeTime } from "@/lib/format";
+
+test("formats latency with a unit that keeps columns narrow", () => {
+  expect(formatLatency(0.4)).toBe("<1 ms");
+  expect(formatLatency(12.6)).toBe("13 ms");
+  expect(formatLatency(999)).toBe("999 ms");
+  expect(formatLatency(1500)).toBe("1.50 s");
+  expect(formatLatency(undefined)).toBe(EMPTY);
+});
+
+test("formats availability as a percentage with two decimals", () => {
+  expect(formatPercent(1, 2, "en-US")).toBe("100.00%");
+  expect(formatPercent(0.9995, 2, "en-US")).toBe("99.95%");
+  expect(formatPercent(0, 2, "en-US")).toBe("0.00%");
+  expect(formatPercent(undefined)).toBe(EMPTY);
+});
+
+test("formats a duration with at most two units", () => {
+  expect(formatDuration(90061, "en-US")).toBe("1 day 1 hr");
+  expect(formatDuration(312, "en-US")).toBe("5 min 12 sec");
+  expect(formatDuration(45, "en-US")).toBe("45 sec");
+  expect(formatDuration(0, "en-US")).toBe("0 sec");
+  expect(formatDuration(-1)).toBe(EMPTY);
+});
+
+test("formats relative time against a fixed clock", () => {
+  const now = Date.parse("2024-05-06T12:00:00Z");
+  expect(formatRelativeTime("2024-05-06T11:57:00Z", now, "en-US")).toBe("3 minutes ago");
+  expect(formatRelativeTime("2024-05-06T12:00:00Z", now, "en-US")).toBe("now");
+  expect(formatRelativeTime("2024-05-04T12:00:00Z", now, "en-US")).toBe("2 days ago");
+  expect(formatRelativeTime(undefined, now)).toBe(EMPTY);
+  expect(formatRelativeTime("not-a-date", now)).toBe(EMPTY);
+});
