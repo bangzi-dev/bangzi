@@ -2,6 +2,7 @@ import { Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { KindTag } from "@/components/kind-tag";
 import { MonitorForm } from "@/components/monitor-form";
+import { Panel } from "@/components/panel";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import { StatusIcon, StatusMeter } from "@/components/status-badge";
 import {
@@ -15,7 +16,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -164,10 +164,10 @@ export function MonitorsPage() {
             </Select>
           </div>
 
-          <Card>
-            {visible.length === 0 ? (
-              <EmptyBlock className="border-0" message={rows.length === 0 ? t("overview.noMonitors") : t("monitors.noMatch")} />
-            ) : (
+          {visible.length === 0 ? (
+            <EmptyBlock message={rows.length === 0 ? t("overview.noMonitors") : t("monitors.noMatch")} />
+          ) : (
+            <Panel className="py-0">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -246,8 +246,8 @@ export function MonitorsPage() {
                   ))}
                 </TableBody>
               </Table>
-            )}
-          </Card>
+            </Panel>
+          )}
         </>
       ) : null}
 

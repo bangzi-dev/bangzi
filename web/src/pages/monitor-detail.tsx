@@ -1,10 +1,11 @@
 import { ArrowLeft, Pencil, Play, RefreshCw, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from "recharts";
 import { KindTag } from "@/components/kind-tag";
 import { MonitorForm } from "@/components/monitor-form";
-import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
-import { StatusBadge, StatusIcon } from "@/components/status-badge";
+import { Panel } from "@/components/panel";
+import { EmptyBlock, ErrorBlock, LoadingBlock } from "@/components/states";
+import { StatusBadge, StatusIcon, StatusMeter } from "@/components/status-badge";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,7 +17,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -49,6 +50,17 @@ const FILL: Record<Status, string> = {
   degraded: "var(--degraded)",
   pending: "var(--pending)",
 };
+const AXIS_TICK = { fill: "var(--muted-foreground)", fontSize: 11 };
+
+function Metric({ label, value, children }: { label: string; value: string; children?: ReactNode }) {
+  return (
+    <Panel className="gap-2 p-5">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="num text-2xl font-semibold tracking-tight">{value}</span>
+      {children}
+    </Panel>
+  );
+}
 
 export function MonitorDetailPage({ id }: { id: number }) {
   const { t, locale } = useI18n();
@@ -140,22 +152,37 @@ export function MonitorDetailPage({ id }: { id: number }) {
 
   return (
     <>
-      <PageHeader
-        title={monitor?.name ?? t("monitors.details")}
-        description={monitor ? `${monitor.kind} · ${monitor.target}` : undefined}
-        actions={
-          <>
-            <Button variant="ghost" size="sm" asChild>
-              <a href={routeHref({ name: "monitors" })}>
-                <ArrowLeft />
-                {t("action.back")}
-              </a>
-            </Button>
+      <div className="space-y-3">
+        <a
+          href={routeHref({ name: "monitors" })}
+          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowLeft className="size-3.5" />
+          {t("action.back")}
+        </a>
+
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-2xl font-semibold tracking-tight">{monitor?.name ?? t("monitors.details")}</h1>
+              {monitor ? <StatusBadge status={status} /> : null}
+              {monitor ? <KindTag kind={monitor.kind} /> : null}
+            </div>
+            {monitor ? <p className="truncate font-mono text-sm text-muted-foreground">{monitor.target}</p> : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {monitor ? (
+              <div className="mr-2 flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">{t("monitors.enabled")}</span>
+                <Switch checked={monitor.enabled} disabled={busy} onCheckedChange={(checked) => void toggleEnabled(checked)} />
+              </div>
+            ) : null}
             <Button variant="outline" size="sm" onClick={reloadAll}>
               <RefreshCw />
               {t("action.refresh")}
             </Button>
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => void runCheck()}>
+            <Button size="sm" disabled={busy} onClick={() => void runCheck()}>
               <Play />
               {t("action.checkNow")}
             </Button>
@@ -167,34 +194,31 @@ export function MonitorDetailPage({ id }: { id: number }) {
               <Trash2 />
               {t("action.delete")}
             </Button>
-          </>
-        }
-      />
+          </div>
+        </div>
+      </div>
 
       {detail.error ? <ErrorBlock error={detail.error} onRetry={detail.reload} /> : null}
       {detail.loading && !detail.data ? <LoadingBlock rows={4} /> : null}
 
       {monitor ? (
         <>
-          <Card className="flex flex-wrap items-center justify-between gap-4 px-4 py-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <StatusBadge status={status} />
-              <KindTag kind={monitor.kind} />
-              <span className="font-mono text-xs text-muted-foreground">{monitor.target}</span>
-              {card ? (
-                <span className="num text-xs text-muted-foreground">
-                  {t("overview.uptime24h")}: {formatPercent(card.uptime24h, 2, locale)}
-                </span>
-              ) : null}
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">{t("monitors.enabled")}</span>
-              <Switch checked={monitor.enabled} disabled={busy} onCheckedChange={(checked) => void toggleEnabled(checked)} />
-            </div>
-          </Card>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Metric label={t("monitors.uptime")} value={card ? formatPercent(card.uptime24h, 2, locale) : "—"}>
+              <StatusMeter ratio={card?.uptime24h ?? 0} status={status} />
+            </Metric>
+            <Metric label={t("monitors.latency")} value={formatLatency(card?.avgLatency24h)}>
+              <span className="text-xs text-muted-foreground">
+                {t("monitors.interval")}: <span className="num">{monitor.intervalSec}</span>
+              </span>
+            </Metric>
+            <Metric label={t("overview.locations")} value={String(card?.states.length ?? monitor.probeIds.length)}>
+              <span className="truncate font-mono text-xs text-muted-foreground">{probeOptions.join(", ")}</span>
+            </Metric>
+          </div>
 
           {card && card.states.length > 0 ? (
-            <Card>
+            <Panel className="py-0">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -219,7 +243,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
                   ))}
                 </TableBody>
               </Table>
-            </Card>
+            </Panel>
           ) : null}
 
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -249,18 +273,26 @@ export function MonitorDetailPage({ id }: { id: number }) {
 
           {series.error ? <ErrorBlock error={series.error} onRetry={series.reload} /> : null}
 
-          <Card>
+          <Panel>
             <CardHeader>
               <CardTitle>{t("monitors.uptime")}</CardTitle>
+              <CardDescription>{t(`monitors.range.${range}`)}</CardDescription>
             </CardHeader>
             <CardContent>
               {buckets.length === 0 ? (
-                <EmptyBlock className="border-0" message={t("monitors.noResults")} />
+                <EmptyBlock message={t("monitors.noResults")} />
               ) : (
                 <ChartContainer config={chartConfig} className="aspect-auto h-32 w-full">
                   <BarChart data={buckets} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barCategoryGap={1}>
-                    <CartesianGrid vertical={false} strokeDasharray="2 2" />
-                    <XAxis dataKey="start" tickFormatter={(value: string) => formatTime(value, locale)} minTickGap={32} tickLine={false} axisLine={false} />
+                    <CartesianGrid vertical={false} stroke="var(--chart-grid)" strokeDasharray="2 2" />
+                    <XAxis
+                      dataKey="start"
+                      tickFormatter={(value: string) => formatTime(value, locale)}
+                      minTickGap={32}
+                      tick={AXIS_TICK}
+                      tickLine={false}
+                      axisLine={false}
+                    />
                     <YAxis domain={[0, 1]} hide />
                     <ChartTooltip
                       content={
@@ -270,7 +302,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
                         />
                       }
                     />
-                    <Bar dataKey="uptimeRatio" radius={1} isAnimationActive={false}>
+                    <Bar dataKey="uptimeRatio" radius={2} isAnimationActive={false}>
                       {buckets.map((bucket) => (
                         <Cell key={bucket.start} fill={FILL[bucketStatus(bucket)]} />
                       ))}
@@ -279,21 +311,35 @@ export function MonitorDetailPage({ id }: { id: number }) {
                 </ChartContainer>
               )}
             </CardContent>
-          </Card>
+          </Panel>
 
-          <Card>
+          <Panel>
             <CardHeader>
               <CardTitle>{t("monitors.latency")}</CardTitle>
+              <CardDescription>{t(`monitors.range.${range}`)}</CardDescription>
             </CardHeader>
             <CardContent>
               {buckets.length === 0 ? (
-                <EmptyBlock className="border-0" message={t("monitors.noResults")} />
+                <EmptyBlock message={t("monitors.noResults")} />
               ) : (
                 <ChartContainer config={chartConfig} className="aspect-auto h-52 w-full">
                   <AreaChart data={buckets} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-                    <CartesianGrid vertical={false} strokeDasharray="2 2" />
-                    <XAxis dataKey="start" tickFormatter={(value: string) => formatTime(value, locale)} minTickGap={32} tickLine={false} axisLine={false} />
-                    <YAxis width={44} tickFormatter={(value: number) => String(Math.round(value))} tickLine={false} axisLine={false} />
+                    <defs>
+                      <linearGradient id="latency-fill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="var(--color-avgLatencyMs)" stopOpacity={0.28} />
+                        <stop offset="100%" stopColor="var(--color-avgLatencyMs)" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid vertical={false} stroke="var(--chart-grid)" strokeDasharray="2 2" />
+                    <XAxis
+                      dataKey="start"
+                      tickFormatter={(value: string) => formatTime(value, locale)}
+                      minTickGap={32}
+                      tick={AXIS_TICK}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                    <YAxis width={44} tickFormatter={(value: number) => String(Math.round(value))} tick={AXIS_TICK} tickLine={false} axisLine={false} />
                     <ChartTooltip
                       content={
                         <ChartTooltipContent
@@ -306,9 +352,8 @@ export function MonitorDetailPage({ id }: { id: number }) {
                       dataKey="avgLatencyMs"
                       type="monotone"
                       stroke="var(--color-avgLatencyMs)"
-                      fill="var(--color-avgLatencyMs)"
-                      fillOpacity={0.15}
-                      strokeWidth={1.5}
+                      fill="url(#latency-fill)"
+                      strokeWidth={1.75}
                       connectNulls
                       isAnimationActive={false}
                     />
@@ -316,19 +361,19 @@ export function MonitorDetailPage({ id }: { id: number }) {
                 </ChartContainer>
               )}
             </CardContent>
-          </Card>
+          </Panel>
 
-          <Card>
-            <CardHeader>
+          <Panel className="gap-0 py-0">
+            <CardHeader className="border-b py-4">
               <CardTitle>{t("monitors.incidents")}</CardTitle>
             </CardHeader>
             {incidents.error ? (
-              <CardContent>
+              <CardContent className="py-5">
                 <ErrorBlock error={incidents.error} onRetry={incidents.reload} />
               </CardContent>
             ) : (incidents.data ?? []).length === 0 ? (
-              <CardContent>
-                <EmptyBlock className="border-0" message={t("monitors.noIncidents")} />
+              <CardContent className="py-5">
+                <EmptyBlock message={t("monitors.noIncidents")} />
               </CardContent>
             ) : (
               <Table>
@@ -360,19 +405,19 @@ export function MonitorDetailPage({ id }: { id: number }) {
                 </TableBody>
               </Table>
             )}
-          </Card>
+          </Panel>
 
-          <Card>
-            <CardHeader>
+          <Panel className="gap-0 py-0">
+            <CardHeader className="border-b py-4">
               <CardTitle>{t("monitors.results")}</CardTitle>
             </CardHeader>
             {results.error ? (
-              <CardContent>
+              <CardContent className="py-5">
                 <ErrorBlock error={results.error} onRetry={results.reload} />
               </CardContent>
             ) : (results.data ?? []).length === 0 ? (
-              <CardContent>
-                <EmptyBlock className="border-0" message={t("monitors.noResults")} />
+              <CardContent className="py-5">
+                <EmptyBlock message={t("monitors.noResults")} />
               </CardContent>
             ) : (
               <Table>
@@ -405,7 +450,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
                 </TableBody>
               </Table>
             )}
-          </Card>
+          </Panel>
         </>
       ) : null}
 
