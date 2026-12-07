@@ -159,7 +159,7 @@ func (s *Scheduler) TriggerNow(ctx context.Context, monitorID int64) error {
 		return err
 	}
 	outcome := s.execute(ctx, m)
-	return s.process(ctx, m, model.LocalProbeID, outcome)
+	return s.process(ctx, m, model.LocalProbeID, outcome, s.now().UTC())
 }
 
 func (s *Scheduler) loop(ctx context.Context, monitorID int64) {
@@ -185,7 +185,7 @@ func (s *Scheduler) loop(ctx context.Context, monitorID int64) {
 		}
 
 		outcome := s.execute(ctx, m)
-		if err := s.process(ctx, m, model.LocalProbeID, outcome); err != nil {
+		if err := s.process(ctx, m, model.LocalProbeID, outcome, s.now().UTC()); err != nil {
 			s.logger.Error("process check result", "monitor", monitorID, "error", err)
 		}
 
@@ -250,9 +250,13 @@ func (s *Scheduler) execute(ctx context.Context, m model.Monitor) model.CheckOut
 }
 
 // evaluatePush treats an external heartbeat as the check: a push monitor is
-// down when no ping arrived within its interval.
+// down when no ping arrived within its grace period, which defaults to the
+// monitor interval.
 func (s *Scheduler) evaluatePush(ctx context.Context, m model.Monitor) model.CheckOutcome {
 	interval := clampDuration(time.Duration(m.IntervalSec)*time.Second, s.minGap, s.maxGap)
+	if grace := pushGraceSec(m.Config); grace > 0 {
+		interval = clampDuration(time.Duration(grace)*time.Second, s.minGap, s.maxGap)
+	}
 	lastPing, _, err := s.store.GetPushPing(ctx, m.ID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -273,11 +277,16 @@ func (s *Scheduler) evaluatePush(ctx context.Context, m model.Monitor) model.Che
 // ProcessResult records an outcome produced elsewhere — a remote probe, or a
 // caller that already ran the check — and applies the same state machine.
 func (s *Scheduler) ProcessResult(ctx context.Context, m model.Monitor, probeID string, outcome model.CheckOutcome) error {
-	return s.process(ctx, m, probeID, outcome)
+	return s.process(ctx, m, probeID, outcome, s.now().UTC())
 }
 
-func (s *Scheduler) process(ctx context.Context, m model.Monitor, probeID string, outcome model.CheckOutcome) error {
-	now := s.now().UTC()
+// ProcessResultAt is ProcessResult with an explicit timestamp, which is what a
+// probe needs when it backfills results it buffered while offline.
+func (s *Scheduler) ProcessResultAt(ctx context.Context, m model.Monitor, probeID string, outcome model.CheckOutcome, at time.Time) error {
+	return s.process(ctx, m, probeID, outcome, at.UTC())
+}
+
+func (s *Scheduler) process(ctx context.Context, m model.Monitor, probeID string, outcome model.CheckOutcome, now time.Time) error {
 
 	result := model.CheckResult{
 		MonitorID:  m.ID,
@@ -430,6 +439,20 @@ func (s *Scheduler) emit(
 	}
 
 	s.dispatcher.Dispatch(ctx, m.ChannelIDs, event)
+}
+
+// pushGraceSec reads the optional grace period a push monitor may configure.
+func pushGraceSec(raw json.RawMessage) int {
+	if len(raw) == 0 {
+		return 0
+	}
+	var cfg struct {
+		GraceSec int `json:"graceSec"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return 0
+	}
+	return cfg.GraceSec
 }
 
 func clampDuration(value, low, high time.Duration) time.Duration {

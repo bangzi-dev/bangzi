@@ -97,7 +97,7 @@ func newHarness(t *testing.T, script []checker.Result, retries int) (*Scheduler,
 	return sched, st, sink, monitor
 }
 
-func ok() checker.Result  { return checker.Result{OK: true, LatencyMs: 12} }
+func ok() checker.Result { return checker.Result{OK: true, LatencyMs: 12} }
 func bad() checker.Result {
 	return checker.Result{OK: false, LatencyMs: 5, Message: "connection refused"}
 }
@@ -375,5 +375,47 @@ func TestIncidentsArePerProbe(t *testing.T) {
 	}
 	if byProbe["shanghai"] != model.StatusDown || byProbe[model.LocalProbeID] != model.StatusUp {
 		t.Errorf("states must be tracked per probe, got %v", byProbe)
+	}
+}
+
+func TestPushGracePeriodOverridesInterval(t *testing.T) {
+	ctx := context.Background()
+	handle, err := db.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer handle.Close()
+	st := store.New(handle)
+
+	monitorID, err := st.CreateMonitor(ctx, model.Monitor{
+		Name: "backup", Kind: model.KindPush, Target: "token",
+		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+		Config:   json.RawMessage(`{"graceSec": 3600}`),
+		ProbeIDs: []string{model.LocalProbeID},
+		Enabled:  true,
+	})
+	if err != nil {
+		t.Fatalf("create monitor: %v", err)
+	}
+	monitor, err := st.GetMonitor(ctx, monitorID)
+	if err != nil {
+		t.Fatalf("get monitor: %v", err)
+	}
+
+	// A heartbeat older than the interval but inside the grace period is fine.
+	if err := st.RecordPushPing(ctx, monitor.ID, time.Now().UTC().Add(-10*time.Minute), "1.2.3.4"); err != nil {
+		t.Fatalf("RecordPushPing: %v", err)
+	}
+
+	sched := New(st, fakeRegistry{}, nil, nil, Options{})
+	if err := sched.TriggerNow(ctx, monitor.ID); err != nil {
+		t.Fatalf("TriggerNow: %v", err)
+	}
+	state, err := st.GetMonitorState(ctx, monitor.ID, model.LocalProbeID)
+	if err != nil {
+		t.Fatalf("GetMonitorState: %v", err)
+	}
+	if state.Status != model.StatusUp {
+		t.Errorf("a heartbeat inside the grace period must stay up, got %s", state.Status)
 	}
 }

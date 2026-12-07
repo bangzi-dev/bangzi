@@ -14,10 +14,35 @@ import (
 
 type icmpChecker struct{}
 
+type icmpOptions struct {
+	// PacketSize is the echo payload length in bytes.
+	PacketSize int `json:"packetSize"`
+}
+
+const (
+	defaultPacketSize = 32
+	maxPacketSize     = 1400
+)
+
+func payloadSize(requested int) int {
+	if requested <= 0 {
+		return defaultPacketSize
+	}
+	if requested > maxPacketSize {
+		return maxPacketSize
+	}
+	return requested
+}
+
 func (icmpChecker) Check(ctx context.Context, req Request) Result {
 	start := time.Now()
 	ctx, cancel := withTimeout(ctx, req)
 	defer cancel()
+
+	var opts icmpOptions
+	if err := decodeOptions(req.Options, &opts); err != nil {
+		return failNow(start, "icmp: invalid options: %v", err)
+	}
 
 	host := req.Address
 	if h, _, err := net.SplitHostPort(host); err == nil {
@@ -42,7 +67,10 @@ func (icmpChecker) Check(ctx context.Context, req Request) Result {
 	}
 
 	seq := rand.IntN(1 << 16)
-	payload := []byte(fmt.Sprintf("bangzi-%d", time.Now().UnixNano()))
+	payload := make([]byte, payloadSize(opts.PacketSize))
+	// The payload only has to be distinguishable; a fixed prefix keeps a
+	// reply recognisable in a packet capture.
+	copy(payload, fmt.Sprintf("bangzi-%d", time.Now().UnixNano()))
 	// The kernel rewrites the identifier on unprivileged sockets, so replies are matched by sequence only.
 	msg := icmp.Message{
 		Type: ipv4.ICMPTypeEcho,

@@ -205,10 +205,45 @@ func TestHTTPInvalidOptions(t *testing.T) {
 	res := httpChecker{}.Check(context.Background(), Request{
 		Kind:    "http",
 		Address: "http://127.0.0.1:1",
-		Options: json.RawMessage(`{"expectedStatus":"200"}`),
+		Options: json.RawMessage(`{"expectedStatus":"not-a-code"}`),
 		Timeout: time.Second,
 	})
 	if res.OK || !strings.Contains(res.Message, "invalid options") {
 		t.Fatalf("got OK=%v msg=%q, want an invalid-options failure", res.OK, res.Message)
+	}
+}
+
+func TestExpectedStatusAcceptsSeveralShapes(t *testing.T) {
+	cases := []struct {
+		raw  string
+		code int
+		want bool
+	}{
+		{`"200"`, 200, true},
+		{`"200"`, 201, false},
+		{`"200-299"`, 204, true},
+		{`"200-299"`, 301, false},
+		{`"200,204"`, 204, true},
+		{`"200, 204"`, 500, false},
+		{`[200,204]`, 204, true},
+		{`[200,204]`, 404, false},
+		{`200`, 200, true},
+		{`null`, 250, true},
+	}
+	for _, tc := range cases {
+		var opts httpOptions
+		if err := json.Unmarshal([]byte(`{"expectedStatus":`+tc.raw+`}`), &opts); err != nil {
+			t.Fatalf("unmarshal %s: %v", tc.raw, err)
+		}
+		if got := opts.ExpectedStatus.matches(tc.code); got != tc.want {
+			t.Errorf("expectedStatus %s against %d = %v, want %v", tc.raw, tc.code, got, tc.want)
+		}
+	}
+}
+
+func TestExpectedStatusRejectsInvertedRange(t *testing.T) {
+	var opts httpOptions
+	if err := json.Unmarshal([]byte(`{"expectedStatus":"299-200"}`), &opts); err == nil {
+		t.Fatal("expected an inverted range to be rejected")
 	}
 }

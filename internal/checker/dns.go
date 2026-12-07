@@ -16,6 +16,16 @@ type dnsOptions struct {
 	RecordType string `json:"recordType"`
 	Resolver   string `json:"resolver"`
 	Expected   string `json:"expected"`
+	// ExpectedValue is the name the web form submits; both are accepted so an
+	// operator editing through the API and one editing through the UI agree.
+	ExpectedValue string `json:"expectedValue"`
+}
+
+func (o dnsOptions) expected() string {
+	if strings.TrimSpace(o.Expected) != "" {
+		return o.Expected
+	}
+	return o.ExpectedValue
 }
 
 var dnsRecordTypes = map[string]uint16{
@@ -70,15 +80,15 @@ func (dnsChecker) Check(ctx context.Context, req Request) Result {
 	if len(values) == 0 {
 		return failure(start, latency, nil, "dns: no %s answer for %s", name, req.Address)
 	}
-	if opts.Expected == "" {
+	if opts.expected() == "" {
 		return success(start, latency, nil)
 	}
 	for _, v := range values {
-		if strings.EqualFold(normalizeName(v), normalizeName(opts.Expected)) {
+		if strings.EqualFold(normalizeName(v), normalizeName(opts.expected())) {
 			return success(start, latency, nil)
 		}
 	}
-	return failure(start, latency, nil, "dns: no %s record matching %q; got [%s]", name, opts.Expected, strings.Join(values, ", "))
+	return failure(start, latency, nil, "dns: no %s record matching %q; got [%s]", name, opts.expected(), strings.Join(values, ", "))
 }
 
 // normalizeName drops the trailing root dot so name comparisons are not dot-sensitive.

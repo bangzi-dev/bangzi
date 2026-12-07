@@ -19,7 +19,7 @@ type httpOptions struct {
 	Method             string            `json:"method"`
 	Headers            map[string]string `json:"headers"`
 	Body               string            `json:"body"`
-	ExpectedStatus     []int             `json:"expectedStatus"`
+	ExpectedStatus     statusExpectation `json:"expectedStatus"`
 	Keyword            string            `json:"keyword"`
 	KeywordAbsent      string            `json:"keywordAbsent"`
 	JSONPath           string            `json:"jsonPath"`
@@ -94,8 +94,8 @@ func (httpChecker) Check(ctx context.Context, req Request) Result {
 		return failure(start, latency, &code, "http: reading response body failed: %v", readErr)
 	}
 
-	if !statusAccepted(code, opts.ExpectedStatus) {
-		return failure(start, latency, &code, "http: unexpected status %d (expected %s)", code, expectedStatusLabel(opts.ExpectedStatus))
+	if !opts.ExpectedStatus.matches(code) {
+		return failure(start, latency, &code, "http: unexpected status %d (expected %s)", code, opts.ExpectedStatus.label())
 	}
 	if opts.Keyword != "" && !strings.Contains(string(raw), opts.Keyword) {
 		return failure(start, latency, &code, "http: keyword %q not found in response body", opts.Keyword)
@@ -112,29 +112,6 @@ func (httpChecker) Check(ctx context.Context, req Request) Result {
 		return failure(start, latency, &code, "%s", msg)
 	}
 	return success(start, latency, &code)
-}
-
-func statusAccepted(code int, expected []int) bool {
-	if len(expected) == 0 {
-		return code >= 200 && code <= 299
-	}
-	for _, want := range expected {
-		if want == code {
-			return true
-		}
-	}
-	return false
-}
-
-func expectedStatusLabel(expected []int) string {
-	if len(expected) == 0 {
-		return "2xx"
-	}
-	parts := make([]string, 0, len(expected))
-	for _, code := range expected {
-		parts = append(parts, fmt.Sprint(code))
-	}
-	return strings.Join(parts, ", ")
 }
 
 func checkJSONPath(raw []byte, opts httpOptions) string {
