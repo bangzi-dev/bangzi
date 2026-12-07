@@ -1,0 +1,14 @@
+.git
+.github
+data
+dist
+node_modules
+web/node_modules
+web/dist
+internal/server/webui/dist/*
+!internal/server/webui/dist/.gitkeep
+*.md
+!README.md
+.DS_Store
+.env
+.env.*

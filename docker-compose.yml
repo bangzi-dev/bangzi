@@ -1,0 +1,24 @@
+services:
+  bangzi:
+    image: ghcr.io/bangzi-dev/bangzi:latest
+    container_name: bangzi
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      BANGZI_DATA_DIR: /data
+      BANGZI_HTTP_ADDR: ":8080"
+      BANGZI_LOG_FORMAT: json
+      # Set to true when the host is served over HTTPS behind a proxy.
+      BANGZI_COOKIE_SECURE: "false"
+    volumes:
+      # Everything Bangzi persists lives in this one directory: the SQLite
+      # database, installed plugins and themes. Backing it up is a file copy.
+      - ./data:/data
+    # The image runs as uid/gid 65532. If the container cannot write to ./data,
+    # create it first with: mkdir -p data && chown -R 65532:65532 data
+    #
+    # ICMP checks inside a container depend on the host allowing unprivileged
+    # ping sockets. Docker 20.10+ already does; if Ping checks fail, uncomment:
+    # sysctls:
+    #   - net.ipv4.ping_group_range=0 2147483647
