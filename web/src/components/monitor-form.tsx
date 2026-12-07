@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Field } from "@/components/field";
+import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
 import { SchemaForm } from "@/components/schema-form";
 import { ErrorBlock } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -169,10 +169,12 @@ export function MonitorForm({
           <div className="flex flex-col gap-3 overflow-y-auto px-4 py-3">
             {error ? <ErrorBlock error={errorMessage(error)} /> : null}
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label={t("monitors.name")} htmlFor="monitor-name">
+              <Field>
+                <FieldLabel htmlFor="monitor-name">{t("monitors.name")}</FieldLabel>
                 <Input id="monitor-name" value={name} onChange={(event) => setName(event.target.value)} required />
               </Field>
-              <Field label={t("monitors.kind")} htmlFor="monitor-kind">
+              <Field>
+                <FieldLabel htmlFor="monitor-kind">{t("monitors.kind")}</FieldLabel>
                 <Select value={kind} onValueChange={(value) => setKind(value as MonitorKind)}>
                   <SelectTrigger id="monitor-kind">
                     <SelectValue />
@@ -189,7 +191,8 @@ export function MonitorForm({
             </div>
 
             {kind === "plugin" ? (
-              <Field label={t("monitors.plugin")} htmlFor="monitor-plugin" description={checkPlugins.length === 0 ? t("monitors.noCheckPlugins") : undefined}>
+              <Field>
+                <FieldLabel htmlFor="monitor-plugin">{t("monitors.plugin")}</FieldLabel>
                 <Select value={pluginId} onValueChange={setPluginId}>
                   <SelectTrigger id="monitor-plugin">
                     <SelectValue placeholder={t("monitors.selectPlugin")} />
@@ -202,10 +205,13 @@ export function MonitorForm({
                     ))}
                   </SelectContent>
                 </Select>
+
+                {(checkPlugins.length === 0 ? t("monitors.noCheckPlugins") : undefined) ? <FieldDescription>{checkPlugins.length === 0 ? t("monitors.noCheckPlugins") : undefined}</FieldDescription> : null}
               </Field>
             ) : null}
 
-            <Field label={t("monitors.target")} htmlFor="monitor-target" description={t("monitors.targetHint")}>
+            <Field>
+              <FieldLabel htmlFor="monitor-target">{t("monitors.target")}</FieldLabel>
               <Input
                 id="monitor-target"
                 className="font-mono"
@@ -213,25 +219,32 @@ export function MonitorForm({
                 onChange={(event) => setTarget(event.target.value)}
                 required
               />
+
+              {(t("monitors.targetHint")) ? <FieldDescription>{t("monitors.targetHint")}</FieldDescription> : null}
             </Field>
 
             <div className="grid gap-3 sm:grid-cols-4">
-              <Field label={t("monitors.interval")} htmlFor="monitor-interval">
+              <Field>
+                <FieldLabel htmlFor="monitor-interval">{t("monitors.interval")}</FieldLabel>
                 <Input id="monitor-interval" type="number" min={1} value={intervalSec} onChange={(event) => setIntervalSec(event.target.value)} required />
               </Field>
-              <Field label={t("monitors.timeout")} htmlFor="monitor-timeout">
+              <Field>
+                <FieldLabel htmlFor="monitor-timeout">{t("monitors.timeout")}</FieldLabel>
                 <Input id="monitor-timeout" type="number" min={1} value={timeoutSec} onChange={(event) => setTimeoutSec(event.target.value)} required />
               </Field>
-              <Field label={t("monitors.retries")} htmlFor="monitor-retries">
+              <Field>
+                <FieldLabel htmlFor="monitor-retries">{t("monitors.retries")}</FieldLabel>
                 <Input id="monitor-retries" type="number" min={0} value={retries} onChange={(event) => setRetries(event.target.value)} required />
               </Field>
-              <Field label={t("monitors.retryInterval")} htmlFor="monitor-retry-interval">
+              <Field>
+                <FieldLabel htmlFor="monitor-retry-interval">{t("monitors.retryInterval")}</FieldLabel>
                 <Input id="monitor-retry-interval" type="number" min={1} value={retryIntervalSec} onChange={(event) => setRetryIntervalSec(event.target.value)} required />
               </Field>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label={t("monitors.probes")} description={t("monitors.probesHint")}>
+              <Field>
+                <FieldLabel>{t("monitors.probes")}</FieldLabel>
                 <CheckList
                   options={probeOptions}
                   selected={probeIds}
@@ -240,8 +253,11 @@ export function MonitorForm({
                     setProbeIds((current) => (current.includes(value) ? current.filter((item) => item !== value) : [...current, value]))
                   }
                 />
+
+                {(t("monitors.probesHint")) ? <FieldDescription>{t("monitors.probesHint")}</FieldDescription> : null}
               </Field>
-              <Field label={t("monitors.channels")}>
+              <Field>
+                <FieldLabel>{t("monitors.channels")}</FieldLabel>
                 <CheckList
                   options={channelOptions}
                   selected={channelIds.map(String)}
@@ -255,8 +271,11 @@ export function MonitorForm({
               </Field>
             </div>
 
-            <Field label={t("monitors.tags")} htmlFor="monitor-tags" description={t("monitors.tagsHint")}>
+            <Field>
+              <FieldLabel htmlFor="monitor-tags">{t("monitors.tags")}</FieldLabel>
               <Input id="monitor-tags" value={tagsText} onChange={(event) => setTagsText(event.target.value)} />
+
+              {(t("monitors.tagsHint")) ? <FieldDescription>{t("monitors.tagsHint")}</FieldDescription> : null}
             </Field>
 
             {fields.length > 0 ? (

@@ -1,6 +1,6 @@
 import { Plus, Send, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Field } from "@/components/field";
+import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
 import { SchemaForm } from "@/components/schema-form";
 import { ErrorBlock } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -140,10 +140,12 @@ export function ChannelForm({
             {error ? <ErrorBlock error={errorMessage(error)} /> : null}
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label={t("channels.name")} htmlFor="channel-name">
+              <Field>
+                <FieldLabel htmlFor="channel-name">{t("channels.name")}</FieldLabel>
                 <Input id="channel-name" value={name} onChange={(event) => setName(event.target.value)} required />
               </Field>
-              <Field label={t("channels.type")} htmlFor="channel-type">
+              <Field>
+                <FieldLabel htmlFor="channel-type">{t("channels.type")}</FieldLabel>
                 <Select value={type} onValueChange={(value) => setType(value as ChannelType)}>
                   <SelectTrigger id="channel-type">
                     <SelectValue />
@@ -160,10 +162,12 @@ export function ChannelForm({
               <div className="flex flex-col gap-3">
                 <h4 className="text-xs font-medium">{t("channels.webhookConfig")}</h4>
                 <div className="grid gap-3 sm:grid-cols-[1fr_8rem]">
-                  <Field label={t("channels.url")} htmlFor="channel-url">
+                  <Field>
+                    <FieldLabel htmlFor="channel-url">{t("channels.url")}</FieldLabel>
                     <Input id="channel-url" className="font-mono" value={url} onChange={(event) => setUrl(event.target.value)} required />
                   </Field>
-                  <Field label={t("channels.method")} htmlFor="channel-method">
+                  <Field>
+                    <FieldLabel htmlFor="channel-method">{t("channels.method")}</FieldLabel>
                     <Select value={method} onValueChange={setMethod}>
                       <SelectTrigger id="channel-method">
                         <SelectValue />
@@ -179,7 +183,8 @@ export function ChannelForm({
                   </Field>
                 </div>
 
-                <Field label={t("channels.headers")}>
+                <Field>
+                  <FieldLabel>{t("channels.headers")}</FieldLabel>
                   <div className="flex flex-col gap-1.5">
                     {headers.map((row, index) => (
                       <div key={index} className="flex items-center gap-1.5">
@@ -225,17 +230,17 @@ export function ChannelForm({
                   </div>
                 </Field>
 
-                <Field label={t("channels.bodyTemplate")} htmlFor="channel-body" description={t("channels.bodyTemplateHint")}>
+                <Field>
+                  <FieldLabel htmlFor="channel-body">{t("channels.bodyTemplate")}</FieldLabel>
                   <Textarea id="channel-body" value={bodyTemplate} onChange={(event) => setBodyTemplate(event.target.value)} />
+
+                  {(t("channels.bodyTemplateHint")) ? <FieldDescription>{t("channels.bodyTemplateHint")}</FieldDescription> : null}
                 </Field>
               </div>
             ) : (
               <div className="flex flex-col gap-3">
-                <Field
-                  label={t("channels.plugin")}
-                  htmlFor="channel-plugin"
-                  description={notifiers.length === 0 ? t("channels.noNotifierPlugins") : undefined}
-                >
+                <Field>
+                  <FieldLabel htmlFor="channel-plugin">{t("channels.plugin")}</FieldLabel>
                   <Select value={pluginId} onValueChange={setPluginId}>
                     <SelectTrigger id="channel-plugin">
                       <SelectValue placeholder={t("channels.selectPlugin")} />
@@ -248,6 +253,8 @@ export function ChannelForm({
                       ))}
                     </SelectContent>
                   </Select>
+
+                  {(notifiers.length === 0 ? t("channels.noNotifierPlugins") : undefined) ? <FieldDescription>{notifiers.length === 0 ? t("channels.noNotifierPlugins") : undefined}</FieldDescription> : null}
                 </Field>
                 {pluginId !== NO_PLUGIN ? (
                   <>

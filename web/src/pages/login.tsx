@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { ErrorBlock } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field } from "@/components/field";
+import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { useI18n } from "@/lib/use-i18n";
@@ -45,7 +45,8 @@ export function LoginPage({ setupRequired, onAuthenticated }: { setupRequired: b
         <CardContent>
           <form className="flex flex-col gap-3" onSubmit={submit}>
             {error ? <ErrorBlock error={errorMessage(error)} /> : null}
-            <Field label={t("login.username")} htmlFor="username">
+            <Field>
+              <FieldLabel htmlFor="username">{t("login.username")}</FieldLabel>
               <Input
                 id="username"
                 name="username"
@@ -55,11 +56,8 @@ export function LoginPage({ setupRequired, onAuthenticated }: { setupRequired: b
                 required
               />
             </Field>
-            <Field
-              label={t("login.password")}
-              htmlFor="password"
-              description={setupRequired ? t("login.passwordHint") : undefined}
-            >
+            <Field>
+              <FieldLabel htmlFor="password">{t("login.password")}</FieldLabel>
               <Input
                 id="password"
                 name="password"
@@ -70,6 +68,8 @@ export function LoginPage({ setupRequired, onAuthenticated }: { setupRequired: b
                 onChange={(event) => setPassword(event.target.value)}
                 required
               />
+
+              {(setupRequired ? t("login.passwordHint") : undefined) ? <FieldDescription>{setupRequired ? t("login.passwordHint") : undefined}</FieldDescription> : null}
             </Field>
             <Button type="submit" disabled={submitting}>
               {setupRequired ? t("login.createAdmin") : t("login.submit")}

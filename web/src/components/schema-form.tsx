@@ -3,7 +3,7 @@ import type { FieldError, FormField, FormValues, JsonSchema } from "@/lib/schema
 import { fieldsFromSchema } from "@/lib/schema-form";
 import type { TranslationKey } from "@/lib/i18n";
 import { useI18n } from "@/lib/use-i18n";
-import { Field } from "./field";
+import { Field, FieldDescription, FieldError as FieldErrorMessage, FieldLabel } from "./ui/field";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
@@ -66,7 +66,8 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
   if (field.type === "array") {
     const items = arrayItems(value);
     return (
-      <Field label={label} htmlFor={id} description={description} error={error}>
+      <Field>
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
         <div className="flex flex-col gap-1.5">
           {items.map((item, index) => (
             <div key={index} className="flex items-center gap-1.5">
@@ -104,6 +105,8 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
             {t("form.addItem")}
           </Button>
         </div>
+
+        { error ? <FieldErrorMessage>{error}</FieldErrorMessage> : description ? <FieldDescription>{description}</FieldDescription> : null}
       </Field>
     );
   }
@@ -111,7 +114,8 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
   if (field.enum && field.enum.length > 0) {
     const selected = field.enum.find((option) => String(option) === String(value ?? ""));
     return (
-      <Field label={label} htmlFor={id} description={description} error={error}>
+      <Field>
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
         <Select
           value={selected === undefined ? "" : String(selected)}
           onValueChange={(raw) => onChange(field.path, field.enum?.find((option) => String(option) === raw) ?? raw)}
@@ -127,6 +131,8 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
             ))}
           </SelectContent>
         </Select>
+
+        { error ? <FieldErrorMessage>{error}</FieldErrorMessage> : description ? <FieldDescription>{description}</FieldDescription> : null}
       </Field>
     );
   }
@@ -146,7 +152,8 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
 
   if (field.type === "json") {
     return (
-      <Field label={label} htmlFor={id} description={description ?? t("form.jsonHint")} error={error}>
+      <Field>
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
         <Textarea
           id={id}
           value={typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value, null, 2)}
@@ -154,13 +161,16 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
           spellCheck={false}
           onChange={(event) => onChange(field.path, event.target.value)}
         />
+
+        { error ? <FieldErrorMessage>{error}</FieldErrorMessage> : (description ?? t("form.jsonHint")) ? <FieldDescription>{description ?? t("form.jsonHint")}</FieldDescription> : null}
       </Field>
     );
   }
 
   const numeric = field.type === "number" || field.type === "integer";
   return (
-    <Field label={label} htmlFor={id} description={description} error={error}>
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <Input
         id={id}
         type={field.secret ? "password" : numeric ? "number" : "text"}
@@ -169,6 +179,8 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
         autoComplete={field.secret ? "new-password" : undefined}
         onChange={(event) => onChange(field.path, event.target.value)}
       />
+
+      { error ? <FieldErrorMessage>{error}</FieldErrorMessage> : description ? <FieldDescription>{description}</FieldDescription> : null}
     </Field>
   );
 }

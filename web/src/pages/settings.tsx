@@ -1,6 +1,6 @@
 import { Copy, KeyRound, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Field } from "@/components/field";
+import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import {
   AlertDialog,
@@ -173,24 +173,31 @@ export function SettingsPage() {
               <CardTitle>{t("settings.general")}</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-              <Field label={t("settings.registry")} htmlFor="registry" description={t("settings.registryHint")}>
+              <Field>
+                <FieldLabel htmlFor="registry">{t("settings.registry")}</FieldLabel>
                 <Input
                   id="registry"
                   className="font-mono"
                   value={form.pluginRegistry}
                   onChange={(event) => update("pluginRegistry", event.target.value)}
                 />
+
+                {(t("settings.registryHint")) ? <FieldDescription>{t("settings.registryHint")}</FieldDescription> : null}
               </Field>
-              <Field label={t("settings.indexUrl")} htmlFor="index-url" description={t("settings.indexUrlHint")}>
+              <Field>
+                <FieldLabel htmlFor="index-url">{t("settings.indexUrl")}</FieldLabel>
                 <Input
                   id="index-url"
                   className="font-mono"
                   value={form.indexUrl}
                   onChange={(event) => update("indexUrl", event.target.value)}
                 />
+
+                {(t("settings.indexUrlHint")) ? <FieldDescription>{t("settings.indexUrlHint")}</FieldDescription> : null}
               </Field>
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label={t("settings.retentionDays")} htmlFor="retention" description={t("settings.retentionHint")}>
+                <Field>
+                  <FieldLabel htmlFor="retention">{t("settings.retentionDays")}</FieldLabel>
                   <Input
                     id="retention"
                     type="number"
@@ -198,8 +205,11 @@ export function SettingsPage() {
                     value={form.retentionDays}
                     onChange={(event) => update("retentionDays", Number(event.target.value))}
                   />
+
+                  {(t("settings.retentionHint")) ? <FieldDescription>{t("settings.retentionHint")}</FieldDescription> : null}
                 </Field>
-                <Field label={t("settings.timezone")} htmlFor="timezone">
+                <Field>
+                  <FieldLabel htmlFor="timezone">{t("settings.timezone")}</FieldLabel>
                   <Select value={form.timezone} onValueChange={(value) => update("timezone", value)}>
                     <SelectTrigger id="timezone">
                       <SelectValue />
@@ -230,11 +240,8 @@ export function SettingsPage() {
                 <span className="text-xs font-medium">{t("settings.allowIndexing")}</span>
                 <Switch checked={form.allowIndexing} onCheckedChange={(checked) => update("allowIndexing", checked)} />
               </div>
-              <Field
-                label={t("settings.statusPagePassword")}
-                htmlFor="status-password"
-                description={t("settings.statusPagePasswordHint")}
-              >
+              <Field>
+                <FieldLabel htmlFor="status-password">{t("settings.statusPagePassword")}</FieldLabel>
                 <Input
                   id="status-password"
                   type="password"
@@ -242,8 +249,11 @@ export function SettingsPage() {
                   value={form.statusPagePassword}
                   onChange={(event) => update("statusPagePassword", event.target.value)}
                 />
+
+                {(t("settings.statusPagePasswordHint")) ? <FieldDescription>{t("settings.statusPagePasswordHint")}</FieldDescription> : null}
               </Field>
-              <Field label={t("settings.activeTheme")} htmlFor="theme">
+              <Field>
+                <FieldLabel htmlFor="theme">{t("settings.activeTheme")}</FieldLabel>
                 <Select value={form.activeTheme || DEFAULT_THEME} onValueChange={(value) => update("activeTheme", value)}>
                   <SelectTrigger id="theme">
                     <SelectValue />
@@ -276,7 +286,8 @@ export function SettingsPage() {
         <CardContent>
           <form className="grid gap-3 sm:grid-cols-3" onSubmit={changePassword}>
             {passwordError ? <ErrorBlock className="sm:col-span-3" error={passwordError} /> : null}
-            <Field label={t("settings.currentPassword")} htmlFor="current-password">
+            <Field>
+              <FieldLabel htmlFor="current-password">{t("settings.currentPassword")}</FieldLabel>
               <Input
                 id="current-password"
                 type="password"
@@ -286,7 +297,8 @@ export function SettingsPage() {
                 required
               />
             </Field>
-            <Field label={t("settings.newPassword")} htmlFor="new-password">
+            <Field>
+              <FieldLabel htmlFor="new-password">{t("settings.newPassword")}</FieldLabel>
               <Input
                 id="new-password"
                 type="password"
@@ -297,7 +309,8 @@ export function SettingsPage() {
                 required
               />
             </Field>
-            <Field label={t("settings.confirmPassword")} htmlFor="confirm-password">
+            <Field>
+              <FieldLabel htmlFor="confirm-password">{t("settings.confirmPassword")}</FieldLabel>
               <Input
                 id="confirm-password"
                 type="password"
@@ -341,10 +354,12 @@ export function SettingsPage() {
           ) : null}
 
           <form className="flex flex-wrap items-end gap-2" onSubmit={createProbe}>
-            <Field label={t("settings.probeName")} htmlFor="probe-name" className="min-w-48 flex-1">
+            <Field className="min-w-48 flex-1">
+              <FieldLabel htmlFor="probe-name">{t("settings.probeName")}</FieldLabel>
               <Input id="probe-name" value={probeName} onChange={(event) => setProbeName(event.target.value)} required />
             </Field>
-            <Field label={t("settings.probeLocation")} htmlFor="probe-location" className="min-w-48 flex-1">
+            <Field className="min-w-48 flex-1">
+              <FieldLabel htmlFor="probe-location">{t("settings.probeLocation")}</FieldLabel>
               <Input
                 id="probe-location"
                 value={probeLocation}
