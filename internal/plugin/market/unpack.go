@@ -32,8 +32,11 @@ var allowedFiles = map[string]struct{}{
 }
 
 // allowedPrefixes permits asset directories, which is where a theme keeps its
-// logo and images.
-var allowedPrefixes = []string{"assets/"}
+// logo, images and its status page template override.
+var allowedPrefixes = []string{"assets/", "templates/"}
+
+// allowedLogoExtensions permits a theme logo at the package root.
+var allowedLogoExtensions = []string{".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif"}
 
 // Unpack extracts an npm tarball into target, which must not already exist.
 //
@@ -173,6 +176,13 @@ func allowedEntry(name string) bool {
 	for _, prefix := range allowedPrefixes {
 		if strings.HasPrefix(name, prefix) {
 			return true
+		}
+	}
+	if !strings.Contains(name, "/") && strings.HasPrefix(name, "logo.") {
+		for _, ext := range allowedLogoExtensions {
+			if strings.EqualFold(filepath.Ext(name), ext) {
+				return true
+			}
 		}
 	}
 	return false

@@ -23,10 +23,38 @@ builds:
       - goos: windows
         goarch: arm64
 
+  - id: bangzi-probe
+    main: ./cmd/bangzi-probe
+    binary: bangzi-probe
+    env:
+      - CGO_ENABLED=0
+    ldflags:
+      - -s -w
+      - -X main.version={{.Version}}
+      - -X main.commit={{.Commit}}
+      - -X main.date={{.Date}}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    ignore:
+      - goos: windows
+        goarch: arm64
+
 archives:
   - id: bangzi
+    ids: [bangzi]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - README.md
+
+  - id: bangzi-probe
+    ids: [bangzi-probe]
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}-probe_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     format_overrides:
       - goos: windows
         formats: [zip]
@@ -66,6 +94,29 @@ dockers:
     goos: linux
     goarch: arm64
 
+  - image_templates:
+      - "ghcr.io/bangzi-dev/bangzi-probe:{{ .Version }}-amd64"
+    use: buildx
+    dockerfile: Dockerfile.probe
+    build_flag_templates:
+      - "--platform=linux/amd64"
+      - "--build-arg=VERSION={{ .Version }}"
+      - "--build-arg=COMMIT={{ .Commit }}"
+      - "--build-arg=DATE={{ .Date }}"
+    goos: linux
+    goarch: amd64
+  - image_templates:
+      - "ghcr.io/bangzi-dev/bangzi-probe:{{ .Version }}-arm64"
+    use: buildx
+    dockerfile: Dockerfile.probe
+    build_flag_templates:
+      - "--platform=linux/arm64"
+      - "--build-arg=VERSION={{ .Version }}"
+      - "--build-arg=COMMIT={{ .Commit }}"
+      - "--build-arg=DATE={{ .Date }}"
+    goos: linux
+    goarch: arm64
+
 docker_manifests:
   - name_template: "ghcr.io/bangzi-dev/bangzi:{{ .Version }}"
     image_templates:
@@ -75,6 +126,14 @@ docker_manifests:
     image_templates:
       - "ghcr.io/bangzi-dev/bangzi:{{ .Version }}-amd64"
       - "ghcr.io/bangzi-dev/bangzi:{{ .Version }}-arm64"
+  - name_template: "ghcr.io/bangzi-dev/bangzi-probe:{{ .Version }}"
+    image_templates:
+      - "ghcr.io/bangzi-dev/bangzi-probe:{{ .Version }}-amd64"
+      - "ghcr.io/bangzi-dev/bangzi-probe:{{ .Version }}-arm64"
+  - name_template: "ghcr.io/bangzi-dev/bangzi-probe:latest"
+    image_templates:
+      - "ghcr.io/bangzi-dev/bangzi-probe:{{ .Version }}-amd64"
+      - "ghcr.io/bangzi-dev/bangzi-probe:{{ .Version }}-arm64"
 
 release:
   draft: false

@@ -3,6 +3,8 @@ package statuspage
 // pageData is what the status page template renders.
 type pageData struct {
 	Title         string         `json:"title"`
+	Description   string         `json:"description,omitempty"`
+	LogoURL       string         `json:"logoUrl,omitempty"`
 	GeneratedAt   string         `json:"generatedAt"`
 	Overall       string         `json:"overall"`
 	Timezone      string         `json:"timezone"`

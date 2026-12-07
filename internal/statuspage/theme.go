@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 var themeIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -45,15 +46,52 @@ func LoadThemeCSS(base, id string) ([]byte, error) {
 	return css, nil
 }
 
-// LoadThemeTemplate reads a theme's status page template override.
+// LoadThemeTemplate reads a theme's status page template override. The
+// template may sit at the package root or under templates/.
 func LoadThemeTemplate(base, id string) (string, error) {
 	dir, err := themeDir(base, id)
 	if err != nil {
 		return "", err
 	}
-	source, err := os.ReadFile(filepath.Join(dir, "status.html"))
-	if err != nil {
-		return "", fmt.Errorf("read theme template: %w", err)
+	for _, candidate := range []string{
+		filepath.Join(dir, "templates", "status.html"),
+		filepath.Join(dir, "status.html"),
+	} {
+		source, err := os.ReadFile(candidate)
+		if err == nil {
+			return string(source), nil
+		}
 	}
-	return string(source), nil
+	return "", fmt.Errorf("theme %q has no status page template", id)
+}
+
+// LoadThemeLogo returns the logo of a theme, if it ships one.
+func LoadThemeLogo(base, id string) ([]byte, string, error) {
+	dir, err := themeDir(base, id)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, ext := range []string{".svg", ".png", ".webp", ".jpg", ".jpeg", ".gif"} {
+		payload, err := os.ReadFile(filepath.Join(dir, "logo"+ext))
+		if err != nil {
+			continue
+		}
+		return payload, logoContentType(ext), nil
+	}
+	return nil, "", fmt.Errorf("theme %q has no logo", id)
+}
+
+func logoContentType(ext string) string {
+	switch strings.ToLower(ext) {
+	case ".svg":
+		return "image/svg+xml"
+	case ".png":
+		return "image/png"
+	case ".webp":
+		return "image/webp"
+	case ".gif":
+		return "image/gif"
+	default:
+		return "image/jpeg"
+	}
 }

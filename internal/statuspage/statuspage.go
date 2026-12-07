@@ -60,6 +60,7 @@ func (r *Renderer) Handler() http.Handler {
 	mux.HandleFunc("GET /status", r.handlePage)
 	mux.HandleFunc("GET /status/data.json", r.handleData)
 	mux.HandleFunc("GET /status/theme.css", r.handleThemeCSS)
+	mux.HandleFunc("GET /status/logo", r.handleThemeLogo)
 	mux.HandleFunc("GET /status/badge/{id}", r.handleBadge)
 	return mux
 }
@@ -133,6 +134,25 @@ func (r *Renderer) handleThemeCSS(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Write(css)
+}
+
+func (r *Renderer) handleThemeLogo(w http.ResponseWriter, req *http.Request) {
+	cfg, err := settings.Load(req.Context(), r.store)
+	if err != nil {
+		r.fail(w, req, err)
+		return
+	}
+	if !cfg.StatusPageEnabled || !r.authorized(w, req, cfg) {
+		return
+	}
+	payload, contentType, err := LoadThemeLogo(r.themesDir, cfg.ActiveTheme)
+	if err != nil {
+		http.NotFound(w, req)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Write(payload)
 }
 
 func (r *Renderer) handleBadge(w http.ResponseWriter, req *http.Request) {
@@ -231,6 +251,9 @@ func (r *Renderer) build(ctx context.Context, cfg settings.Settings) (pageData, 
 	}
 	if cfg.ActiveTheme != "" {
 		data.ThemeURL = "/status/theme.css"
+		if _, _, err := LoadThemeLogo(r.themesDir, cfg.ActiveTheme); err == nil {
+			data.LogoURL = "/status/logo"
+		}
 	}
 
 	worst := model.StatusUp
@@ -310,11 +333,11 @@ func (r *Renderer) dailyBars(ctx context.Context, monitorID int64, now time.Time
 			bar.Total = point.Total
 			switch {
 			case bar.Ratio >= 0.999:
-				bar.Class = "ok"
+				bar.Class = "up"
 			case bar.Ratio >= 0.9:
-				bar.Class = "partial"
+				bar.Class = "degraded"
 			default:
-				bar.Class = "bad"
+				bar.Class = "down"
 			}
 		}
 		bars = append(bars, bar)
