@@ -25,6 +25,9 @@ type Config struct {
 	// SessionSecret signs session cookies; empty means a secret is generated
 	// into the data directory on first start.
 	SessionSecret string
+	// SecretKey encrypts plugin credentials at rest; empty means a key file is
+	// generated into the data directory on first start.
+	SecretKey string
 	// MaxWorkerMemoryMB caps the address space of each plugin worker process.
 	MaxWorkerMemoryMB int
 	// WorkerBin overrides the executable used to spawn plugin workers.
@@ -54,6 +57,7 @@ func Load() (Config, error) {
 	c.LogLevel = strings.ToLower(env("BANGZI_LOG_LEVEL", c.LogLevel))
 	c.LogFormat = strings.ToLower(env("BANGZI_LOG_FORMAT", c.LogFormat))
 	c.SessionSecret = env("BANGZI_SESSION_SECRET", "")
+	c.SecretKey = env("BANGZI_SECRET_KEY", "")
 	c.WorkerBin = env("BANGZI_WORKER_BIN", "")
 	c.CookieSecure = envBool("BANGZI_COOKIE_SECURE", false)
 
@@ -75,6 +79,11 @@ func Load() (Config, error) {
 
 // DBPath is the SQLite database file inside the data directory.
 func (c Config) DBPath() string { return filepath.Join(c.DataDir, "bangzi.db") }
+
+// SecretKeyPath is the generated master key file inside the data directory. It
+// is deliberately outside the backup allowlist, so an archive never carries
+// the key that decrypts the secrets it contains.
+func (c Config) SecretKeyPath() string { return filepath.Join(c.DataDir, "secret.key") }
 
 // PluginsDir is the directory holding one subdirectory per installed plugin.
 func (c Config) PluginsDir() string { return filepath.Join(c.DataDir, "plugins") }
