@@ -91,7 +91,7 @@ function DetailDialog({
 
   return (
     <Dialog open={pluginId !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{manifest?.name ?? entry?.name ?? pluginId}</DialogTitle>
           <DialogDescription>{manifest?.description ?? entry?.description}</DialogDescription>
