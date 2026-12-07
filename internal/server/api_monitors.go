@@ -4,12 +4,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/bangzi-dev/bangzi/internal/model"
+	"github.com/bangzi-dev/bangzi/internal/scheduler"
 )
 
 // monitorInput is the writable part of a monitor.
@@ -205,6 +207,10 @@ func (s *Server) handleTriggerCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.deps.Scheduler.TriggerNow(r.Context(), id); err != nil {
+		if errors.Is(err, scheduler.ErrNotAssignedLocally) {
+			writeError(w, http.StatusConflict, "this monitor is not checked from the local location")
+			return
+		}
 		writeStoreError(w, err, "monitor")
 		return
 	}

@@ -192,7 +192,7 @@ func TestNotifyHTTPPostRejectedByHost(t *testing.T) {
 	f.install(t, "http-notifier", model.PluginNotifier, notifierManifest("http-notifier", []string{"allowed.test"}, 5000), `
 module.exports = {
   notify: function (event, config) {
-    var res = host.http.post(config.url, { "Content-Type": "application/json" }, JSON.stringify({ a: 1 }));
+    var res = host.http.post(config.url, { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ a: 1 }) });
     return { status: res.status };
   }
 };`)

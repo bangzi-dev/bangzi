@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -417,5 +418,73 @@ func TestPushGracePeriodOverridesInterval(t *testing.T) {
 	}
 	if state.Status != model.StatusUp {
 		t.Errorf("a heartbeat inside the grace period must stay up, got %s", state.Status)
+	}
+}
+
+func TestRemoteOnlyMonitorIsNotCheckedLocally(t *testing.T) {
+	ctx := context.Background()
+	handle, err := db.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer handle.Close()
+	st := store.New(handle)
+
+	monitorID, err := st.CreateMonitor(ctx, model.Monitor{
+		Name: "remote only", Kind: model.KindHTTP, Target: "https://api.example.com",
+		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+		ProbeIDs: []string{"shanghai"}, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("create monitor: %v", err)
+	}
+
+	sched := New(st, fakeRegistry{impl: &scriptedChecker{results: []checker.Result{ok()}}}, nil, nil, Options{})
+	if err := sched.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer sched.Stop()
+
+	if err := sched.TriggerNow(ctx, monitorID); !errors.Is(err, ErrNotAssignedLocally) {
+		t.Fatalf("expected ErrNotAssignedLocally, got %v", err)
+	}
+
+	states, err := st.ListMonitorStatesForMonitor(ctx, monitorID)
+	if err != nil {
+		t.Fatalf("ListMonitorStatesForMonitor: %v", err)
+	}
+	if len(states) != 0 {
+		t.Errorf("a monitor assigned only to a remote probe must have no local state, got %+v", states)
+	}
+}
+
+func TestLocalMonitorStillRuns(t *testing.T) {
+	ctx := context.Background()
+	handle, err := db.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer handle.Close()
+	st := store.New(handle)
+
+	monitorID, err := st.CreateMonitor(ctx, model.Monitor{
+		Name: "both", Kind: model.KindHTTP, Target: "https://api.example.com",
+		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+		ProbeIDs: []string{model.LocalProbeID, "shanghai"}, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("create monitor: %v", err)
+	}
+
+	sched := New(st, fakeRegistry{impl: &scriptedChecker{results: []checker.Result{ok()}}}, nil, nil, Options{})
+	if err := sched.TriggerNow(ctx, monitorID); err != nil {
+		t.Fatalf("TriggerNow: %v", err)
+	}
+	state, err := st.GetMonitorState(ctx, monitorID, model.LocalProbeID)
+	if err != nil {
+		t.Fatalf("GetMonitorState: %v", err)
+	}
+	if state.Status != model.StatusUp {
+		t.Errorf("status = %s", state.Status)
 	}
 }

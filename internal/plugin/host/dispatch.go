@@ -17,18 +17,18 @@ func Dispatch(ctx context.Context, c *Capabilities, api string, args json.RawMes
 	}
 	switch api {
 	case ipc.APIHTTPGet:
-		url, headers, _, err := httpArgs(args)
+		url, opts, err := httpArgs(args)
 		if err != nil {
 			return nil, err
 		}
-		return c.HTTPGet(ctx, url, headers)
+		return c.HTTPGet(ctx, url, opts)
 
 	case ipc.APIHTTPPost:
-		url, headers, body, err := httpArgs(args)
+		url, opts, err := httpArgs(args)
 		if err != nil {
 			return nil, err
 		}
-		return c.HTTPPost(ctx, url, headers, body)
+		return c.HTTPPost(ctx, url, opts)
 
 	case ipc.APIHMACSHA256:
 		parts, err := decodeArgs(args, 2, 3)
@@ -238,28 +238,25 @@ func Dispatch(ctx context.Context, c *Capabilities, api string, args json.RawMes
 	}
 }
 
-func httpArgs(args json.RawMessage) (string, map[string]string, string, error) {
-	parts, err := decodeArgs(args, 1, 3)
+// httpArgs decodes host.http.get(url, options) and host.http.post(url,
+// options), where options carries the headers, the body and a per-request
+// timeout.
+func httpArgs(args json.RawMessage) (string, HTTPOptions, error) {
+	parts, err := decodeArgs(args, 1, 2)
 	if err != nil {
-		return "", nil, "", err
+		return "", HTTPOptions{}, err
 	}
-	var url string
-	if err := json.Unmarshal(parts[0], &url); err != nil {
-		return "", nil, "", fmt.Errorf("host: url must be a string: %w", err)
+	var rawURL string
+	if err := json.Unmarshal(parts[0], &rawURL); err != nil {
+		return "", HTTPOptions{}, fmt.Errorf("host: url must be a string: %w", err)
 	}
-	headers := map[string]string{}
+	var opts HTTPOptions
 	if len(parts) > 1 && !isNull(parts[1]) {
-		if err := json.Unmarshal(parts[1], &headers); err != nil {
-			return "", nil, "", fmt.Errorf("host: headers must be an object of strings: %w", err)
+		if err := json.Unmarshal(parts[1], &opts); err != nil {
+			return "", HTTPOptions{}, fmt.Errorf("host: options must be an object: %w", err)
 		}
 	}
-	var body string
-	if len(parts) > 2 && !isNull(parts[2]) {
-		if err := json.Unmarshal(parts[2], &body); err != nil {
-			return "", nil, "", fmt.Errorf("host: body must be a string: %w", err)
-		}
-	}
-	return url, headers, body, nil
+	return rawURL, opts, nil
 }
 
 func decodeArgs(args json.RawMessage, min, max int) ([]json.RawMessage, error) {

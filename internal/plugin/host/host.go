@@ -71,27 +71,42 @@ type HTTPResponse struct {
 	Body    string            `json:"body"`
 }
 
+// HTTPOptions is the second argument of host.http.get and host.http.post.
+type HTTPOptions struct {
+	Headers   map[string]string `json:"headers"`
+	Body      string            `json:"body"`
+	TimeoutMs int               `json:"timeoutMs"`
+}
+
 // HTTPGet performs a GET against a whitelisted host.
-func (c *Capabilities) HTTPGet(ctx context.Context, rawURL string, headers map[string]string) (HTTPResponse, error) {
-	return c.do(ctx, http.MethodGet, rawURL, headers, "")
+func (c *Capabilities) HTTPGet(ctx context.Context, rawURL string, opts HTTPOptions) (HTTPResponse, error) {
+	return c.do(ctx, http.MethodGet, rawURL, opts)
 }
 
 // HTTPPost performs a POST against a whitelisted host.
-func (c *Capabilities) HTTPPost(ctx context.Context, rawURL string, headers map[string]string, body string) (HTTPResponse, error) {
-	return c.do(ctx, http.MethodPost, rawURL, headers, body)
+func (c *Capabilities) HTTPPost(ctx context.Context, rawURL string, opts HTTPOptions) (HTTPResponse, error) {
+	return c.do(ctx, http.MethodPost, rawURL, opts)
 }
 
-func (c *Capabilities) do(ctx context.Context, method, rawURL string, headers map[string]string, body string) (HTTPResponse, error) {
+func (c *Capabilities) do(ctx context.Context, method, rawURL string, opts HTTPOptions) (HTTPResponse, error) {
 	target, err := c.checkTarget(rawURL)
 	if err != nil {
 		return HTTPResponse{}, err
 	}
+	body := opts.Body
 	if len(body) > MaxHTTPBodyBytes {
 		return HTTPResponse{}, fmt.Errorf("host: request body exceeds %d bytes", MaxHTTPBodyBytes)
 	}
 
 	ctx, cancel := c.withDeadline(ctx)
 	defer cancel()
+	if opts.TimeoutMs > 0 {
+		// A per-request timeout still counts against the call budget, so it can
+		// only ever shorten the deadline the host already set.
+		requestCtx, requestCancel := context.WithTimeout(ctx, time.Duration(opts.TimeoutMs)*time.Millisecond)
+		defer requestCancel()
+		ctx = requestCtx
+	}
 
 	var reader io.Reader
 	if body != "" {
@@ -101,7 +116,7 @@ func (c *Capabilities) do(ctx context.Context, method, rawURL string, headers ma
 	if err != nil {
 		return HTTPResponse{}, fmt.Errorf("host: build request: %w", err)
 	}
-	for k, v := range headers {
+	for k, v := range opts.Headers {
 		if strings.ContainsAny(v, "\r\n") {
 			return HTTPResponse{}, fmt.Errorf("host: header %q contains a line break", k)
 		}

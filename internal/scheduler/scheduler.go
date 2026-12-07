@@ -123,8 +123,13 @@ func (s *Scheduler) Reload(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load monitors: %w", err)
 	}
+	// The local checker is one probe among several: a monitor assigned only to
+	// remote locations must not also be checked from the host.
 	wanted := make(map[int64]model.Monitor, len(monitors))
 	for _, m := range monitors {
+		if !assignedToLocal(m) {
+			continue
+		}
 		wanted[m.ID] = m
 	}
 
@@ -152,14 +157,30 @@ func (s *Scheduler) Reload(ctx context.Context) error {
 	return nil
 }
 
-// TriggerNow runs one immediate check for a monitor.
+// TriggerNow runs one immediate check from the local probe.
 func (s *Scheduler) TriggerNow(ctx context.Context, monitorID int64) error {
 	m, err := s.store.GetMonitor(ctx, monitorID)
 	if err != nil {
 		return err
 	}
+	if !assignedToLocal(m) {
+		return fmt.Errorf("%w: monitor %d is not checked from the local probe", ErrNotAssignedLocally, monitorID)
+	}
 	outcome := s.execute(ctx, m)
 	return s.process(ctx, m, model.LocalProbeID, outcome, s.now().UTC())
+}
+
+// ErrNotAssignedLocally is returned when a local check is requested for a
+// monitor whose detection locations do not include the local probe.
+var ErrNotAssignedLocally = errors.New("scheduler: monitor is not assigned to the local probe")
+
+func assignedToLocal(m model.Monitor) bool {
+	for _, id := range m.ProbeIDs {
+		if id == model.LocalProbeID {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Scheduler) loop(ctx context.Context, monitorID int64) {

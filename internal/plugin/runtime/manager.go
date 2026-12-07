@@ -82,6 +82,18 @@ func NewManager(cfg config.Config, st *store.Store, logger *slog.Logger) (*Manag
 	}, nil
 }
 
+// SetHTTPClient replaces the client used for host.http calls, which is how an
+// operator behind a proxy and a test that needs to intercept outbound requests
+// both get there.
+func (m *Manager) SetHTTPClient(client *http.Client) {
+	if client == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.http = client
+}
+
 // Close kills every worker. The manager is unusable afterwards.
 func (m *Manager) Close() {
 	m.mu.Lock()

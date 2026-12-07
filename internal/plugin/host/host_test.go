@@ -181,18 +181,18 @@ func TestHTTPRejectsHostOutsideWhitelist(t *testing.T) {
 	defer srv.Close()
 
 	caps := testCaps(t, []string{"oapi.dingtalk.com"})
-	if _, err := caps.HTTPPost(context.Background(), srv.URL, nil, "payload"); !errors.Is(err, ErrNotPermitted) {
+	if _, err := caps.HTTPPost(context.Background(), srv.URL, HTTPOptions{Body: "payload"}); !errors.Is(err, ErrNotPermitted) {
 		t.Fatalf("POST to a non-whitelisted host: %v", err)
 	}
-	if _, err := caps.HTTPGet(context.Background(), srv.URL, nil); !errors.Is(err, ErrNotPermitted) {
+	if _, err := caps.HTTPGet(context.Background(), srv.URL, HTTPOptions{}); !errors.Is(err, ErrNotPermitted) {
 		t.Fatalf("GET to a non-whitelisted host: %v", err)
 	}
-	if _, err := caps.HTTPPost(context.Background(), "file:///etc/passwd", nil, ""); !errors.Is(err, ErrNotPermitted) {
+	if _, err := caps.HTTPPost(context.Background(), "file:///etc/passwd", HTTPOptions{}); !errors.Is(err, ErrNotPermitted) {
 		t.Fatalf("non-http scheme: %v", err)
 	}
 
 	noNetwork := testCaps(t, nil)
-	if _, err := noNetwork.HTTPGet(context.Background(), srv.URL, nil); !errors.Is(err, ErrNotPermitted) {
+	if _, err := noNetwork.HTTPGet(context.Background(), srv.URL, HTTPOptions{}); !errors.Is(err, ErrNotPermitted) {
 		t.Fatalf("plugin without network permission: %v", err)
 	}
 }
@@ -211,7 +211,10 @@ func TestHTTPAcceptsWhitelistedHost(t *testing.T) {
 	}
 
 	caps := testCaps(t, []string{host})
-	resp, err := caps.HTTPPost(context.Background(), srv.URL, map[string]string{"Content-Type": "text/plain"}, "hi")
+	resp, err := caps.HTTPPost(context.Background(), srv.URL, HTTPOptions{
+		Headers: map[string]string{"Content-Type": "text/plain"},
+		Body:    "hi",
+	})
 	if err != nil {
 		t.Fatalf("HTTPPost: %v", err)
 	}
