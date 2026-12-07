@@ -1,6 +1,7 @@
 import { Pencil, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ChannelForm } from "@/components/channel-form";
+import { Panel } from "@/components/panel";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import {
   AlertDialog,
@@ -14,7 +15,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
@@ -113,10 +113,10 @@ export function ChannelsPage() {
       {loading && !data ? <LoadingBlock rows={4} /> : null}
 
       {data ? (
-        <Card>
-          {channels.length === 0 ? (
-            <EmptyBlock className="border-0" message={t("channels.noChannels")} />
-          ) : (
+        channels.length === 0 ? (
+          <EmptyBlock message={t("channels.noChannels")} />
+        ) : (
+          <Panel className="py-0">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -183,8 +183,8 @@ export function ChannelsPage() {
                 ))}
               </TableBody>
             </Table>
-          )}
-        </Card>
+          </Panel>
+        )
       ) : null}
 
       {formOpen ? (

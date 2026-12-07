@@ -206,7 +206,7 @@ export function MonitorForm({
                   </SelectContent>
                 </Select>
 
-                {(checkPlugins.length === 0 ? t("monitors.noCheckPlugins") : undefined) ? <FieldDescription>{checkPlugins.length === 0 ? t("monitors.noCheckPlugins") : undefined}</FieldDescription> : null}
+                {checkPlugins.length === 0 ? <FieldDescription>{t("monitors.noCheckPlugins")}</FieldDescription> : null}
               </Field>
             ) : null}
 
@@ -220,7 +220,7 @@ export function MonitorForm({
                 required
               />
 
-              {(t("monitors.targetHint")) ? <FieldDescription>{t("monitors.targetHint")}</FieldDescription> : null}
+              <FieldDescription>{t("monitors.targetHint")}</FieldDescription>
             </Field>
 
             <div className="grid gap-3 sm:grid-cols-4">
@@ -254,7 +254,7 @@ export function MonitorForm({
                   }
                 />
 
-                {(t("monitors.probesHint")) ? <FieldDescription>{t("monitors.probesHint")}</FieldDescription> : null}
+                <FieldDescription>{t("monitors.probesHint")}</FieldDescription>
               </Field>
               <Field>
                 <FieldLabel>{t("monitors.channels")}</FieldLabel>
@@ -275,7 +275,7 @@ export function MonitorForm({
               <FieldLabel htmlFor="monitor-tags">{t("monitors.tags")}</FieldLabel>
               <Input id="monitor-tags" value={tagsText} onChange={(event) => setTagsText(event.target.value)} />
 
-              {(t("monitors.tagsHint")) ? <FieldDescription>{t("monitors.tagsHint")}</FieldDescription> : null}
+              <FieldDescription>{t("monitors.tagsHint")}</FieldDescription>
             </Field>
 
             {fields.length > 0 ? (

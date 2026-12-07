@@ -234,7 +234,7 @@ export function ChannelForm({
                   <FieldLabel htmlFor="channel-body">{t("channels.bodyTemplate")}</FieldLabel>
                   <Textarea id="channel-body" value={bodyTemplate} onChange={(event) => setBodyTemplate(event.target.value)} />
 
-                  {(t("channels.bodyTemplateHint")) ? <FieldDescription>{t("channels.bodyTemplateHint")}</FieldDescription> : null}
+                  <FieldDescription>{t("channels.bodyTemplateHint")}</FieldDescription>
                 </Field>
               </div>
             ) : (
@@ -254,7 +254,7 @@ export function ChannelForm({
                     </SelectContent>
                   </Select>
 
-                  {(notifiers.length === 0 ? t("channels.noNotifierPlugins") : undefined) ? <FieldDescription>{notifiers.length === 0 ? t("channels.noNotifierPlugins") : undefined}</FieldDescription> : null}
+                  {notifiers.length === 0 ? <FieldDescription>{t("channels.noNotifierPlugins")}</FieldDescription> : null}
                 </Field>
                 {pluginId !== NO_PLUGIN ? (
                   <>

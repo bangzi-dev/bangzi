@@ -1,6 +1,7 @@
 import { Download, ExternalLink, RefreshCw, RotateCcw, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
+import { Panel } from "@/components/panel";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,7 +14,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -295,10 +295,10 @@ export function PluginsPage() {
           {installed.error ? <ErrorBlock error={installed.error} onRetry={installed.reload} /> : null}
           {installed.loading && !installed.data ? <LoadingBlock rows={3} /> : null}
           {installed.data ? (
-            <Card>
-              {plugins.length === 0 ? (
-                <EmptyBlock className="border-0" message={t("plugins.noInstalled")} />
-              ) : (
+            plugins.length === 0 ? (
+              <EmptyBlock message={t("plugins.noInstalled")} />
+            ) : (
+              <Panel className="py-0">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -369,8 +369,8 @@ export function PluginsPage() {
                     ))}
                   </TableBody>
                 </Table>
-              )}
-            </Card>
+              </Panel>
+            )
           ) : null}
         </TabsContent>
 
@@ -403,10 +403,10 @@ export function PluginsPage() {
           {market.error ? <ErrorBlock error={market.error} onRetry={market.reload} /> : null}
           {market.loading && !market.data ? <LoadingBlock rows={4} /> : null}
           {market.data ? (
-            <Card>
-              {entries.length === 0 ? (
-                <EmptyBlock className="border-0" message={t("plugins.noMarket")} />
-              ) : (
+            entries.length === 0 ? (
+              <EmptyBlock message={t("plugins.noMarket")} />
+            ) : (
+              <Panel className="py-0">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -448,9 +448,9 @@ export function PluginsPage() {
                             </span>
                           ) : null}
                           {entry.updateAvailable ? (
-                            <Badge variant="outline" className="mt-1 border-degraded/40 bg-degraded-soft text-degraded">
+                            <span className="mt-1 inline-flex rounded-full bg-degraded-soft px-2 py-0.5 text-xs font-medium text-degraded ring-1 ring-inset ring-degraded/30">
                               {t("plugins.updateAvailable")}
-                            </Badge>
+                            </span>
                           ) : null}
                         </TableCell>
                         <TableCell className="text-right">
@@ -482,8 +482,8 @@ export function PluginsPage() {
                     ))}
                   </TableBody>
                 </Table>
-              )}
-            </Card>
+              </Panel>
+            )
           ) : null}
         </TabsContent>
       </Tabs>

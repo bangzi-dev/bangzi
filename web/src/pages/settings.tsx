@@ -2,6 +2,7 @@ import { Copy, KeyRound, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
+import { Panel } from "@/components/panel";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,10 +14,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
@@ -168,7 +168,7 @@ export function SettingsPage() {
 
       {form ? (
         <form className="grid gap-4 lg:grid-cols-2" onSubmit={save}>
-          <Card>
+          <Panel>
             <CardHeader>
               <CardTitle>{t("settings.general")}</CardTitle>
             </CardHeader>
@@ -182,7 +182,7 @@ export function SettingsPage() {
                   onChange={(event) => update("pluginRegistry", event.target.value)}
                 />
 
-                {(t("settings.registryHint")) ? <FieldDescription>{t("settings.registryHint")}</FieldDescription> : null}
+                <FieldDescription>{t("settings.registryHint")}</FieldDescription>
               </Field>
               <Field>
                 <FieldLabel htmlFor="index-url">{t("settings.indexUrl")}</FieldLabel>
@@ -193,7 +193,7 @@ export function SettingsPage() {
                   onChange={(event) => update("indexUrl", event.target.value)}
                 />
 
-                {(t("settings.indexUrlHint")) ? <FieldDescription>{t("settings.indexUrlHint")}</FieldDescription> : null}
+                <FieldDescription>{t("settings.indexUrlHint")}</FieldDescription>
               </Field>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field>
@@ -206,7 +206,7 @@ export function SettingsPage() {
                     onChange={(event) => update("retentionDays", Number(event.target.value))}
                   />
 
-                  {(t("settings.retentionHint")) ? <FieldDescription>{t("settings.retentionHint")}</FieldDescription> : null}
+                  <FieldDescription>{t("settings.retentionHint")}</FieldDescription>
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="timezone">{t("settings.timezone")}</FieldLabel>
@@ -225,9 +225,9 @@ export function SettingsPage() {
                 </Field>
               </div>
             </CardContent>
-          </Card>
+          </Panel>
 
-          <Card>
+          <Panel>
             <CardHeader>
               <CardTitle>{t("settings.statusPage")}</CardTitle>
             </CardHeader>
@@ -250,7 +250,7 @@ export function SettingsPage() {
                   onChange={(event) => update("statusPagePassword", event.target.value)}
                 />
 
-                {(t("settings.statusPagePasswordHint")) ? <FieldDescription>{t("settings.statusPagePasswordHint")}</FieldDescription> : null}
+                <FieldDescription>{t("settings.statusPagePasswordHint")}</FieldDescription>
               </Field>
               <Field>
                 <FieldLabel htmlFor="theme">{t("settings.activeTheme")}</FieldLabel>
@@ -269,7 +269,7 @@ export function SettingsPage() {
                 </Select>
               </Field>
             </CardContent>
-          </Card>
+          </Panel>
 
           <div className="lg:col-span-2">
             <Button type="submit" disabled={saving}>
@@ -279,7 +279,7 @@ export function SettingsPage() {
         </form>
       ) : null}
 
-      <Card>
+      <Panel>
         <CardHeader>
           <CardTitle>{t("settings.password")}</CardTitle>
         </CardHeader>
@@ -329,18 +329,18 @@ export function SettingsPage() {
             </div>
           </form>
         </CardContent>
-      </Card>
+      </Panel>
 
-      <Card>
-        <CardHeader>
+      <Panel className="gap-0 py-0">
+        <CardHeader className="border-b py-4">
           <CardTitle>{t("settings.probes")}</CardTitle>
           <CardDescription>{t("settings.probesHint")}</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-4 py-5">
           {probes.error ? <ErrorBlock error={probes.error} onRetry={probes.reload} /> : null}
 
           {token ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-degraded/40 bg-degraded-soft px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-degraded-soft px-3.5 py-2.5 ring-1 ring-degraded/25">
               <div className="min-w-0">
                 <p className="text-xs font-medium text-degraded">{t("settings.probeToken")}</p>
                 <p className="truncate font-mono text-xs">{token}</p>
@@ -373,12 +373,11 @@ export function SettingsPage() {
             </Button>
           </form>
 
-          <Separator />
+          {(probes.data ?? []).length === 0 ? <EmptyBlock message={t("settings.noProbes")} /> : null}
+        </CardContent>
 
-          {(probes.data ?? []).length === 0 ? (
-            <EmptyBlock className="border-0" message={t("settings.noProbes")} />
-          ) : (
-            <Table>
+        {(probes.data ?? []).length === 0 ? null : (
+          <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("settings.probeName")}</TableHead>
@@ -413,9 +412,8 @@ export function SettingsPage() {
                 ))}
               </TableBody>
             </Table>
-          )}
-        </CardContent>
-      </Card>
+        )}
+      </Panel>
 
       <AlertDialog open={deletingProbe !== null} onOpenChange={(open) => !open && setDeletingProbe(null)}>
         <AlertDialogContent>
