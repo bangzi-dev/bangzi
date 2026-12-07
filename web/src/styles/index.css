@@ -236,6 +236,18 @@
     0 20px 40px -30px color-mix(in oklch, var(--foreground) 22%, transparent);
 }
 
+/* Someone who asks for less motion gets none of the decorative kind. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+    scroll-behavior: auto;
+  }
+}
+
 /* Metrics must line up column-wise; proportional digits make latency tables unreadable. */
 .num {
   font-variant-numeric: tabular-nums;

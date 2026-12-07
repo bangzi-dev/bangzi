@@ -309,7 +309,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
                         />
                       }
                     />
-                    <Bar dataKey="tick" background={{ fill: "var(--muted)", radius: 2 }} radius={2} isAnimationActive={false}>
+                    <Bar dataKey="tick" background={{ fill: "var(--muted)", radius: 2 }} radius={2} maxBarSize={10} isAnimationActive={false}>
                       {ticks.map((bucket) => (
                         <Cell key={bucket.start} fill={FILL[bucketStatus(bucket)]} />
                       ))}

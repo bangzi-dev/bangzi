@@ -63,6 +63,7 @@ function FleetHero({
 }) {
   const { t, locale } = useI18n();
   const headline = headlineFor(counts, total);
+  const alert = headline.status === "down" || headline.status === "degraded";
   const headlineText =
     headline.count === undefined
       ? t(headline.key as TranslationKey)
@@ -81,7 +82,14 @@ function FleetHero({
       <div className="relative flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
         <div className="space-y-2">
           <p className="flex items-center gap-2 text-sm font-medium">
-            <StatusIcon status={headline.status} />
+            <span className="relative flex size-4 items-center justify-center">
+              {alert ? (
+                <span
+                  className={cn("absolute inset-0 rounded-full opacity-30 animate-ping", headline.status === "down" ? "bg-down" : "bg-degraded")}
+                />
+              ) : null}
+              <StatusIcon status={headline.status} />
+            </span>
             {headlineText}
           </p>
           <p className="num text-4xl font-semibold tracking-tight">{formatPercent(meanUptime, 2, locale)}</p>
@@ -121,10 +129,13 @@ function MonitorTile({ card, status }: { card: MonitorCard; status: Status }) {
     .at(-1);
 
   return (
-    <Panel className="gap-4 p-5 transition-colors hover:ring-border">
+    <Panel className="group relative gap-4 p-5 transition-colors hover:ring-border">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <a href={routeHref({ name: "monitor", id: card.id })} className="block truncate font-medium hover:underline">
+          <a
+            href={routeHref({ name: "monitor", id: card.id })}
+            className="block truncate font-medium after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring group-hover:underline"
+          >
             {card.name}
           </a>
           <p className="truncate font-mono text-xs text-muted-foreground">{card.target}</p>
