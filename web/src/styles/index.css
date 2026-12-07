@@ -2,102 +2,116 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
 
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --radius: 0.625rem;
+  --radius: 0.7rem;
 
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  /* Cool mist canvas, slate ink. The interface stays near-monochrome so the
+     status colours and the single brand accent are the only things that shout. */
+  --background: oklch(0.985 0.004 215);
+  --foreground: oklch(0.25 0.02 245);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --ring: oklch(0.708 0 0);
-
-  /* Status palette: the only saturated colours in the interface, so a single glance finds them. */
-  --up: oklch(0.5 0.14 152);
-  --up-soft: oklch(0.95 0.035 152);
-  --down: oklch(0.52 0.2 27);
-  --down-soft: oklch(0.955 0.03 27);
-  --degraded: oklch(0.55 0.14 68);
-  --degraded-soft: oklch(0.96 0.04 80);
-  --pending: oklch(0.5 0.012 255);
-  --pending-soft: oklch(0.95 0.004 255);
-
-  --chart-latency: oklch(0.46 0.12 262);
-  --chart-grid: oklch(0.91 0.005 255);
+  --card-foreground: var(--foreground);
+  --muted: oklch(0.965 0.005 215);
+  --muted-foreground: oklch(0.53 0.018 245);
+  --border: oklch(0.915 0.008 220);
+  --input: oklch(0.905 0.008 220);
+  --primary: oklch(0.25 0.02 245);
+  --primary-foreground: oklch(0.99 0.002 215);
+  --accent: oklch(0.96 0.008 215);
+  --accent-foreground: oklch(0.25 0.02 245);
+  --secondary: oklch(0.965 0.005 215);
+  --secondary-foreground: oklch(0.3 0.02 245);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --popover-foreground: var(--foreground);
+  --destructive: oklch(0.58 0.2 25);
+  --ring: oklch(0.68 0.115 178);
+
+  /* Brand accent: mint. Reserved for the active nav item, focus rings and
+     positive moments, never for a status. */
+  --brand: oklch(0.68 0.115 178);
+  --brand-soft: oklch(0.955 0.03 178);
+  --brand-ink: oklch(0.42 0.07 180);
+
+  --up: oklch(0.62 0.15 152);
+  --up-soft: oklch(0.955 0.04 152);
+  --down: oklch(0.58 0.2 25);
+  --down-soft: oklch(0.96 0.03 25);
+  --degraded: oklch(0.72 0.14 72);
+  --degraded-soft: oklch(0.965 0.045 80);
+  --pending: oklch(0.6 0.02 245);
+  --pending-soft: oklch(0.955 0.006 245);
+
+  --chart-latency: oklch(0.6 0.13 240);
+  --chart-grid: oklch(0.93 0.006 220);
+  --chart-1: var(--brand);
+  --chart-2: oklch(0.6 0.13 240);
+  --chart-3: var(--degraded);
+  --chart-4: var(--down);
+  --chart-5: var(--pending);
+
+  --sidebar: oklch(1 0 0);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --ring: oklch(0.556 0 0);
+  --background: oklch(0.17 0.012 245);
+  --foreground: oklch(0.96 0.006 215);
+  --card: oklch(0.215 0.014 245);
+  --card-foreground: var(--foreground);
+  --muted: oklch(0.26 0.014 245);
+  --muted-foreground: oklch(0.72 0.015 245);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 13%);
+  --primary: oklch(0.95 0.006 215);
+  --primary-foreground: oklch(0.2 0.015 245);
+  --accent: oklch(0.27 0.015 245);
+  --accent-foreground: oklch(0.96 0.006 215);
+  --secondary: oklch(0.26 0.014 245);
+  --secondary-foreground: oklch(0.95 0.006 215);
+  --popover: oklch(0.215 0.014 245);
+  --popover-foreground: var(--foreground);
+  --destructive: oklch(0.7 0.19 22);
+  --ring: oklch(0.76 0.115 178);
 
-  --up: oklch(0.76 0.16 152);
-  --up-soft: oklch(0.27 0.05 152);
+  --brand: oklch(0.76 0.115 178);
+  --brand-soft: oklch(0.3 0.055 180);
+  --brand-ink: oklch(0.86 0.07 178);
+
+  --up: oklch(0.78 0.15 152);
+  --up-soft: oklch(0.29 0.06 152);
   --down: oklch(0.7 0.19 25);
-  --down-soft: oklch(0.29 0.07 27);
-  --degraded: oklch(0.8 0.14 78);
-  --degraded-soft: oklch(0.3 0.06 78);
-  --pending: oklch(0.72 0.012 255);
-  --pending-soft: oklch(0.27 0.01 255);
+  --down-soft: oklch(0.3 0.075 25);
+  --degraded: oklch(0.82 0.14 78);
+  --degraded-soft: oklch(0.31 0.065 78);
+  --pending: oklch(0.74 0.02 245);
+  --pending-soft: oklch(0.28 0.012 245);
 
-  --chart-latency: oklch(0.72 0.12 262);
-  --chart-grid: oklch(0.28 0.01 255);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --chart-latency: oklch(0.72 0.12 240);
+  --chart-grid: oklch(0.3 0.012 245);
+  --chart-1: var(--brand);
+  --chart-2: oklch(0.72 0.12 240);
+  --chart-3: var(--degraded);
+  --chart-4: var(--down);
+  --chart-5: var(--pending);
+
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
 }
 
 @theme inline {
@@ -116,6 +130,10 @@
   --color-destructive: var(--destructive);
   --color-ring: var(--ring);
 
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-ink: var(--brand-ink);
+
   --color-up: var(--up);
   --color-up-soft: var(--up-soft);
   --color-down: var(--down);
@@ -128,13 +146,16 @@
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
   --radius-lg: calc(var(--radius) + 2px);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 
-  /* Geist ships with the bundle, so nothing is fetched at runtime; the CJK
+  /* Both faces ship with the bundle, so nothing is fetched at runtime; the CJK
      fallbacks keep Chinese text on a proper font instead of the generic one. */
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
     "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas,
-    monospace;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -153,10 +174,6 @@
   --color-secondary: var(--secondary);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
 @layer base {
@@ -175,14 +192,39 @@
     color: var(--foreground);
     font-family: var(--font-sans);
     font-size: 0.875rem;
-    line-height: 1.5;
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
     @apply bg-background text-foreground;
+  }
+
+  ::selection {
+    background-color: var(--brand-soft);
+    color: var(--brand-ink);
   }
 
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 1px;
+  }
+}
+
+/* The registry table is dense by default; these rules give every list in the
+   console the same breathing room while call-site utilities still win. */
+@layer components {
+  [data-slot="table-head"] {
+    @apply h-9 px-4 text-xs font-medium text-muted-foreground;
+  }
+
+  [data-slot="table-cell"] {
+    @apply px-4 py-2.5;
+  }
+
+  [data-slot="table-row"] {
+    @apply border-border/60;
+  }
+
+  [data-slot="table-header"] [data-slot="table-row"] {
+    @apply border-border/60 bg-muted/40 hover:bg-muted/40;
   }
 }
 
