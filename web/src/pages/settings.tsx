@@ -69,7 +69,11 @@ export function SettingsPage() {
     if (settings.data) setForm(settings.data);
   }, [settings.data]);
 
-  const zones = useMemo(timeZones, []);
+  // A stored zone the browser does not list would leave the select blank.
+  const zones = useMemo(() => {
+    const list = timeZones();
+    return form?.timezone && !list.includes(form.timezone) ? [form.timezone, ...list] : list;
+  }, [form?.timezone]);
   const themes = (plugins.data ?? []).filter((plugin) => plugin.kind === "theme");
 
   const update = <K extends keyof Settings>(key: K, value: Settings[K]) => {
