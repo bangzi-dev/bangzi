@@ -4,6 +4,8 @@
 /dist/
 /data/
 /web/dist/
+/internal/server/webui/dist/*
+!/internal/server/webui/dist/.gitkeep
 /web/node_modules/
 /node_modules/
 

@@ -1,0 +1,109 @@
+package server
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/bangzi-dev/bangzi/internal/model"
+)
+
+// monitorCard is a monitor plus the derived figures the overview needs.
+type monitorCard struct {
+	model.Monitor
+	States        []model.MonitorState `json:"states"`
+	Uptime24h     float64              `json:"uptime24h"`
+	AvgLatency24h *float64             `json:"avgLatency24h,omitempty"`
+}
+
+type dashboardResponse struct {
+	Monitors  []monitorCard    `json:"monitors"`
+	Incidents []model.Incident `json:"incidents"`
+}
+
+func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	monitors, err := s.deps.Store.ListMonitors(ctx)
+	if err != nil {
+		writeStoreError(w, err, "monitors")
+		return
+	}
+	states, err := s.deps.Store.ListMonitorStates(ctx)
+	if err != nil {
+		writeStoreError(w, err, "monitor states")
+		return
+	}
+	to := time.Now().UTC()
+	from := to.Add(-24 * time.Hour)
+	points, err := s.deps.Store.UptimeSummary(ctx, from, to)
+	if err != nil {
+		writeStoreError(w, err, "uptime")
+		return
+	}
+	incidents, err := s.deps.Store.ListOpenIncidents(ctx)
+	if err != nil {
+		writeStoreError(w, err, "incidents")
+		return
+	}
+
+	statesByMonitor := make(map[int64][]model.MonitorState, len(monitors))
+	for _, st := range states {
+		statesByMonitor[st.MonitorID] = append(statesByMonitor[st.MonitorID], st)
+	}
+
+	type uptimeKey struct {
+		monitorID int64
+		probeID   string
+	}
+	uptime := make(map[uptimeKey]struct {
+		total int
+		ok    int
+		avg   *float64
+	}, len(points))
+	for _, p := range points {
+		uptime[uptimeKey{p.MonitorID, p.ProbeID}] = struct {
+			total int
+			ok    int
+			avg   *float64
+		}{p.Total, p.OK, p.AvgLatencyMs}
+	}
+
+	cards := make([]monitorCard, 0, len(monitors))
+	for _, m := range monitors {
+		card := monitorCard{
+			Monitor: m,
+			States:  statesByMonitor[m.ID],
+		}
+		if card.States == nil {
+			card.States = []model.MonitorState{}
+		}
+		var total, ok int
+		var latencySum float64
+		var latencyCount int
+		for _, probeID := range m.ProbeIDs {
+			point, present := uptime[uptimeKey{m.ID, probeID}]
+			if !present {
+				continue
+			}
+			total += point.total
+			ok += point.ok
+			if point.avg != nil {
+				latencySum += *point.avg * float64(point.total)
+				latencyCount += point.total
+			}
+		}
+		if total > 0 {
+			card.Uptime24h = float64(ok) / float64(total)
+			if latencyCount > 0 {
+				avg := latencySum / float64(latencyCount)
+				card.AvgLatency24h = &avg
+			}
+		}
+		cards = append(cards, card)
+	}
+
+	if incidents == nil {
+		incidents = []model.Incident{}
+	}
+	writeJSON(w, http.StatusOK, dashboardResponse{Monitors: cards, Incidents: incidents})
+}

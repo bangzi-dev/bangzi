@@ -1,0 +1,338 @@
+// Package server exposes the REST API, the embedded web UI, the public status
+// page and the probe endpoints.
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/alexedwards/scs/v2"
+
+	"github.com/bangzi-dev/bangzi/internal/config"
+	"github.com/bangzi-dev/bangzi/internal/model"
+	"github.com/bangzi-dev/bangzi/internal/notify"
+	"github.com/bangzi-dev/bangzi/internal/scheduler"
+	"github.com/bangzi-dev/bangzi/internal/store"
+)
+
+// maxRequestBody bounds request bodies so a hostile client cannot exhaust
+// memory before authentication rejects it.
+const maxRequestBody = 1 << 20
+
+// PluginView is the API representation of an installed plugin.
+type PluginView struct {
+	ID           string    `json:"id"`
+	Kind         string    `json:"kind"`
+	Version      string    `json:"version"`
+	Source       string    `json:"source"`
+	Enabled      bool      `json:"enabled"`
+	FailureCount int       `json:"failureCount"`
+	LastError    string    `json:"lastError,omitempty"`
+	InstalledAt  time.Time `json:"installedAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+}
+
+// Permissions is the declared capability set of a plugin.
+type Permissions struct {
+	Network []string `json:"network"`
+}
+
+// PluginDetail extends PluginView with the manifest and schema needed to
+// render its configuration form.
+type PluginDetail struct {
+	PluginView
+	Manifest          json.RawMessage `json:"manifest"`
+	Permissions       Permissions     `json:"permissions"`
+	ConfigSchema      json.RawMessage `json:"configSchema,omitempty"`
+	InstalledVersions []string        `json:"installedVersions"`
+}
+
+// MarketEntry is one plugin in the remote index.
+type MarketEntry struct {
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	Version          string `json:"version"`
+	Description      string `json:"description"`
+	Author           string `json:"author"`
+	NpmPackage       string `json:"npmPackage"`
+	Source           string `json:"source"`
+	Kind             string `json:"kind"`
+	HostApiVersion   string `json:"hostApiVersion"`
+	Homepage         string `json:"homepage,omitempty"`
+	InstalledVersion string `json:"installedVersion,omitempty"`
+	UpdateAvailable  bool   `json:"updateAvailable"`
+}
+
+// MarketView is the store listing plus the addresses it was fetched from.
+type MarketView struct {
+	Plugins     []MarketEntry `json:"plugins"`
+	IndexURL    string        `json:"indexUrl"`
+	RegistryURL string        `json:"registryUrl"`
+}
+
+// InstallResult reports what an install or upgrade produced.
+type InstallResult struct {
+	Plugin      PluginView `json:"plugin"`
+	Permissions []string   `json:"permissions"`
+}
+
+// PluginService is the host-side view of installed plugins.
+type PluginService interface {
+	List(ctx context.Context) ([]PluginView, error)
+	Get(ctx context.Context, id string) (PluginDetail, error)
+	SetEnabled(ctx context.Context, id string, enabled bool) error
+	Uninstall(ctx context.Context, id string) error
+}
+
+// MarketService browses and installs plugins from the configured index.
+type MarketService interface {
+	Browse(ctx context.Context) (MarketView, error)
+	Install(ctx context.Context, id, version string) (InstallResult, error)
+	Upgrade(ctx context.Context, id string) (InstallResult, error)
+	Rollback(ctx context.Context, id string) (InstallResult, error)
+}
+
+// ProbeService manages remote probe registrations.
+type ProbeService interface {
+	List(ctx context.Context) ([]model.Probe, error)
+	Register(ctx context.Context, name, location string) (model.Probe, string, error)
+	Remove(ctx context.Context, id string) error
+}
+
+// Dependencies are the collaborators a Server needs. Plugin, market and probe
+// services are optional; their routes report 501 until they are wired in.
+type Dependencies struct {
+	Config     config.Config
+	Store      *store.Store
+	Sessions   *scs.SessionManager
+	Scheduler  *scheduler.Scheduler
+	Dispatcher *notify.Dispatcher
+	Plugins    PluginService
+	Market     MarketService
+	Probes     ProbeService
+	Logger     *slog.Logger
+	// StatusPage renders the public status page; nil disables the routes.
+	StatusPage http.Handler
+	// WebUI serves the embedded single-page app; nil serves a placeholder.
+	WebUI http.Handler
+}
+
+// Server owns the HTTP routing table.
+type Server struct {
+	deps Dependencies
+	mux  *http.ServeMux
+}
+
+// New builds a Server and its routing table.
+func New(deps Dependencies) *Server {
+	if deps.Logger == nil {
+		deps.Logger = slog.Default()
+	}
+	s := &Server{deps: deps, mux: http.NewServeMux()}
+	s.routes()
+	return s
+}
+
+// Handler returns the fully wrapped HTTP handler.
+func (s *Server) Handler() http.Handler {
+	var handler http.Handler = s.mux
+	handler = s.deps.Sessions.LoadAndSave(handler)
+	return handler
+}
+
+func (s *Server) routes() {
+	m := s.mux
+
+	m.HandleFunc("GET /healthz", s.handleHealth)
+
+	m.HandleFunc("GET /api/v1/auth/session", s.handleSession)
+	m.HandleFunc("POST /api/v1/auth/setup", s.handleSetup)
+	m.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
+	m.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
+
+	m.Handle("GET /api/v1/dashboard", s.authenticated(s.handleDashboard))
+
+	m.Handle("GET /api/v1/monitors", s.authenticated(s.handleListMonitors))
+	m.Handle("POST /api/v1/monitors", s.authenticated(s.handleCreateMonitor))
+	m.Handle("GET /api/v1/monitors/{id}", s.authenticated(s.handleGetMonitor))
+	m.Handle("PUT /api/v1/monitors/{id}", s.authenticated(s.handleUpdateMonitor))
+	m.Handle("PATCH /api/v1/monitors/{id}/enabled", s.authenticated(s.handleSetMonitorEnabled))
+	m.Handle("DELETE /api/v1/monitors/{id}", s.authenticated(s.handleDeleteMonitor))
+	m.Handle("POST /api/v1/monitors/{id}/check", s.authenticated(s.handleTriggerCheck))
+	m.Handle("GET /api/v1/monitors/{id}/results", s.authenticated(s.handleMonitorResults))
+	m.Handle("GET /api/v1/monitors/{id}/series", s.authenticated(s.handleMonitorSeries))
+	m.Handle("GET /api/v1/monitors/{id}/incidents", s.authenticated(s.handleMonitorIncidents))
+
+	m.Handle("GET /api/v1/channels", s.authenticated(s.handleListChannels))
+	m.Handle("POST /api/v1/channels", s.authenticated(s.handleCreateChannel))
+	m.Handle("PUT /api/v1/channels/{id}", s.authenticated(s.handleUpdateChannel))
+	m.Handle("DELETE /api/v1/channels/{id}", s.authenticated(s.handleDeleteChannel))
+	m.Handle("POST /api/v1/channels/{id}/test", s.authenticated(s.handleTestChannel))
+
+	m.Handle("GET /api/v1/plugins", s.authenticated(s.handleListPlugins))
+	m.Handle("GET /api/v1/plugins/{id}", s.authenticated(s.handleGetPlugin))
+	m.Handle("POST /api/v1/plugins/{id}/enabled", s.authenticated(s.handleSetPluginEnabled))
+	m.Handle("DELETE /api/v1/plugins/{id}", s.authenticated(s.handleUninstallPlugin))
+
+	m.Handle("GET /api/v1/market", s.authenticated(s.handleBrowseMarket))
+	m.Handle("POST /api/v1/market/install", s.authenticated(s.handleInstallPlugin))
+	m.Handle("POST /api/v1/market/upgrade", s.authenticated(s.handleUpgradePlugin))
+	m.Handle("POST /api/v1/market/rollback", s.authenticated(s.handleRollbackPlugin))
+
+	m.Handle("GET /api/v1/settings", s.authenticated(s.handleGetSettings))
+	m.Handle("PUT /api/v1/settings", s.authenticated(s.handleUpdateSettings))
+	m.Handle("POST /api/v1/settings/password", s.authenticated(s.handleChangePassword))
+
+	m.Handle("GET /api/v1/probes", s.authenticated(s.handleListProbes))
+	m.Handle("POST /api/v1/probes", s.authenticated(s.handleRegisterProbe))
+	m.Handle("DELETE /api/v1/probes/{id}", s.authenticated(s.handleDeleteProbe))
+
+	m.HandleFunc("POST /push/{token}", s.handlePush)
+	m.HandleFunc("GET /push/{token}", s.handlePush)
+
+	if s.deps.StatusPage != nil {
+		m.Handle("/status", s.deps.StatusPage)
+		m.Handle("/status/", s.deps.StatusPage)
+	}
+
+	m.HandleFunc("/", s.handleWebUI)
+}
+
+// authenticated wraps a handler so that only a logged-in administrator reaches
+// it.
+func (s *Server) authenticated(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.currentUserID(r.Context()) == 0 {
+			writeError(w, http.StatusUnauthorized, "authentication required")
+			return
+		}
+		next(w, r)
+	})
+}
+
+func (s *Server) currentUserID(ctx context.Context) int64 {
+	return s.deps.Sessions.GetInt64(ctx, sessionUserIDKey)
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	if err := s.deps.Store.DB().PingContext(r.Context()); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "database unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (s *Server) handleWebUI(w http.ResponseWriter, r *http.Request) {
+	if s.deps.WebUI == nil {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		io.WriteString(w, "web ui is not built into this binary\n")
+		return
+	}
+	s.deps.WebUI.ServeHTTP(w, r)
+}
+
+// --- helpers ---------------------------------------------------------------
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if payload == nil {
+		return
+	}
+	if err := json.NewEncoder(w).Encode(payload); err != nil {
+		// The status line is already committed, so there is nothing to do but
+		// stop writing.
+		return
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func writeStoreError(w http.ResponseWriter, err error, what string) {
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, what+" not found")
+		return
+	}
+	writeError(w, http.StatusInternalServerError, err.Error())
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dst); err != nil {
+		return fmt.Errorf("invalid request body: %w", err)
+	}
+	return nil
+}
+
+func pathID(r *http.Request) (int64, error) {
+	raw := r.PathValue("id")
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, fmt.Errorf("invalid id %q", raw)
+	}
+	return id, nil
+}
+
+func queryInt(r *http.Request, key string, fallback int) int {
+	raw := r.URL.Query().Get(key)
+	if raw == "" {
+		return fallback
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return fallback
+	}
+	return value
+}
+
+func queryTime(r *http.Request, key string, fallback time.Time) time.Time {
+	raw := r.URL.Query().Get(key)
+	if raw == "" {
+		return fallback
+	}
+	parsed, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return fallback
+	}
+	return parsed.UTC()
+}
+
+func queryString(r *http.Request, key, fallback string) string {
+	if value := r.URL.Query().Get(key); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func requireService[T any](w http.ResponseWriter, service T, name string) (T, bool) {
+	var zero T
+	if any(service) == any(zero) {
+		writeError(w, http.StatusNotImplemented, name+" is not available in this build")
+		return zero, false
+	}
+	return service, true
+}
+
+func clientIP(r *http.Request) string {
+	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+		return strings.TrimSpace(strings.Split(forwarded, ",")[0])
+	}
+	host := r.Host
+	if idx := strings.LastIndex(host, ":"); idx > 0 {
+		return host[:idx]
+	}
+	return host
+}
