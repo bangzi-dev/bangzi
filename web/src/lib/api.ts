@@ -67,7 +67,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (response.status === 401) window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
   if (!response.ok) throw new ApiError(await readError(response), response.status);
   if (response.status === 204) return undefined as T;
-  return (await response.json()) as T;
+  // Endpoints such as the manual check answer 202 with no body, so an empty
+  // payload must not be handed to JSON.parse.
+  const payload = await response.text();
+  return (payload === "" ? undefined : JSON.parse(payload)) as T;
 }
 
 function json(body: unknown): RequestInit {
