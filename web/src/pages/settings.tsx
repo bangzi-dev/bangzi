@@ -2,7 +2,6 @@ import { Copy, KeyRound, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Field } from "@/components/field";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
-import { useToast } from "@/components/toast";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,6 +25,7 @@ import type { Probe, Settings } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
+import { toast } from "sonner";
 
 const DEFAULT_THEME = "default";
 
@@ -38,7 +38,6 @@ function timeZones(): string[] {
 
 export function SettingsPage() {
   const { t, locale } = useI18n();
-  const { toast } = useToast();
   const settings = useAsync(() => api.settings(), []);
   const plugins = useAsync(() => api.plugins(), []);
   const probes = useAsync(() => api.probes(), []);
@@ -73,9 +72,9 @@ export function SettingsPage() {
     try {
       const saved = await api.updateSettings(form);
       setForm(saved);
-      toast({ title: t("state.saved") });
+      toast(t("state.saved"));
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     } finally {
       setSaving(false);
     }
@@ -91,7 +90,7 @@ export function SettingsPage() {
     setBusy(true);
     try {
       await api.changePassword(currentPassword, newPassword);
-      toast({ title: t("settings.passwordChanged") });
+      toast(t("settings.passwordChanged"));
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
@@ -110,10 +109,10 @@ export function SettingsPage() {
       setToken(created.token);
       setProbeName("");
       setProbeLocation("");
-      toast({ title: t("settings.probeCreated") });
+      toast(t("settings.probeCreated"));
       probes.reload();
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -123,11 +122,11 @@ export function SettingsPage() {
     setBusy(true);
     try {
       await api.deleteProbe(probe.id);
-      toast({ title: t("settings.probeDeleted") });
+      toast(t("settings.probeDeleted"));
       setDeletingProbe(null);
       probes.reload();
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -137,9 +136,9 @@ export function SettingsPage() {
     if (!token) return;
     try {
       await navigator.clipboard.writeText(token);
-      toast({ title: t("action.copied") });
+      toast(t("action.copied"));
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     }
   };
 

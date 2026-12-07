@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Field } from "@/components/field";
 import { SchemaForm } from "@/components/schema-form";
 import { ErrorBlock } from "@/components/states";
-import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -23,6 +22,7 @@ import type { Monitor, MonitorInput, MonitorKind } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage, parseTags } from "@/lib/utils";
+import { toast } from "sonner";
 
 const KINDS: MonitorKind[] = ["http", "tcp", "icmp", "dns", "push", "plugin"];
 // Radix Select reserves the empty string, so "nothing chosen" needs its own sentinel value.
@@ -72,7 +72,6 @@ export function MonitorForm({
   onSaved: () => void;
 }) {
   const { t } = useI18n();
-  const { toast } = useToast();
   const [name, setName] = useState(monitor?.name ?? "");
   const [kind, setKind] = useState<MonitorKind>(monitor?.kind ?? "http");
   const [pluginId, setPluginId] = useState(monitor?.pluginId ?? NO_PLUGIN);
@@ -149,7 +148,7 @@ export function MonitorForm({
     try {
       if (monitor) await api.updateMonitor(monitor.id, input);
       else await api.createMonitor(input);
-      toast({ title: monitor ? t("monitors.updated") : t("monitors.created") });
+      toast(monitor ? t("monitors.updated") : t("monitors.created"));
       onSaved();
       onOpenChange(false);
     } catch (cause) {

@@ -2,7 +2,6 @@ import { Pencil, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ChannelForm } from "@/components/channel-form";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
-import { useToast } from "@/components/toast";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,10 +22,10 @@ import type { Channel } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
+import { toast } from "sonner";
 
 export function ChannelsPage() {
   const { t } = useI18n();
-  const { toast } = useToast();
   const { data, error, loading, reload } = useAsync(() => api.channels(), []);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Channel | undefined>(undefined);
@@ -37,13 +36,14 @@ export function ChannelsPage() {
     setBusyId(channel.id);
     try {
       const result = await api.testChannel(channel.id);
-      toast({
-        title: result.ok ? t("channels.testOk") : t("channels.testFailed"),
-        description: result.message,
-        variant: result.ok ? "default" : "error",
-      });
+      const title = result.ok ? t("channels.testOk") : t("channels.testFailed");
+      if (result.ok) {
+        toast(title, { description: result.message });
+      } else {
+        toast.error(title, { description: result.message });
+      }
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     } finally {
       setBusyId(null);
     }
@@ -62,7 +62,7 @@ export function ChannelsPage() {
       });
       reload();
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     } finally {
       setBusyId(null);
     }
@@ -72,11 +72,11 @@ export function ChannelsPage() {
     setBusyId(channel.id);
     try {
       await api.deleteChannel(channel.id);
-      toast({ title: t("channels.deleted") });
+      toast(t("channels.deleted"));
       setDeleting(undefined);
       reload();
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     } finally {
       setBusyId(null);
     }

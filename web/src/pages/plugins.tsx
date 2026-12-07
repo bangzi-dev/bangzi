@@ -1,7 +1,6 @@
 import { Download, ExternalLink, RefreshCw, RotateCcw, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
-import { useToast } from "@/components/toast";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,6 +26,7 @@ import type { MarketEntry, PluginInfo } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
+import { toast } from "sonner";
 
 const KINDS = ["notifier", "check", "theme"] as const;
 const ALL_KINDS = "all";
@@ -68,7 +68,6 @@ function DetailDialog({
   onChanged: () => void;
 }) {
   const { t } = useI18n();
-  const { toast } = useToast();
   const [busy, setBusy] = useState(false);
   const detail = useAsync(() => (pluginId ? api.plugin(pluginId) : Promise.resolve(undefined)), [pluginId]);
 
@@ -76,11 +75,11 @@ function DetailDialog({
     setBusy(true);
     try {
       await action();
-      toast({ title: t(successKey) });
+      toast(t(successKey));
       onChanged();
       detail.reload();
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -190,7 +189,6 @@ function DetailDialog({
 
 export function PluginsPage() {
   const { t } = useI18n();
-  const { toast } = useToast();
   const installed = useAsync(() => api.plugins(), []);
   const market = useAsync(() => api.market(), []);
   const [search, setSearch] = useState("");
@@ -219,8 +217,7 @@ export function PluginsPage() {
     setBusy(true);
     try {
       const result = await api.installPlugin(entry.id);
-      toast({
-        title: t("plugins.installedDone"),
+      toast(t("plugins.installedDone"), {
         description: t("plugins.grantedPermissions", {
           permissions: result.permissions.length > 0 ? result.permissions.join(", ") : t("plugins.noPermissions"),
         }),
@@ -228,7 +225,7 @@ export function PluginsPage() {
       setInstalling(null);
       reloadAll();
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -238,10 +235,10 @@ export function PluginsPage() {
     setBusy(true);
     try {
       await api.upgradePlugin(entry.id);
-      toast({ title: t("plugins.upgraded") });
+      toast(t("plugins.upgraded"));
       reloadAll();
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -251,11 +248,11 @@ export function PluginsPage() {
     setBusy(true);
     try {
       await api.uninstallPlugin(plugin.id);
-      toast({ title: t("plugins.uninstalled") });
+      toast(t("plugins.uninstalled"));
       setUninstalling(null);
       reloadAll();
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -267,7 +264,7 @@ export function PluginsPage() {
       await api.setPluginEnabled(plugin.id, enabled);
       installed.reload();
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     } finally {
       setBusy(false);
     }

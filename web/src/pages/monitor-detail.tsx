@@ -5,7 +5,6 @@ import { KindTag } from "@/components/kind-tag";
 import { MonitorForm } from "@/components/monitor-form";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import { StatusBadge, StatusIcon } from "@/components/status-badge";
-import { useToast } from "@/components/toast";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,6 +31,7 @@ import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
 import { useTick } from "@/lib/use-tick";
 import { errorMessage } from "@/lib/utils";
+import { toast } from "sonner";
 
 const POLL_MS = 20000;
 // Radix Select reserves the empty string, so "no filter" needs its own sentinel value.
@@ -52,7 +52,6 @@ const FILL: Record<Status, string> = {
 
 export function MonitorDetailPage({ id }: { id: number }) {
   const { t, locale } = useI18n();
-  const { toast } = useToast();
   const [range, setRange] = useState<TimeRange>("24h");
   const [probeId, setProbeId] = useState(ALL_LOCATIONS);
   const [tick, refresh] = useTick(POLL_MS);
@@ -99,9 +98,9 @@ export function MonitorDetailPage({ id }: { id: number }) {
     setBusy(true);
     try {
       await api.checkMonitor(id);
-      toast({ title: t("monitors.checkQueued") });
+      toast(t("monitors.checkQueued"));
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -113,7 +112,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
       await api.setMonitorEnabled(id, enabled);
       detail.reload();
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -123,10 +122,10 @@ export function MonitorDetailPage({ id }: { id: number }) {
     setBusy(true);
     try {
       await api.deleteMonitor(id);
-      toast({ title: t("monitors.deleted") });
+      toast(t("monitors.deleted"));
       navigate({ name: "monitors" });
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
       setBusy(false);
     }
   };

@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Field } from "@/components/field";
 import { SchemaForm } from "@/components/schema-form";
 import { ErrorBlock } from "@/components/states";
-import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -23,6 +22,7 @@ import type { Channel, ChannelInput, ChannelType } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
 import { cn, errorMessage } from "@/lib/utils";
+import { toast } from "sonner";
 
 const METHODS = ["POST", "PUT", "PATCH", "GET"];
 // Radix Select reserves the empty string, so "nothing chosen" needs its own sentinel value.
@@ -47,7 +47,6 @@ export function ChannelForm({
   onSaved: () => void;
 }) {
   const { t } = useI18n();
-  const { toast } = useToast();
   const [name, setName] = useState(channel?.name ?? "");
   const [type, setType] = useState<ChannelType>(channel?.type ?? "webhook");
   const [pluginId, setPluginId] = useState(channel?.pluginId ?? NO_PLUGIN);
@@ -106,7 +105,7 @@ export function ChannelForm({
     try {
       if (channel) await api.updateChannel(channel.id, input);
       else await api.createChannel(input);
-      toast({ title: channel ? t("channels.updated") : t("channels.created") });
+      toast(channel ? t("channels.updated") : t("channels.created"));
       onSaved();
       onOpenChange(false);
     } catch (cause) {

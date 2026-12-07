@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { AppShell } from "./components/app-shell";
-import { ToastProvider } from "./components/toast";
 import { api, UNAUTHORIZED_EVENT } from "./lib/api";
 import type { Session } from "./lib/types";
 import { I18nProvider } from "./lib/use-i18n";
@@ -13,6 +12,7 @@ import { OverviewPage } from "./pages/overview";
 import { PluginsPage } from "./pages/plugins";
 import { SettingsPage } from "./pages/settings";
 import { LoadingBlock } from "./components/states";
+import { Toaster } from "./components/ui/sonner";
 
 function Routes({ session, onSession }: { session: Session; onSession: () => void }) {
   const route = useRoute();
@@ -56,15 +56,14 @@ export function App() {
 
   return (
     <I18nProvider>
-      <ToastProvider>
-        {session === null ? (
-          <div className="mx-auto max-w-md p-10">
-            <LoadingBlock rows={4} />
-          </div>
-        ) : (
-          <Routes session={session} onSession={refresh} />
-        )}
-      </ToastProvider>
+      {session === null ? (
+        <div className="mx-auto max-w-md p-10">
+          <LoadingBlock rows={4} />
+        </div>
+      ) : (
+        <Routes session={session} onSession={refresh} />
+      )}
+      <Toaster />
     </I18nProvider>
   );
 }

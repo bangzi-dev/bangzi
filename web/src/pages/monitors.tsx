@@ -4,7 +4,6 @@ import { KindTag } from "@/components/kind-tag";
 import { MonitorForm } from "@/components/monitor-form";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import { StatusIcon, StatusMeter } from "@/components/status-badge";
-import { useToast } from "@/components/toast";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,6 +28,7 @@ import type { Monitor, MonitorCard } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
+import { toast } from "sonner";
 
 const POLL_MS = 20000;
 const STATUSES: Status[] = ["up", "down", "degraded", "pending"];
@@ -38,7 +38,6 @@ type Row = { monitor: Monitor; card?: MonitorCard; status: Status };
 
 export function MonitorsPage() {
   const { t, locale } = useI18n();
-  const { toast } = useToast();
   const { data, error, loading, reload } = useAsync(() => Promise.all([api.monitors(), api.dashboard()]), [], {
     pollMs: POLL_MS,
   });
@@ -77,7 +76,7 @@ export function MonitorsPage() {
       await api.setMonitorEnabled(monitor.id, enabled);
       reload();
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     } finally {
       setBusyId(null);
     }
@@ -87,11 +86,11 @@ export function MonitorsPage() {
     setBusyId(monitor.id);
     try {
       await api.deleteMonitor(monitor.id);
-      toast({ title: t("monitors.deleted") });
+      toast(t("monitors.deleted"));
       setDeleting(undefined);
       reload();
     } catch (cause) {
-      toast({ title: errorMessage(cause), variant: "error" });
+      toast.error(errorMessage(cause));
     } finally {
       setBusyId(null);
     }
