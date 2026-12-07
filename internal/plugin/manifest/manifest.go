@@ -1,0 +1,297 @@
+// Package manifest parses and validates the manifest.json of a plugin.
+package manifest
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/Masterminds/semver/v3"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/bangzi-dev/bangzi/internal/model"
+)
+
+const (
+	// FileName is the manifest file inside a plugin directory.
+	FileName = "manifest.json"
+	// EntryFile is the only entry point a plugin may declare, so no plugin-controlled path is ever resolved.
+	EntryFile = "index.js"
+	// HostAPIVersion is the host API version this build implements.
+	HostAPIVersion = "1.0.0"
+	// DefaultTimeoutMs applies when a manifest omits timeoutMs.
+	DefaultTimeoutMs = 10000
+	// MaxTimeoutMs is the hard ceiling for one plugin call.
+	MaxTimeoutMs = 30000
+	// MaxSizeBytes bounds the manifest read so a hostile file cannot exhaust the host.
+	MaxSizeBytes = 1 << 20
+)
+
+var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// Permissions lists the host capabilities a plugin asks for.
+type Permissions struct {
+	// Network is the hostname whitelist; an empty list denies all egress.
+	Network []string `json:"network"`
+}
+
+// Manifest is the parsed manifest.json of a plugin.
+type Manifest struct {
+	ID             string           `json:"id"`
+	Name           string           `json:"name"`
+	Version        string           `json:"version"`
+	HostAPIVersion string           `json:"hostApiVersion"`
+	Kind           model.PluginKind `json:"kind"`
+	Description    string           `json:"description,omitempty"`
+	Author         string           `json:"author,omitempty"`
+	Homepage       string           `json:"homepage,omitempty"`
+	Entry          string           `json:"entry,omitempty"`
+	Permissions    Permissions      `json:"permissions"`
+	ConfigSchema   json.RawMessage  `json:"configSchema,omitempty"`
+	TimeoutMs      int              `json:"timeoutMs,omitempty"`
+}
+
+// FieldError is one validation problem, addressed by its manifest field.
+type FieldError struct {
+	Field   string
+	Problem string
+}
+
+func (e FieldError) Error() string { return e.Field + ": " + e.Problem }
+
+// Load reads and parses dir/manifest.json without validating it; dir always comes from the host.
+func Load(dir string) (Manifest, error) {
+	path := filepath.Join(dir, FileName)
+	f, err := os.Open(path)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("manifest: open %s: %w", path, err)
+	}
+	defer f.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(f, MaxSizeBytes+1))
+	if err != nil {
+		return Manifest{}, fmt.Errorf("manifest: read %s: %w", path, err)
+	}
+	if len(raw) > MaxSizeBytes {
+		return Manifest{}, fmt.Errorf("manifest: %s exceeds %d bytes", FileName, MaxSizeBytes)
+	}
+
+	var m Manifest
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	// An unknown field is nearly always a typo that would otherwise silently disable a permission or a timeout.
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&m); err != nil {
+		return Manifest{}, fmt.Errorf("manifest: parse %s: %w", FileName, err)
+	}
+	return m, nil
+}
+
+// Validate reports every field that violates the manifest contract.
+func (m Manifest) Validate() error {
+	var errs []error
+	add := func(field, problem string) { errs = append(errs, FieldError{Field: field, Problem: problem}) }
+
+	if m.ID == "" {
+		add("id", "is required")
+	} else if !idPattern.MatchString(m.ID) {
+		add("id", fmt.Sprintf("%q must match %s", m.ID, idPattern))
+	}
+	if m.Name == "" {
+		add("name", "is required")
+	}
+	if m.Version == "" {
+		add("version", "is required")
+	} else if _, err := semver.StrictNewVersion(m.Version); err != nil {
+		add("version", fmt.Sprintf("%q is not a semver version: %v", m.Version, err))
+	}
+	if m.HostAPIVersion == "" {
+		add("hostApiVersion", "is required")
+	} else if err := checkHostAPI(m.HostAPIVersion); err != nil {
+		add("hostApiVersion", err.Error())
+	}
+
+	switch m.Kind {
+	case model.PluginNotifier, model.PluginCheck:
+		if m.Entry == "" {
+			add("entry", fmt.Sprintf("is required for kind %q", m.Kind))
+		} else if m.Entry != EntryFile {
+			add("entry", fmt.Sprintf("must be %q, got %q", EntryFile, m.Entry))
+		}
+		// A notifier calls a fixed third-party API, so it must declare the
+		// hosts. A check plugin instead talks to whatever the operator
+		// configured as the monitor target, which no manifest can enumerate;
+		// the host restricts those connections to that target instead.
+		if m.Kind == model.PluginNotifier && len(m.Permissions.Network) == 0 {
+			add("permissions.network", fmt.Sprintf("must list at least one hostname for kind %q", m.Kind))
+		}
+		if len(m.ConfigSchema) == 0 {
+			add("configSchema", fmt.Sprintf("is required for kind %q", m.Kind))
+		} else if _, err := compileSchema(m.ConfigSchema); err != nil {
+			add("configSchema", err.Error())
+		}
+	case model.PluginTheme:
+		if m.Entry != "" {
+			add("entry", fmt.Sprintf("must be absent for kind %q", m.Kind))
+		}
+		if len(m.ConfigSchema) > 0 {
+			add("configSchema", fmt.Sprintf("must be absent for kind %q", m.Kind))
+		}
+		if len(m.Permissions.Network) > 0 {
+			add("permissions.network", fmt.Sprintf("must be empty for kind %q", m.Kind))
+		}
+	case "":
+		add("kind", "is required")
+	default:
+		add("kind", fmt.Sprintf("%q must be one of notifier, check, theme", m.Kind))
+	}
+
+	for _, entry := range m.Permissions.Network {
+		if err := validateHostEntry(entry); err != nil {
+			add("permissions.network", err.Error())
+		}
+	}
+
+	switch {
+	case m.TimeoutMs < 0:
+		add("timeoutMs", "must not be negative")
+	case m.TimeoutMs > MaxTimeoutMs:
+		add("timeoutMs", fmt.Sprintf("%d exceeds the hard cap of %d", m.TimeoutMs, MaxTimeoutMs))
+	}
+
+	if len(errs) > 0 {
+		return fmt.Errorf("manifest: invalid: %w", errors.Join(errs...))
+	}
+	return nil
+}
+
+// ValidateConfig checks a plugin configuration document against configSchema, if any.
+func (m Manifest) ValidateConfig(raw json.RawMessage) error {
+	if len(m.ConfigSchema) == 0 {
+		return nil
+	}
+	sch, err := compileSchema(m.ConfigSchema)
+	if err != nil {
+		return fmt.Errorf("manifest: configSchema: %w", err)
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		raw = json.RawMessage("{}")
+	}
+	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return fmt.Errorf("manifest: config is not valid JSON: %w", err)
+	}
+	if err := sch.Validate(inst); err != nil {
+		return fmt.Errorf("manifest: config does not match configSchema: %w", err)
+	}
+	return nil
+}
+
+// NetworkAllowed matches exactly, or on a label boundary for "*.example.com", so evil-oapi.dingtalk.com never matches oapi.dingtalk.com.
+func (m Manifest) NetworkAllowed(host string) bool {
+	return Allowed(m.Permissions.Network, host)
+}
+
+// Allowed applies the whitelist matching rules to a bare hostname list.
+func Allowed(whitelist []string, host string) bool {
+	host = normalizeHost(host)
+	if host == "" {
+		return false
+	}
+	for _, entry := range whitelist {
+		entry = normalizeHost(entry)
+		if entry == "" {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(entry, "*."); ok {
+			if rest != "" && strings.HasSuffix(host, "."+rest) && len(host) > len(rest)+1 {
+				return true
+			}
+			continue
+		}
+		if host == entry {
+			return true
+		}
+	}
+	return false
+}
+
+// Timeout is the effective per-call budget of the plugin.
+func (m Manifest) Timeout() time.Duration {
+	ms := m.TimeoutMs
+	if ms <= 0 {
+		ms = DefaultTimeoutMs
+	}
+	if ms > MaxTimeoutMs {
+		ms = MaxTimeoutMs
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
+func checkHostAPI(constraint string) error {
+	c, err := semver.NewConstraint(constraint)
+	if err != nil {
+		return fmt.Errorf("%q is not a semver range: %v", constraint, err)
+	}
+	host, err := semver.NewVersion(HostAPIVersion)
+	if err != nil {
+		return fmt.Errorf("host api version %q is invalid: %v", HostAPIVersion, err)
+	}
+	if !c.Check(host) {
+		return fmt.Errorf("%q does not accept host api version %s", constraint, HostAPIVersion)
+	}
+	return nil
+}
+
+func compileSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("not valid JSON: %w", err)
+	}
+	if _, ok := doc.(map[string]any); !ok {
+		return nil, errors.New("must be a JSON object")
+	}
+	// A fixed resource name keeps a plugin-supplied $ref away from the network and the filesystem.
+	const res = "config.schema.json"
+	c := jsonschema.NewCompiler()
+	if err := c.AddResource(res, doc); err != nil {
+		return nil, err
+	}
+	sch, err := c.Compile(res)
+	if err != nil {
+		return nil, fmt.Errorf("not a valid JSON Schema: %w", err)
+	}
+	return sch, nil
+}
+
+func validateHostEntry(entry string) error {
+	if entry == "" {
+		return errors.New("must not contain an empty hostname")
+	}
+	if entry != strings.TrimSpace(entry) {
+		return fmt.Errorf("%q must not be padded with whitespace", entry)
+	}
+	host := entry
+	if rest, ok := strings.CutPrefix(entry, "*."); ok {
+		if rest == "" || strings.Contains(rest, "*") {
+			return fmt.Errorf("%q must use a single leading wildcard label", entry)
+		}
+		host = rest
+	}
+	if strings.ContainsAny(host, "/:@?# \t") || strings.Contains(host, "*") {
+		return fmt.Errorf("%q must be a bare hostname without scheme, port or path", entry)
+	}
+	return nil
+}
+
+func normalizeHost(host string) string {
+	host = strings.TrimSpace(strings.ToLower(host))
+	// A trailing dot denotes the DNS root and must not change the identity.
+	return strings.TrimSuffix(host, ".")
+}

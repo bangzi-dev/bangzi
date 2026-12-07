@@ -1,0 +1,296 @@
+package host
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+// echoListener accepts connections and echoes everything back.
+func echoListener(t *testing.T) net.Listener {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				io.Copy(conn, conn)
+			}()
+		}
+	}()
+	return ln
+}
+
+func testCaps(t *testing.T, network []string) *Capabilities {
+	t.Helper()
+	return &Capabilities{
+		PluginID:   "test",
+		Network:    network,
+		Deadline:   time.Now().Add(10 * time.Second),
+		SleepMaxMs: 1000,
+	}
+}
+
+func TestNetRoundTrip(t *testing.T) {
+	ln := echoListener(t)
+	host, portStr, _ := net.SplitHostPort(ln.Addr().String())
+	port := 0
+	if _, err := fmtSscan(portStr, &port); err != nil {
+		t.Fatalf("parse port: %v", err)
+	}
+
+	caps := testCaps(t, []string{host})
+	defer caps.Close()
+
+	handle, err := caps.NetConnect(context.Background(), NetConnectOptions{Host: host, Port: port, TimeoutMs: 2000})
+	if err != nil {
+		t.Fatalf("NetConnect: %v", err)
+	}
+	if handle == "" {
+		t.Fatal("NetConnect returned an empty handle")
+	}
+
+	if n, err := caps.NetWrite(context.Background(), handle, []byte("ping"), 2000); err != nil || n != 4 {
+		t.Fatalf("NetWrite = %d, %v", n, err)
+	}
+	data, eof, err := caps.NetRead(context.Background(), handle, 4, 2000)
+	if err != nil || eof || string(data) != "ping" {
+		t.Fatalf("NetRead = %q, eof=%v, err=%v", data, eof, err)
+	}
+
+	if err := caps.NetClose(handle); err != nil {
+		t.Fatalf("NetClose: %v", err)
+	}
+	if _, _, err := caps.NetRead(context.Background(), handle, 1, 100); err == nil {
+		t.Fatal("reading a closed handle must fail")
+	}
+}
+
+func TestNetRejectsHostOutsideWhitelist(t *testing.T) {
+	caps := testCaps(t, []string{"oapi.dingtalk.com"})
+	defer caps.Close()
+
+	_, err := caps.NetConnect(context.Background(), NetConnectOptions{Host: "evil-oapi.dingtalk.com", Port: 80})
+	if !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("NetConnect to a non-whitelisted host: %v", err)
+	}
+	_, err = caps.NetConnect(context.Background(), NetConnectOptions{Host: "127.0.0.1", Port: 80})
+	if !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("NetConnect to an unlisted address: %v", err)
+	}
+}
+
+func TestNetAllowsOneConnectionPerCall(t *testing.T) {
+	ln := echoListener(t)
+	host, portStr, _ := net.SplitHostPort(ln.Addr().String())
+	port := 0
+	fmtSscan(portStr, &port)
+
+	caps := testCaps(t, []string{host})
+	defer caps.Close()
+
+	if _, err := caps.NetConnect(context.Background(), NetConnectOptions{Host: host, Port: port}); err != nil {
+		t.Fatalf("first NetConnect: %v", err)
+	}
+	if _, err := caps.NetConnect(context.Background(), NetConnectOptions{Host: host, Port: port}); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("second NetConnect must be denied, got %v", err)
+	}
+}
+
+func TestNetByteCaps(t *testing.T) {
+	ln := echoListener(t)
+	host, portStr, _ := net.SplitHostPort(ln.Addr().String())
+	port := 0
+	fmtSscan(portStr, &port)
+
+	caps := testCaps(t, []string{host})
+	defer caps.Close()
+
+	handle, err := caps.NetConnect(context.Background(), NetConnectOptions{Host: host, Port: port})
+	if err != nil {
+		t.Fatalf("NetConnect: %v", err)
+	}
+
+	chunk := make([]byte, 64<<10)
+	written := 0
+	for written < MaxSessionBytes {
+		if _, err := caps.NetWrite(context.Background(), handle, chunk, 2000); err != nil {
+			t.Fatalf("NetWrite at %d bytes: %v", written, err)
+		}
+		written += len(chunk)
+	}
+	if _, err := caps.NetWrite(context.Background(), handle, []byte("x"), 2000); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("writing past the cap must be denied, got %v", err)
+	}
+
+	read := 0
+	for read < MaxSessionBytes {
+		data, eof, err := caps.NetRead(context.Background(), handle, len(chunk), 2000)
+		if err != nil {
+			t.Fatalf("NetRead at %d bytes: %v", read, err)
+		}
+		if eof {
+			t.Fatal("unexpected EOF before the cap")
+		}
+		read += len(data)
+	}
+	if _, _, err := caps.NetRead(context.Background(), handle, 1, 2000); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("reading past the cap must be denied, got %v", err)
+	}
+}
+
+func TestNetCloseForcesConnectionShut(t *testing.T) {
+	ln := echoListener(t)
+	host, portStr, _ := net.SplitHostPort(ln.Addr().String())
+	port := 0
+	fmtSscan(portStr, &port)
+
+	caps := testCaps(t, []string{host})
+	handle, err := caps.NetConnect(context.Background(), NetConnectOptions{Host: host, Port: port})
+	if err != nil {
+		t.Fatalf("NetConnect: %v", err)
+	}
+	caps.Close()
+
+	if _, _, err := caps.NetRead(context.Background(), handle, 1, 100); !errors.Is(err, ErrSessionClosed) {
+		t.Fatalf("read after the call ended: %v", err)
+	}
+	if _, err := caps.NetConnect(context.Background(), NetConnectOptions{Host: host, Port: port}); !errors.Is(err, ErrSessionClosed) {
+		t.Fatalf("connect after the call ended: %v", err)
+	}
+}
+
+func TestHTTPRejectsHostOutsideWhitelist(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+
+	caps := testCaps(t, []string{"oapi.dingtalk.com"})
+	if _, err := caps.HTTPPost(context.Background(), srv.URL, nil, "payload"); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("POST to a non-whitelisted host: %v", err)
+	}
+	if _, err := caps.HTTPGet(context.Background(), srv.URL, nil); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("GET to a non-whitelisted host: %v", err)
+	}
+	if _, err := caps.HTTPPost(context.Background(), "file:///etc/passwd", nil, ""); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("non-http scheme: %v", err)
+	}
+
+	noNetwork := testCaps(t, nil)
+	if _, err := noNetwork.HTTPGet(context.Background(), srv.URL, nil); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("plugin without network permission: %v", err)
+	}
+}
+
+func TestHTTPAcceptsWhitelistedHost(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.Header().Set("X-Seen", r.Method)
+		w.Write([]byte("echo:" + string(body)))
+	}))
+	defer srv.Close()
+
+	host := strings.TrimPrefix(srv.URL, "http://")
+	if idx := strings.LastIndex(host, ":"); idx > 0 {
+		host = host[:idx]
+	}
+
+	caps := testCaps(t, []string{host})
+	resp, err := caps.HTTPPost(context.Background(), srv.URL, map[string]string{"Content-Type": "text/plain"}, "hi")
+	if err != nil {
+		t.Fatalf("HTTPPost: %v", err)
+	}
+	if resp.Status != 200 || resp.Body != "echo:hi" || resp.Headers["X-Seen"] != "POST" {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+}
+
+func TestSleepCap(t *testing.T) {
+	caps := testCaps(t, nil)
+	caps.SleepMaxMs = 50
+	if err := caps.Sleep(context.Background(), 10); err != nil {
+		t.Fatalf("Sleep: %v", err)
+	}
+	if err := caps.Sleep(context.Background(), 5000); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("sleep above the cap: %v", err)
+	}
+	if err := caps.Sleep(context.Background(), -1); err == nil {
+		t.Fatal("negative sleep must fail")
+	}
+}
+
+func TestCryptoHelpers(t *testing.T) {
+	caps := testCaps(t, nil)
+
+	hexSHA256, err := caps.SHA256("abc", "hex")
+	if err != nil || hexSHA256 != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" {
+		t.Fatalf("SHA256 hex = %s, %v", hexSHA256, err)
+	}
+	hexSHA1, err := caps.SHA1("abc", "hex")
+	if err != nil || hexSHA1 != "a9993e364706816aba3e25717850c26c9cd0d89d" {
+		t.Fatalf("SHA1 hex = %s, %v", hexSHA1, err)
+	}
+	hexMAC, err := caps.HMACSHA256("key", "The quick brown fox jumps over the lazy dog", "hex")
+	if err != nil || hexMAC != "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8" {
+		t.Fatalf("HMACSHA256 hex = %s, %v", hexMAC, err)
+	}
+
+	// Base64 is the documented default when no encoding is given.
+	base64MAC, err := caps.HMACSHA256("key", "The quick brown fox jumps over the lazy dog", "")
+	if err != nil {
+		t.Fatalf("HMACSHA256 default: %v", err)
+	}
+	expectedMAC, err := caps.HMACSHA256("key", "The quick brown fox jumps over the lazy dog", "base64")
+	if err != nil || base64MAC != expectedMAC {
+		t.Fatalf("default encoding must be base64: %q vs %q", base64MAC, expectedMAC)
+	}
+
+	if _, err := caps.SHA256("abc", "rot13"); err == nil {
+		t.Fatal("an unsupported encoding must be rejected")
+	}
+	if got := caps.Base64Encode("hello"); got != "aGVsbG8=" {
+		t.Fatalf("Base64Encode = %s", got)
+	}
+	decoded, err := caps.Base64Decode("aGVsbG8=")
+	if err != nil || decoded != "hello" {
+		t.Fatalf("Base64Decode = %q, %v", decoded, err)
+	}
+	if _, err := caps.Base64Decode("!!!"); err == nil {
+		t.Fatal("invalid base64 must fail")
+	}
+	// encodeURIComponent semantics: a space is %20 and a plus is escaped, so a
+	// base64 signature survives being placed in a query string.
+	if got := caps.URLEncode("a b&c+d"); got != "a%20b%26c%2Bd" {
+		t.Fatalf("URLEncode = %s", got)
+	}
+	if got := caps.URLEncode("aZ0-_.!~*'()"); got != "aZ0-_.!~*'()" {
+		t.Fatalf("URLEncode must leave the unreserved set alone, got %s", got)
+	}
+}
+
+func fmtSscan(s string, out *int) (int, error) {
+	n := 0
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return 0, errors.New("not a port")
+		}
+		n = n*10 + int(r-'0')
+	}
+	*out = n
+	return 1, nil
+}

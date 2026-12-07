@@ -1,0 +1,365 @@
+// Package host implements the capabilities a plugin worker may ask the host to execute.
+package host
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
+	"github.com/bangzi-dev/bangzi/internal/store"
+)
+
+const (
+	// MaxHTTPBodyBytes bounds both the request and the response body of one host.http call.
+	MaxHTTPBodyBytes = 1 << 20
+	// DefaultSleepMaxMs caps host.sleep when Capabilities.SleepMaxMs is zero.
+	DefaultSleepMaxMs = 5000
+	// MaxLogMessageBytes keeps a chatty plugin from filling the log volume.
+	MaxLogMessageBytes = 8 << 10
+	// MaxKVValueBytes bounds one stored KV value.
+	MaxKVValueBytes = 1 << 20
+)
+
+// ErrNotPermitted is wrapped by every denial caused by a missing permission.
+var ErrNotPermitted = errors.New("host: operation not permitted")
+
+// Capabilities is the permission envelope of exactly one plugin call and must not be shared.
+type Capabilities struct {
+	// PluginID is the namespace for config and KV access and never comes from plugin input.
+	PluginID string
+	// Network is the hostname whitelist copied from the plugin manifest.
+	Network []string
+	// NetAllowed is the host a check plugin may reach, taken from the monitor
+	// target rather than from the manifest: a check plugin has to talk to
+	// whatever the operator configured, which no manifest can enumerate.
+	NetAllowed string
+	// Store backs config and KV access.
+	Store *store.Store
+	// HTTPClient performs host.http requests; nil means a default client.
+	HTTPClient *http.Client
+	// Logger receives host.log output.
+	Logger *slog.Logger
+	// Deadline is the overall budget of the call.
+	Deadline time.Time
+	// SleepMaxMs caps a single host.sleep.
+	SleepMaxMs int
+
+	mu      sync.Mutex
+	session *netSession
+}
+
+// HTTPResponse is the result of a host.http request.
+type HTTPResponse struct {
+	Status  int               `json:"status"`
+	Headers map[string]string `json:"headers"`
+	Body    string            `json:"body"`
+}
+
+// HTTPGet performs a GET against a whitelisted host.
+func (c *Capabilities) HTTPGet(ctx context.Context, rawURL string, headers map[string]string) (HTTPResponse, error) {
+	return c.do(ctx, http.MethodGet, rawURL, headers, "")
+}
+
+// HTTPPost performs a POST against a whitelisted host.
+func (c *Capabilities) HTTPPost(ctx context.Context, rawURL string, headers map[string]string, body string) (HTTPResponse, error) {
+	return c.do(ctx, http.MethodPost, rawURL, headers, body)
+}
+
+func (c *Capabilities) do(ctx context.Context, method, rawURL string, headers map[string]string, body string) (HTTPResponse, error) {
+	target, err := c.checkTarget(rawURL)
+	if err != nil {
+		return HTTPResponse{}, err
+	}
+	if len(body) > MaxHTTPBodyBytes {
+		return HTTPResponse{}, fmt.Errorf("host: request body exceeds %d bytes", MaxHTTPBodyBytes)
+	}
+
+	ctx, cancel := c.withDeadline(ctx)
+	defer cancel()
+
+	var reader io.Reader
+	if body != "" {
+		reader = strings.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), reader)
+	if err != nil {
+		return HTTPResponse{}, fmt.Errorf("host: build request: %w", err)
+	}
+	for k, v := range headers {
+		if strings.ContainsAny(v, "\r\n") {
+			return HTTPResponse{}, fmt.Errorf("host: header %q contains a line break", k)
+		}
+		req.Header.Set(k, v)
+	}
+
+	client := c.HTTPClient
+	if client == nil {
+		client = &http.Client{}
+	}
+	// A redirect is a destination the plugin never named, so it faces the same whitelist check.
+	guarded := *client
+	if guarded.CheckRedirect == nil {
+		guarded.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("host: too many redirects")
+			}
+			_, err := c.checkTarget(r.URL.String())
+			return err
+		}
+	}
+	resp, err := guarded.Do(req)
+	if err != nil {
+		return HTTPResponse{}, fmt.Errorf("host: %s %s: %w", method, target.Redacted(), err)
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, MaxHTTPBodyBytes+1))
+	if err != nil {
+		return HTTPResponse{}, fmt.Errorf("host: read response: %w", err)
+	}
+	if len(raw) > MaxHTTPBodyBytes {
+		return HTTPResponse{}, fmt.Errorf("host: response body exceeds %d bytes", MaxHTTPBodyBytes)
+	}
+	out := HTTPResponse{Status: resp.StatusCode, Headers: make(map[string]string, len(resp.Header))}
+	for k, vs := range resp.Header {
+		out.Headers[k] = strings.Join(vs, ", ")
+	}
+	out.Body = string(raw)
+	return out, nil
+}
+
+// checkTarget rejects any URL the plugin may not reach, before a connection is attempted.
+func (c *Capabilities) checkTarget(rawURL string) (*url.URL, error) {
+	if len(c.Network) == 0 {
+		return nil, fmt.Errorf("%w: plugin has no network permission", ErrNotPermitted)
+	}
+	target, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, fmt.Errorf("host: invalid url: %w", err)
+	}
+	if target.Scheme != "http" && target.Scheme != "https" {
+		return nil, fmt.Errorf("%w: scheme %q is not http or https", ErrNotPermitted, target.Scheme)
+	}
+	if !manifest.Allowed(c.Network, target.Hostname()) {
+		return nil, fmt.Errorf("%w: host %q is not in the plugin whitelist", ErrNotPermitted, target.Hostname())
+	}
+	return target, nil
+}
+
+// byteString converts a plugin-supplied string into the bytes the host hashes.
+//
+// The plugin API defines these inputs as byte strings: one UTF-16 code unit
+// per byte, so protocol code can sign and hash arbitrary binary data. Taking
+// the low byte of every code unit is what makes base64decode output usable
+// directly.
+func byteString(s string) []byte {
+	out := make([]byte, 0, len(s))
+	for _, r := range s {
+		out = append(out, byte(r))
+	}
+	return out
+}
+
+// latin1String is the inverse of byteString: one code unit per byte.
+func latin1String(raw []byte) string {
+	runes := make([]rune, len(raw))
+	for i, b := range raw {
+		runes[i] = rune(b)
+	}
+	return string(runes)
+}
+
+// encodeDigest renders a digest in the encoding the plugin asked for, which is
+// base64 unless it says hex.
+func encodeDigest(sum []byte, encoding string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(encoding)) {
+	case "", "base64":
+		return base64.StdEncoding.EncodeToString(sum), nil
+	case "hex":
+		return hex.EncodeToString(sum), nil
+	default:
+		return "", fmt.Errorf("host: unsupported encoding %q", encoding)
+	}
+}
+
+// HMACSHA256 returns the HMAC-SHA256 of data under key.
+func (c *Capabilities) HMACSHA256(key, data, encoding string) (string, error) {
+	mac := hmac.New(sha256.New, byteString(key))
+	mac.Write(byteString(data))
+	return encodeDigest(mac.Sum(nil), encoding)
+}
+
+// SHA256 returns the SHA-256 of data.
+func (c *Capabilities) SHA256(data, encoding string) (string, error) {
+	sum := sha256.Sum256(byteString(data))
+	return encodeDigest(sum[:], encoding)
+}
+
+// SHA1 returns the SHA-1 of data. It exists only for legacy protocols such as
+// MySQL native authentication.
+func (c *Capabilities) SHA1(data, encoding string) (string, error) {
+	sum := sha1.Sum(byteString(data))
+	return encodeDigest(sum[:], encoding)
+}
+
+// Base64Encode encodes the bytes of a byte string with standard base64.
+func (c *Capabilities) Base64Encode(data string) string {
+	return base64.StdEncoding.EncodeToString(byteString(data))
+}
+
+// Base64Decode decodes standard base64 into a byte string.
+func (c *Capabilities) Base64Decode(data string) (string, error) {
+	if len(data) > MaxHTTPBodyBytes {
+		return "", fmt.Errorf("host: base64 input exceeds %d bytes", MaxHTTPBodyBytes)
+	}
+	raw, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return "", fmt.Errorf("host: base64 decode: %w", err)
+	}
+	return latin1String(raw), nil
+}
+
+// URLEncode percent-encodes data for use in a query string.
+func (c *Capabilities) URLEncode(data string) string { return encodeURIComponent(data) }
+
+// encodeURIComponent follows the JavaScript function of the same name, which
+// is what plugin authors expect from host.crypto.urlEncode: everything except
+// the unreserved set and !~*'() is percent-encoded, and a space is %20 rather
+// than the + that form encoding would produce.
+func encodeURIComponent(data string) string {
+	const unreserved = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()"
+	var out strings.Builder
+	for _, b := range byteString(data) {
+		if strings.IndexByte(unreserved, b) >= 0 {
+			out.WriteByte(b)
+			continue
+		}
+		fmt.Fprintf(&out, "%%%02X", b)
+	}
+	return out.String()
+}
+
+// ConfigGet reads one configuration value of the calling plugin. A missing key yields an empty string.
+func (c *Capabilities) ConfigGet(ctx context.Context, key string) (string, error) {
+	if c.Store == nil {
+		return "", errors.New("host: no store configured")
+	}
+	v, err := c.Store.GetPluginConfig(ctx, c.PluginID, key)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("host: config get: %w", err)
+	}
+	return v, nil
+}
+
+// KVGet reads one KV entry of the calling plugin. A missing key yields an empty string.
+func (c *Capabilities) KVGet(ctx context.Context, key string) (string, error) {
+	if c.Store == nil {
+		return "", errors.New("host: no store configured")
+	}
+	v, err := c.Store.KVGet(ctx, c.PluginID, key)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("host: kv get: %w", err)
+	}
+	return v, nil
+}
+
+// KVSet writes one KV entry into the calling plugin's namespace.
+func (c *Capabilities) KVSet(ctx context.Context, key, value string) error {
+	if c.Store == nil {
+		return errors.New("host: no store configured")
+	}
+	if len(value) > MaxKVValueBytes {
+		return fmt.Errorf("host: kv value exceeds %d bytes", MaxKVValueBytes)
+	}
+	if err := c.Store.KVSet(ctx, c.PluginID, key, value); err != nil {
+		return fmt.Errorf("host: kv set: %w", err)
+	}
+	return nil
+}
+
+// KVDel removes one KV entry from the calling plugin's namespace.
+func (c *Capabilities) KVDel(ctx context.Context, key string) error {
+	if c.Store == nil {
+		return errors.New("host: no store configured")
+	}
+	if err := c.Store.KVDel(ctx, c.PluginID, key); err != nil {
+		return fmt.Errorf("host: kv del: %w", err)
+	}
+	return nil
+}
+
+// Log forwards a plugin message to the host logger.
+func (c *Capabilities) Log(level, message string) {
+	if c.Logger == nil {
+		return
+	}
+	if len(message) > MaxLogMessageBytes {
+		message = message[:MaxLogMessageBytes]
+	}
+	attr := slog.String("plugin", c.PluginID)
+	switch level {
+	case "warn":
+		c.Logger.Warn(message, attr)
+	case "error":
+		c.Logger.Error(message, attr)
+	default:
+		c.Logger.Info(message, attr)
+	}
+}
+
+// Now returns the current host time in Unix milliseconds.
+func (c *Capabilities) Now() int64 { return time.Now().UnixMilli() }
+
+// Sleep pauses for at most SleepMaxMs and never past the call deadline.
+func (c *Capabilities) Sleep(ctx context.Context, ms int) error {
+	if ms < 0 {
+		return errors.New("host: sleep duration must not be negative")
+	}
+	max := c.SleepMaxMs
+	if max <= 0 {
+		max = DefaultSleepMaxMs
+	}
+	if ms > max {
+		return fmt.Errorf("%w: sleep of %dms exceeds the cap of %dms", ErrNotPermitted, ms, max)
+	}
+	if ms == 0 {
+		return nil
+	}
+	ctx, cancel := c.withDeadline(ctx)
+	defer cancel()
+
+	timer := time.NewTimer(time.Duration(ms) * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("host: sleep interrupted: %w", ctx.Err())
+	}
+}
+
+func (c *Capabilities) withDeadline(ctx context.Context) (context.Context, context.CancelFunc) {
+	if c.Deadline.IsZero() {
+		return context.WithCancel(ctx)
+	}
+	return context.WithDeadline(ctx, c.Deadline)
+}
