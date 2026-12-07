@@ -228,6 +228,14 @@
   }
 }
 
+/* Soft elevation for panels and the rail: a tight contact shadow plus a wide,
+   faint one, so surfaces read as paper on a desk rather than as floating cards. */
+@utility panel-shadow {
+  box-shadow:
+    0 1px 2px color-mix(in oklch, var(--foreground) 6%, transparent),
+    0 20px 40px -30px color-mix(in oklch, var(--foreground) 22%, transparent);
+}
+
 /* Metrics must line up column-wise; proportional digits make latency tables unreadable. */
 .num {
   font-variant-numeric: tabular-nums;

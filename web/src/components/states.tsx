@@ -16,10 +16,10 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0">
-        <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
-        {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0 space-y-1">
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
@@ -28,9 +28,9 @@ export function PageHeader({
 
 export function LoadingBlock({ rows = 3, className }: { rows?: number; className?: string }) {
   return (
-    <div className={cn("space-y-2", className)} aria-busy>
+    <div className={cn("panel-shadow space-y-3 rounded-2xl bg-card p-5 ring-1 ring-border/60", className)} aria-busy>
       {Array.from({ length: rows }, (_, index) => (
-        <Skeleton key={index} className="h-10 w-full" />
+        <Skeleton key={index} className="h-9 w-full rounded-lg" />
       ))}
     </div>
   );
@@ -41,7 +41,7 @@ export function ErrorBlock({ error, onRetry, className }: { error: unknown; onRe
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center justify-between gap-3 rounded-md border border-down/30 bg-down-soft px-3 py-2 text-xs text-down",
+        "flex flex-wrap items-center justify-between gap-3 rounded-xl bg-down-soft px-3.5 py-2.5 text-xs text-down ring-1 ring-down/20",
         className,
       )}
     >
@@ -63,11 +63,13 @@ export function EmptyBlock({ message, className }: { message: string; className?
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border px-4 py-10 text-xs text-muted-foreground",
+        "flex flex-col items-center justify-center gap-3 rounded-2xl bg-muted/40 px-4 py-12 text-center text-sm text-muted-foreground",
         className,
       )}
     >
-      <Inbox className="size-5" />
+      <span className="flex size-10 items-center justify-center rounded-full bg-card ring-1 ring-border/60">
+        <Inbox className="size-4" />
+      </span>
       {message}
     </div>
   );
