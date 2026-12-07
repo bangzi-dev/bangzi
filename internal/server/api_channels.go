@@ -26,9 +26,22 @@ func (s *Server) handleListChannels(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]model.NotificationChannel, 0, len(channels))
 	for _, ch := range channels {
+		// A plugin whose directory was removed must not leave a channel behind
+		// that fails on every notification.
+		if ch.Type == model.ChannelPlugin && !s.pluginInstalled(r, ch.PluginID) {
+			continue
+		}
 		out = append(out, s.redactChannel(r, ch))
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) pluginInstalled(r *http.Request, pluginID string) bool {
+	if pluginID == "" {
+		return false
+	}
+	_, err := s.deps.Store.GetPlugin(r.Context(), pluginID)
+	return err == nil
 }
 
 func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {

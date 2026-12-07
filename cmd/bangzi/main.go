@@ -22,12 +22,14 @@ import (
 	"github.com/alexedwards/scs/v2"
 	_ "modernc.org/sqlite"
 
+	"github.com/bangzi-dev/bangzi/internal/app"
 	"github.com/bangzi-dev/bangzi/internal/backup"
 	"github.com/bangzi-dev/bangzi/internal/checker"
 	"github.com/bangzi-dev/bangzi/internal/config"
 	"github.com/bangzi-dev/bangzi/internal/db"
 	"github.com/bangzi-dev/bangzi/internal/logx"
 	"github.com/bangzi-dev/bangzi/internal/notify"
+	"github.com/bangzi-dev/bangzi/internal/plugin/runtime"
 	"github.com/bangzi-dev/bangzi/internal/retention"
 	"github.com/bangzi-dev/bangzi/internal/scheduler"
 	"github.com/bangzi-dev/bangzi/internal/server"
@@ -107,6 +109,7 @@ type host struct {
 	sessions   *scs.SessionManager
 	dispatcher *notify.Dispatcher
 	scheduler  *scheduler.Scheduler
+	plugins    *runtime.Manager
 	httpServer *http.Server
 }
 
@@ -181,8 +184,32 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 	sessions.Cookie.Secure = cfg.CookieSecure
 	sessions.Cookie.Persist = true
 
-	dispatcher := notify.New(st, nil, logger, notify.Defaults())
-	sched := scheduler.New(st, checker.NewRegistry(), dispatcher, nil, scheduler.Options{Logger: logger})
+	// The worker binary is this executable unless the operator overrides it,
+	// which is what lets a plugin crash stay inside a child process.
+	if cfg.WorkerBin == "" {
+		self, err := os.Executable()
+		if err != nil {
+			cancel()
+			handle.Close()
+			return nil, fmt.Errorf("resolve worker binary: %w", err)
+		}
+		cfg.WorkerBin = self
+	}
+
+	manager, err := runtime.NewManager(cfg, st, logger)
+	if err != nil {
+		cancel()
+		handle.Close()
+		return nil, fmt.Errorf("start plugin runtime: %w", err)
+	}
+
+	pluginService := app.NewPluginService(cfg, st, manager, logger)
+	if err := pluginService.Sync(ctx); err != nil {
+		logger.Error("sync installed plugins", "error", err)
+	}
+
+	dispatcher := notify.New(st, manager, logger, notify.Defaults())
+	sched := scheduler.New(st, checker.NewRegistry(), dispatcher, manager, scheduler.Options{Logger: logger})
 
 	h := &host{
 		cfg:        cfg,
@@ -194,6 +221,7 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 		sessions:   sessions,
 		dispatcher: dispatcher,
 		scheduler:  sched,
+		plugins:    manager,
 	}
 
 	deps := server.Dependencies{
@@ -202,6 +230,8 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 		Sessions:     sessions,
 		Scheduler:    sched,
 		Dispatcher:   dispatcher,
+		Plugins:      pluginService,
+		Market:       pluginService,
 		Logger:       logger,
 		Version:      version,
 		ApplyRestore: h.applyRestore,
@@ -234,6 +264,9 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 
 func (h *host) close() {
 	h.cancel()
+	if h.plugins != nil {
+		h.plugins.Close()
+	}
 	if h.scheduler != nil {
 		h.scheduler.Stop()
 	}

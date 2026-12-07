@@ -69,6 +69,27 @@ func (q *Queries) GetProbe(ctx context.Context, id string) (Probe, error) {
 	return i, err
 }
 
+const getProbeByTokenHash = `-- name: GetProbeByTokenHash :one
+SELECT id, name, location, token_hash, version, protocol_version, enabled, last_seen_at, created_at FROM probes WHERE token_hash = ?
+`
+
+func (q *Queries) GetProbeByTokenHash(ctx context.Context, tokenHash string) (Probe, error) {
+	row := q.db.QueryRowContext(ctx, getProbeByTokenHash, tokenHash)
+	var i Probe
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Location,
+		&i.TokenHash,
+		&i.Version,
+		&i.ProtocolVersion,
+		&i.Enabled,
+		&i.LastSeenAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const listProbes = `-- name: ListProbes :many
 SELECT id, name, location, token_hash, version, protocol_version, enabled, last_seen_at, created_at FROM probes ORDER BY name
 `

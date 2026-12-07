@@ -16,3 +16,6 @@ UPDATE probes SET version = ?, protocol_version = ?, last_seen_at = ? WHERE id =
 
 -- name: DeleteProbe :exec
 DELETE FROM probes WHERE id = ?;
+
+-- name: GetProbeByTokenHash :one
+SELECT * FROM probes WHERE token_hash = ?;

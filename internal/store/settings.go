@@ -214,3 +214,24 @@ func (s *Store) GetPushPing(ctx context.Context, monitorID int64) (time.Time, st
 	}
 	return parseTime(row.LastPingAt), row.LastPingSource, nil
 }
+
+// GetProbeByTokenHash resolves a probe from the hash of its bearer token.
+func (s *Store) GetProbeByTokenHash(ctx context.Context, tokenHash string) (Probe, error) {
+	row, err := s.queries.GetProbeByTokenHash(ctx, tokenHash)
+	if err != nil {
+		return Probe{}, wrapNotFound(err)
+	}
+	return Probe{
+		Probe: model.Probe{
+			ID:              row.ID,
+			Name:            row.Name,
+			Location:        row.Location,
+			Version:         row.Version,
+			ProtocolVersion: int(row.ProtocolVersion),
+			Enabled:         intToBool(row.Enabled),
+			LastSeenAt:      parseTimePtr(row.LastSeenAt),
+			CreatedAt:       parseTime(row.CreatedAt),
+		},
+		TokenHash: row.TokenHash,
+	}, nil
+}
