@@ -135,6 +135,10 @@ func (m Manifest) Validate() error {
 			add("configSchema", fmt.Sprintf("is required for kind %q", m.Kind))
 		} else if _, err := compileSchema(m.ConfigSchema); err != nil {
 			add("configSchema", err.Error())
+		} else if paths := secretPathsUnderArrays(m.ConfigSchema); len(paths) > 0 {
+			// A stored secret is addressed by its dotted path, which has no
+			// stable meaning once array items are reordered or removed.
+			add("configSchema", fmt.Sprintf("secret fields inside arrays are not supported: %s", strings.Join(paths, ", ")))
 		}
 	case model.PluginTheme:
 		if m.Entry != "" {
