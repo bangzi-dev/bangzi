@@ -1,9 +1,9 @@
-import { Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { KindTag } from "@/components/kind-tag";
 import { MonitorForm } from "@/components/monitor-form";
 import { Panel } from "@/components/panel";
-import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
+import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { StatusIcon, StatusMeter } from "@/components/status-badge";
 import {
   AlertDialog,
@@ -29,6 +29,7 @@ import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
+import { DANGER_ACTION, ROW_ACTION } from "@/lib/styles";
 
 const POLL_MS = 20000;
 const STATUSES: Status[] = ["up", "down", "degraded", "pending"];
@@ -38,7 +39,7 @@ type Row = { monitor: Monitor; card?: MonitorCard; status: Status };
 
 export function MonitorsPage() {
   const { t, locale } = useI18n();
-  const { data, error, loading, reload } = useAsync(() => Promise.all([api.monitors(), api.dashboard()]), [], {
+  const { data, error, loading, reloading, reload } = useAsync(() => Promise.all([api.monitors(), api.dashboard()]), [], {
     pollMs: POLL_MS,
   });
   const [search, setSearch] = useState("");
@@ -103,10 +104,7 @@ export function MonitorsPage() {
         description={t("monitors.subtitle")}
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={reload}>
-              <RefreshCw />
-              {t("action.refresh")}
-            </Button>
+            <RefreshButton onRefresh={reload} busy={reloading} />
             <Button
               size="sm"
               onClick={() => {
@@ -223,7 +221,7 @@ export function MonitorsPage() {
                         <div className="inline-flex items-center gap-1">
                           <Button
                             variant="ghost"
-                            size="icon"
+                            size="icon-sm" className={ROW_ACTION}
                             aria-label={t("action.edit")}
                             onClick={() => {
                               setEditing(monitor);
@@ -234,7 +232,7 @@ export function MonitorsPage() {
                           </Button>
                           <Button
                             variant="ghost"
-                            size="icon"
+                            size="icon-sm" className={DANGER_ACTION}
                             aria-label={t("action.delete")}
                             onClick={() => setDeleting(monitor)}
                           >

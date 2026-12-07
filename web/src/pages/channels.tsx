@@ -1,8 +1,8 @@
-import { Pencil, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
+import { Pencil, Plus, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ChannelForm } from "@/components/channel-form";
 import { Panel } from "@/components/panel";
-import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
+import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,10 +23,11 @@ import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
+import { DANGER_ACTION, ROW_ACTION } from "@/lib/styles";
 
 export function ChannelsPage() {
   const { t } = useI18n();
-  const { data, error, loading, reload } = useAsync(() => api.channels(), []);
+  const { data, error, loading, reloading, reload } = useAsync(() => api.channels(), []);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Channel | undefined>(undefined);
   const [deleting, setDeleting] = useState<Channel | undefined>(undefined);
@@ -91,10 +92,7 @@ export function ChannelsPage() {
         description={t("channels.subtitle")}
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={reload}>
-              <RefreshCw />
-              {t("action.refresh")}
-            </Button>
+            <RefreshButton onRefresh={reload} busy={reloading} />
             <Button
               size="sm"
               onClick={() => {
@@ -160,7 +158,7 @@ export function ChannelsPage() {
                         </Button>
                         <Button
                           variant="ghost"
-                          size="icon"
+                          size="icon-sm" className={ROW_ACTION}
                           aria-label={t("action.edit")}
                           onClick={() => {
                             setEditing(channel);
@@ -171,7 +169,7 @@ export function ChannelsPage() {
                         </Button>
                         <Button
                           variant="ghost"
-                          size="icon"
+                          size="icon-sm" className={DANGER_ACTION}
                           aria-label={t("action.delete")}
                           onClick={() => setDeleting(channel)}
                         >

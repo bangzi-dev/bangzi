@@ -1,6 +1,6 @@
-import { Download, ExternalLink, RefreshCw, RotateCcw, Search, Trash2 } from "lucide-react";
+import { Download, ExternalLink, RotateCcw, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
+import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { Panel } from "@/components/panel";
 import {
   AlertDialog,
@@ -27,6 +27,7 @@ import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
+import { DANGER_ACTION } from "@/lib/styles";
 
 const KINDS = ["notifier", "check", "theme"] as const;
 const ALL_KINDS = "all";
@@ -277,12 +278,7 @@ export function PluginsPage() {
       <PageHeader
         title={t("plugins.title")}
         description={t("plugins.subtitle")}
-        actions={
-          <Button variant="outline" size="sm" onClick={reloadAll}>
-            <RefreshCw />
-            {t("action.refresh")}
-          </Button>
-        }
+        actions={<RefreshButton onRefresh={reloadAll} busy={installed.reloading || market.reloading} />}
       />
 
       <Tabs defaultValue="installed">
@@ -357,7 +353,7 @@ export function PluginsPage() {
                             </Button>
                             <Button
                               variant="ghost"
-                              size="icon"
+                              size="icon-sm" className={DANGER_ACTION}
                               aria-label={t("action.uninstall")}
                               onClick={() => setUninstalling(plugin)}
                             >

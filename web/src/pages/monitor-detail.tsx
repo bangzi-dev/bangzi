@@ -1,10 +1,10 @@
-import { ArrowLeft, Pencil, Play, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, Pencil, Play, Trash2 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from "recharts";
 import { KindTag } from "@/components/kind-tag";
 import { MonitorForm } from "@/components/monitor-form";
 import { Panel } from "@/components/panel";
-import { EmptyBlock, ErrorBlock, LoadingBlock } from "@/components/states";
+import { EmptyBlock, ErrorBlock, LoadingBlock, RefreshButton } from "@/components/states";
 import { StatusBadge, StatusIcon, StatusMeter } from "@/components/status-badge";
 import {
   AlertDialog,
@@ -33,6 +33,7 @@ import { useI18n } from "@/lib/use-i18n";
 import { useTick } from "@/lib/use-tick";
 import { errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
+import { DANGER_TEXT } from "@/lib/styles";
 
 const POLL_MS = 20000;
 // Radix Select reserves the empty string, so "no filter" needs its own sentinel value.
@@ -182,10 +183,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
                 <Switch checked={monitor.enabled} disabled={busy} onCheckedChange={(checked) => void toggleEnabled(checked)} />
               </div>
             ) : null}
-            <Button variant="outline" size="sm" onClick={reloadAll}>
-              <RefreshCw />
-              {t("action.refresh")}
-            </Button>
+            <RefreshButton onRefresh={reloadAll} busy={detail.reloading || series.reloading} />
             <Button size="sm" disabled={busy} onClick={() => void runCheck()}>
               <Play />
               {t("action.checkNow")}
@@ -194,7 +192,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
               <Pencil />
               {t("action.edit")}
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setDeleteOpen(true)}>
+            <Button variant="outline" size="sm" className={DANGER_TEXT} onClick={() => setDeleteOpen(true)}>
               <Trash2 />
               {t("action.delete")}
             </Button>

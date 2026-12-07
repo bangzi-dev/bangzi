@@ -1,7 +1,7 @@
-import { Copy, KeyRound, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Check, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
-import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
+import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { Panel } from "@/components/panel";
 import {
   AlertDialog,
@@ -26,6 +26,7 @@ import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
+import { DANGER_ACTION } from "@/lib/styles";
 
 const DEFAULT_THEME = "default";
 
@@ -51,6 +52,7 @@ export function SettingsPage() {
   const [probeName, setProbeName] = useState("");
   const [probeLocation, setProbeLocation] = useState("");
   const [token, setToken] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [deletingProbe, setDeletingProbe] = useState<Probe | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -137,6 +139,8 @@ export function SettingsPage() {
     try {
       await navigator.clipboard.writeText(token);
       toast(t("action.copied"));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
     } catch (cause) {
       toast.error(errorMessage(cause));
     }
@@ -148,18 +152,14 @@ export function SettingsPage() {
         title={t("settings.title")}
         description={t("settings.subtitle")}
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
+          <RefreshButton
+            onRefresh={() => {
               settings.reload();
               plugins.reload();
               probes.reload();
             }}
-          >
-            <RefreshCw />
-            {t("action.refresh")}
-          </Button>
+            busy={settings.reloading || plugins.reloading || probes.reloading}
+          />
         }
       />
 
@@ -347,7 +347,7 @@ export function SettingsPage() {
                 <p className="text-xs text-muted-foreground">{t("settings.probeTokenHint")}</p>
               </div>
               <Button variant="outline" size="sm" onClick={() => void copyToken()}>
-                <Copy />
+                {copied ? <Check /> : <Copy />}
                 {t("action.copy")}
               </Button>
             </div>
@@ -401,7 +401,7 @@ export function SettingsPage() {
                     <TableCell className="text-right">
                       <Button
                         variant="ghost"
-                        size="icon"
+                        size="icon-sm" className={DANGER_ACTION}
                         aria-label={t("action.remove")}
                         onClick={() => setDeletingProbe(probe)}
                       >

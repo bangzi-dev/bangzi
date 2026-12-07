@@ -1,10 +1,9 @@
-import { ArrowRight, RefreshCw } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useMemo } from "react";
 import { KindTag } from "@/components/kind-tag";
 import { Panel } from "@/components/panel";
-import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
+import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { StatusBadge, StatusIcon, StatusMeter } from "@/components/status-badge";
-import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { formatDuration, formatLatency, formatPercent, formatRelativeTime } from "@/lib/format";
 import { routeHref } from "@/lib/router";
@@ -192,7 +191,7 @@ function IncidentList({ incidents, monitors }: { incidents: Incident[]; monitors
 
 export function OverviewPage() {
   const { t } = useI18n();
-  const { data, error, loading, reload } = useAsync(() => api.dashboard(), [], { pollMs: POLL_MS });
+  const { data, error, loading, reloading, reload } = useAsync(() => api.dashboard(), [], { pollMs: POLL_MS });
 
   const tiles = useMemo(() => {
     return (data?.monitors ?? [])
@@ -214,12 +213,7 @@ export function OverviewPage() {
       <PageHeader
         title={t("overview.title")}
         description={t("overview.subtitle")}
-        actions={
-          <Button variant="outline" size="sm" onClick={reload}>
-            <RefreshCw />
-            {t("action.refresh")}
-          </Button>
-        }
+        actions={<RefreshButton onRefresh={reload} busy={reloading} />}
       />
 
       {error ? <ErrorBlock error={error} onRetry={reload} /> : null}

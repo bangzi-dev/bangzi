@@ -26,8 +26,17 @@ export function PageHeader({
   );
 }
 
-export function LoadingBlock({ rows = 3, className }: { rows?: number; className?: string }) {
+export function RefreshButton({ onRefresh, busy }: { onRefresh: () => void; busy?: boolean }) {
+  const { t } = useI18n();
   return (
+    <Button variant="outline" size="sm" onClick={onRefresh} aria-busy={busy}>
+      <RefreshCw className={cn(busy && "animate-spin")} />
+      {t("action.refresh")}
+    </Button>
+  );
+}
+
+export function LoadingBlock({ rows = 3, className }: { rows?: number; className?: string }) {  return (
     <div className={cn("panel-shadow space-y-3 rounded-2xl bg-card p-5 ring-1 ring-border/60", className)} aria-busy>
       {Array.from({ length: rows }, (_, index) => (
         <Skeleton key={index} className="h-9 w-full rounded-lg" />

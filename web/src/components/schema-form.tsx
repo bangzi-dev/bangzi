@@ -10,6 +10,7 @@ import { Input } from "./ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Switch } from "./ui/switch";
 import { Textarea } from "./ui/textarea";
+import { DANGER_ACTION } from "@/lib/styles";
 
 const ERROR_KEYS: Record<FieldError, TranslationKey> = {
   required: "form.required",
@@ -92,7 +93,8 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
               <Button
                 type="button"
                 variant="ghost"
-                size="icon"
+                size="icon-sm"
+                className={DANGER_ACTION}
                 aria-label={t("form.removeItem")}
                 onClick={() => onChange(field.path, items.filter((_, position) => position !== index))}
               >

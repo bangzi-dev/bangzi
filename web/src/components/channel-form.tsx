@@ -23,6 +23,7 @@ import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
 import { cn, errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
+import { DANGER_ACTION } from "@/lib/styles";
 
 const METHODS = ["POST", "PUT", "PATCH", "GET"];
 // Radix Select reserves the empty string, so "nothing chosen" needs its own sentinel value.
@@ -209,7 +210,8 @@ export function ChannelForm({
                         <Button
                           type="button"
                           variant="ghost"
-                          size="icon"
+                          size="icon-sm"
+                          className={DANGER_ACTION}
                           aria-label={t("form.removeItem")}
                           onClick={() => setHeaders((current) => current.filter((_, position) => position !== index))}
                         >

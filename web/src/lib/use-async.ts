@@ -4,6 +4,7 @@ type AsyncState<T> = {
   data: T | undefined;
   error: unknown;
   loading: boolean;
+  reloading: boolean;
   reload: () => void;
 };
 
@@ -13,8 +14,12 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[], op
   const [data, setData] = useState<T | undefined>(undefined);
   const [error, setError] = useState<unknown>(undefined);
   const [loading, setLoading] = useState(true);
+  const [reloading, setReloading] = useState(false);
   const [tick, setTick] = useState(0);
-  const reload = useCallback(() => setTick((value) => value + 1), []);
+  const reload = useCallback(() => {
+    setReloading(true);
+    setTick((value) => value + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -32,7 +37,10 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[], op
         if (!cancelled) setError(cause);
       } finally {
         running = false;
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setReloading(false);
+        }
       }
     };
     void run();
@@ -44,5 +52,5 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[], op
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick, pollMs]);
 
-  return { data, error, loading, reload };
+  return { data, error, loading, reloading, reload };
 }
