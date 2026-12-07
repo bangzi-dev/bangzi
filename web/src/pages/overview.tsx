@@ -1,10 +1,10 @@
-import { RefreshCw } from "lucide-react";
+import { ArrowRight, RefreshCw } from "lucide-react";
 import { useMemo } from "react";
 import { KindTag } from "@/components/kind-tag";
+import { Panel } from "@/components/panel";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import { StatusBadge, StatusIcon, StatusMeter } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { api } from "@/lib/api";
 import { formatDuration, formatLatency, formatPercent, formatRelativeTime } from "@/lib/format";
 import { routeHref } from "@/lib/router";
@@ -15,23 +15,93 @@ import { useI18n } from "@/lib/use-i18n";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 15000;
-
-const LEFT_EDGE: Record<Status, string> = {
-  up: "border-l-up",
-  down: "border-l-down",
-  degraded: "border-l-degraded",
-  pending: "border-l-pending",
+const BAR_ORDER: Status[] = ["up", "degraded", "pending", "down"];
+const BAR_FILL: Record<Status, string> = {
+  up: "bg-up",
+  degraded: "bg-degraded",
+  pending: "bg-pending",
+  down: "bg-down",
 };
 
-function SummaryCell({ label, value, icon }: { label: string; value: string; icon?: Status }) {
+type Counts = Record<Status, number>;
+
+function headlineFor(counts: Counts, total: number): { status: Status; key: "overview.hero.operational" | "overview.hero.down" | "overview.hero.degraded" | "overview.hero.pending" } {
+  if (counts.down > 0) return { status: "down", key: "overview.hero.down" };
+  if (counts.degraded > 0) return { status: "degraded", key: "overview.hero.degraded" };
+  if (total > 0 && counts.pending === total) return { status: "pending", key: "overview.hero.pending" };
+  return { status: "up", key: "overview.hero.operational" };
+}
+
+// The whole fleet in one line: proportion of monitors per status, so a single
+// glance answers "is anything wrong" before any number is read.
+function StatusBar({ counts, total, label }: { counts: Counts; total: number; label: string }) {
+  if (total === 0) return <div className="h-2 rounded-full bg-muted" />;
   return (
-    <div className="flex flex-col gap-1 px-4 py-3">
-      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        {icon ? <StatusIcon status={icon} className="size-3" /> : null}
-        {label}
-      </span>
-      <span className="num text-xl font-semibold tracking-tight">{value}</span>
+    <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-muted" role="img" aria-label={label}>
+      {BAR_ORDER.map((status) =>
+        counts[status] > 0 ? (
+          <div key={status} className={cn("h-full first:rounded-l-full last:rounded-r-full", BAR_FILL[status])} style={{ width: `${(counts[status] / total) * 100}%` }} />
+        ) : null,
+      )}
     </div>
+  );
+}
+
+function FleetHero({
+  counts,
+  total,
+  meanUptime,
+  openIncidents,
+}: {
+  counts: Counts;
+  total: number;
+  meanUptime?: number;
+  openIncidents: number;
+}) {
+  const { t, locale } = useI18n();
+  const headline = headlineFor(counts, total);
+
+  const stats: Array<{ status: Status; label: string; value: number }> = [
+    { status: "up", label: t("status.up"), value: counts.up },
+    { status: "degraded", label: t("status.degraded"), value: counts.degraded },
+    { status: "down", label: t("status.down"), value: counts.down },
+    { status: "pending", label: t("status.pending"), value: counts.pending },
+  ];
+
+  return (
+    <Panel className="relative overflow-hidden p-6">
+      <div aria-hidden className="pointer-events-none absolute -top-32 -right-24 size-96 rounded-full bg-brand-soft/60 blur-3xl" />
+      <div className="relative flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
+        <div className="space-y-2">
+          <p className="flex items-center gap-2 text-sm font-medium">
+            <StatusIcon status={headline.status} />
+            {t(headline.key, { count: counts.down || counts.degraded })}
+          </p>
+          <p className="num text-4xl font-semibold tracking-tight">{formatPercent(meanUptime, 2, locale)}</p>
+          <p className="text-xs text-muted-foreground">
+            {t("overview.uptime24h")} · {t(total === 1 ? "overview.monitorCount.one" : "overview.monitorCount.other", { count: total })}
+          </p>
+        </div>
+
+        <dl className="flex flex-wrap items-end gap-x-8 gap-y-4">
+          {stats.map((stat) => (
+            <div key={stat.status} className="space-y-1">
+              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <StatusIcon status={stat.status} className="size-3" />
+                {stat.label}
+              </dt>
+              <dd className="num text-xl font-medium">{stat.value}</dd>
+            </div>
+          ))}
+          <div className="space-y-1">
+            <dt className="text-xs text-muted-foreground">{t("overview.openIncidents")}</dt>
+            <dd className="num text-xl font-medium">{openIncidents}</dd>
+          </div>
+        </dl>
+      </div>
+
+      <StatusBar counts={counts} total={total} label={t("overview.byStatus")} />
+    </Panel>
   );
 }
 
@@ -44,13 +114,10 @@ function MonitorTile({ card, status }: { card: MonitorCard; status: Status }) {
     .at(-1);
 
   return (
-    <Card className={cn("border-l-2 p-3", LEFT_EDGE[status])}>
-      <div className="flex items-start justify-between gap-2">
+    <Panel className="gap-4 p-5 transition-colors hover:ring-border">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <a
-            href={routeHref({ name: "monitor", id: card.id })}
-            className="block truncate font-medium hover:underline"
-          >
+          <a href={routeHref({ name: "monitor", id: card.id })} className="block truncate font-medium hover:underline">
             {card.name}
           </a>
           <p className="truncate font-mono text-xs text-muted-foreground">{card.target}</p>
@@ -58,15 +125,15 @@ function MonitorTile({ card, status }: { card: MonitorCard; status: Status }) {
         <StatusBadge status={status} />
       </div>
 
-      <div className="mt-3 flex items-center gap-3">
+      <div className="flex items-center gap-3">
         <div className="flex-1">
           <StatusMeter ratio={card.uptime24h} status={status} />
         </div>
         <span className="num text-xs font-medium">{formatPercent(card.uptime24h, 2, locale)}</span>
       </div>
 
-      <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1.5">
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span className="flex items-center gap-2">
           <KindTag kind={card.kind} />
           {card.states.length > 0
             ? t(card.states.length === 1 ? "overview.locationCount.one" : "overview.locationCount.other", {
@@ -78,27 +145,24 @@ function MonitorTile({ card, status }: { card: MonitorCard; status: Status }) {
       </div>
 
       {lastCheck ? (
-        <p className="mt-1 text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {t("overview.lastCheck")}: <span className="num">{formatRelativeTime(lastCheck, Date.now(), locale)}</span>
         </p>
       ) : null}
-    </Card>
+    </Panel>
   );
 }
 
 function IncidentList({ incidents, monitors }: { incidents: Incident[]; monitors: MonitorCard[] }) {
   const { t, locale } = useI18n();
   const names = new Map(monitors.map((monitor) => [monitor.id, monitor.name]));
-  if (incidents.length === 0) return <EmptyBlock message={t("overview.noIncidents")} />;
+  if (incidents.length === 0) return <EmptyBlock className="border-0" message={t("overview.noIncidents")} />;
   return (
-    <ul className="divide-y divide-border">
+    <ul className="divide-y divide-border/60">
       {incidents.map((incident) => (
-        <li key={incident.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+        <li key={incident.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
           <div className="min-w-0">
-            <a
-              href={routeHref({ name: "monitor", id: incident.monitorId })}
-              className="font-medium hover:underline"
-            >
+            <a href={routeHref({ name: "monitor", id: incident.monitorId })} className="font-medium hover:underline">
               {names.get(incident.monitorId) ?? `#${incident.monitorId}`}
             </a>
             <p className="truncate text-xs text-muted-foreground">
@@ -120,7 +184,7 @@ function IncidentList({ incidents, monitors }: { incidents: Incident[]; monitors
 }
 
 export function OverviewPage() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { data, error, loading, reload } = useAsync(() => api.dashboard(), [], { pollMs: POLL_MS });
 
   const tiles = useMemo(() => {
@@ -130,7 +194,7 @@ export function OverviewPage() {
   }, [data]);
 
   const counts = useMemo(() => {
-    const initial: Record<Status, number> = { up: 0, down: 0, degraded: 0, pending: 0 };
+    const initial: Counts = { up: 0, down: 0, degraded: 0, pending: 0 };
     for (const tile of tiles) initial[tile.status] += 1;
     return initial;
   }, [tiles]);
@@ -156,28 +220,30 @@ export function OverviewPage() {
 
       {data ? (
         <>
-          <Card className="grid grid-cols-2 divide-x divide-y divide-border sm:grid-cols-3 lg:grid-cols-6">
-            <SummaryCell label={t("status.up")} value={String(counts.up)} icon="up" />
-            <SummaryCell label={t("status.down")} value={String(counts.down)} icon="down" />
-            <SummaryCell label={t("status.degraded")} value={String(counts.degraded)} icon="degraded" />
-            <SummaryCell label={t("status.pending")} value={String(counts.pending)} icon="pending" />
-            <SummaryCell label={t("overview.uptime24h")} value={formatPercent(meanUptime, 2, locale)} />
-            <SummaryCell label={t("overview.openIncidents")} value={String(openIncidents.length)} />
-          </Card>
+          <FleetHero counts={counts} total={tiles.length} meanUptime={meanUptime} openIncidents={openIncidents.length} />
 
-          <section className="space-y-2">
+          <section className="space-y-3">
             <h2 className="text-sm font-semibold">{t("overview.incidents")}</h2>
-            <Card>
+            <Panel className="py-0">
               <IncidentList incidents={openIncidents} monitors={data.monitors} />
-            </Card>
+            </Panel>
           </section>
 
-          <section className="space-y-2">
-            <h2 className="text-sm font-semibold">{t("overview.monitors")}</h2>
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold">{t("overview.monitors")}</h2>
+              <a
+                href={routeHref({ name: "monitors" })}
+                className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {t("overview.viewAll")}
+                <ArrowRight className="size-3" />
+              </a>
+            </div>
             {tiles.length === 0 ? (
               <EmptyBlock message={t("overview.noMonitors")} />
             ) : (
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {tiles.map((tile) => (
                   <MonitorTile key={tile.card.id} card={tile.card} status={tile.status} />
                 ))}
