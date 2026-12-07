@@ -132,7 +132,7 @@ export function ChannelsPage() {
                     <TableCell className="font-medium">{channel.name}</TableCell>
                     <TableCell>
                       {channel.type === "webhook" ? (
-                        <Badge variant="neutral">{t("channels.typeWebhook")}</Badge>
+                        <Badge variant="secondary">{t("channels.typeWebhook")}</Badge>
                       ) : (
                         <Badge variant="default" className="font-mono">
                           {channel.pluginId}
@@ -199,7 +199,7 @@ export function ChannelsPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction disabled={busyId !== null} onClick={() => deleting && void remove(deleting)}>
+            <AlertDialogAction variant="destructive" disabled={busyId !== null} onClick={() => deleting && void remove(deleting)}>
               {t("action.delete")}
             </AlertDialogAction>
           </AlertDialogFooter>

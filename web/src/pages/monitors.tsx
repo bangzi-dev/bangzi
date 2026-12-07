@@ -264,7 +264,7 @@ export function MonitorsPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction disabled={busyId !== null} onClick={() => deleting && void remove(deleting)}>
+            <AlertDialogAction variant="destructive" disabled={busyId !== null} onClick={() => deleting && void remove(deleting)}>
               {t("action.delete")}
             </AlertDialogAction>
           </AlertDialogFooter>

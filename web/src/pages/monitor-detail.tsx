@@ -267,7 +267,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
                       content={
                         <ChartTooltipContent
                           labelFormatter={(label) => formatDateTime(String(label), locale)}
-                          valueFormatter={(value) => formatPercent(Number(value), 2, locale)}
+                          formatter={(value) => formatPercent(Number(value), 2, locale)}
                         />
                       }
                     />
@@ -299,7 +299,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
                       content={
                         <ChartTooltipContent
                           labelFormatter={(label) => formatDateTime(String(label), locale)}
-                          valueFormatter={(value) => formatLatency(Number(value))}
+                          formatter={(value) => formatLatency(Number(value))}
                         />
                       }
                     />
@@ -422,7 +422,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction disabled={busy} onClick={() => void remove()}>
+            <AlertDialogAction variant="destructive" disabled={busy} onClick={() => void remove()}>
               {t("action.delete")}
             </AlertDialogAction>
           </AlertDialogFooter>

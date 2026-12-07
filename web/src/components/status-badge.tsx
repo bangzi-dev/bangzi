@@ -24,10 +24,17 @@ export function StatusIcon({ status, className }: { status: Status; className?: 
   return <Icon className={cn("size-4 shrink-0", ICON_COLORS[status], className)} aria-hidden />;
 }
 
+const BADGE_STYLES: Record<Status, string> = {
+  up: "border-up/40 bg-up-soft text-up",
+  down: "border-down/40 bg-down-soft text-down",
+  degraded: "border-degraded/40 bg-degraded-soft text-degraded",
+  pending: "border-pending/40 bg-pending-soft text-pending",
+};
+
 export function StatusBadge({ status, className }: { status: Status; className?: string }) {
   const { t } = useI18n();
   return (
-    <Badge variant={status} className={className}>
+    <Badge variant="outline" className={cn(BADGE_STYLES[status], className)}>
       <StatusIcon status={status} className="size-3" />
       {t(`status.${status}`)}
     </Badge>

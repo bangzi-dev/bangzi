@@ -38,7 +38,7 @@ function kindLabel(t: (key: TranslationKey) => string, kind: string): string {
 function SourceBadge({ source }: { source: string }) {
   const { t } = useI18n();
   if (source === "official") return <Badge variant="default">{t("plugins.official")}</Badge>;
-  if (source === "community") return <Badge variant="neutral">{t("plugins.community")}</Badge>;
+  if (source === "community") return <Badge variant="secondary">{t("plugins.community")}</Badge>;
   return <Badge variant="outline">{t("plugins.local")}</Badge>;
 }
 
@@ -451,7 +451,7 @@ export function PluginsPage() {
                             </span>
                           ) : null}
                           {entry.updateAvailable ? (
-                            <Badge variant="degraded" className="mt-1">
+                            <Badge variant="outline" className="mt-1 border-degraded/40 bg-degraded-soft text-degraded">
                               {t("plugins.updateAvailable")}
                             </Badge>
                           ) : null}
@@ -528,7 +528,7 @@ export function PluginsPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction disabled={busy} onClick={() => uninstalling && void uninstall(uninstalling)}>
+            <AlertDialogAction variant="destructive" disabled={busy} onClick={() => uninstalling && void uninstall(uninstalling)}>
               {t("action.uninstall")}
             </AlertDialogAction>
           </AlertDialogFooter>

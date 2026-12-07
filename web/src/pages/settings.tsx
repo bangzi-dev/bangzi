@@ -411,7 +411,7 @@ export function SettingsPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction disabled={busy} onClick={() => deletingProbe && void removeProbe(deletingProbe)}>
+            <AlertDialogAction variant="destructive" disabled={busy} onClick={() => deletingProbe && void removeProbe(deletingProbe)}>
               {t("action.remove")}
             </AlertDialogAction>
           </AlertDialogFooter>
