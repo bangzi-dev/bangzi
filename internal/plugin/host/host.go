@@ -46,6 +46,9 @@ type Capabilities struct {
 	// target rather than from the manifest: a check plugin has to talk to
 	// whatever the operator configured, which no manifest can enumerate.
 	NetAllowed string
+	// NetAllowedPort is the port of that target. Zero means the monitor target
+	// carried no port, in which case only the host is pinned.
+	NetAllowedPort int
 	// Store backs config and KV access.
 	Store *store.Store
 	// HTTPClient performs host.http requests; nil means a default client.

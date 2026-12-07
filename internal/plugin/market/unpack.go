@@ -40,6 +40,16 @@ var allowedPrefixes = []string{"assets/"}
 // npm tarballs nest everything under a single "package" directory; it is
 // stripped so the plugin directory holds manifest.json at its root.
 func Unpack(tarball []byte, target string) error {
+	return extract(tarball, target, true)
+}
+
+// UnpackFlat extracts an archive whose entries are already relative to the
+// package root, which is how the host ships a plugin to a probe.
+func UnpackFlat(tarball []byte, target string) error {
+	return extract(tarball, target, false)
+}
+
+func extract(tarball []byte, target string, stripPackagePrefix bool) error {
 	gz, err := gzip.NewReader(bytes.NewReader(tarball))
 	if err != nil {
 		return fmt.Errorf("read tarball: %w", err)
@@ -67,7 +77,7 @@ func Unpack(tarball []byte, target string) error {
 			return fmt.Errorf("tarball contains more than %d entries", maxUnpackedCount)
 		}
 
-		name, err := stripPackagePrefix(header.Name)
+		name, err := entryName(header.Name, stripPackagePrefix)
 		if err != nil {
 			return err
 		}
@@ -115,9 +125,9 @@ func Unpack(tarball []byte, target string) error {
 	return nil
 }
 
-// stripPackagePrefix removes the leading "package/" that npm adds and
-// normalises the remainder, rejecting anything that would escape the target.
-func stripPackagePrefix(raw string) (string, error) {
+// entryName normalises an archive path, rejecting anything that would escape
+// the target, and optionally removes the leading "package/" that npm adds.
+func entryName(raw string, stripPrefix bool) (string, error) {
 	if path.IsAbs(raw) || strings.Contains(raw, `\`) {
 		return "", fmt.Errorf("package entry %q is not a relative path", raw)
 	}
@@ -127,6 +137,10 @@ func stripPackagePrefix(raw string) (string, error) {
 	}
 	if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
 		return "", fmt.Errorf("package entry %q escapes the package directory", raw)
+	}
+
+	if !stripPrefix {
+		return cleaned, nil
 	}
 
 	parts := strings.SplitN(cleaned, "/", 2)

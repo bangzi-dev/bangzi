@@ -54,13 +54,18 @@ type NetUDPResult struct {
 	Bytes int    `json:"bytes"`
 }
 
-// netHostAllowed decides whether a plugin may reach a host.
+// netTargetAllowed decides whether a plugin may open a connection.
 //
 // A check plugin is pinned to the monitor target: it may connect to that
-// hostname, or to an address that hostname resolves to, and to nothing else.
-// Every other plugin is held to its manifest whitelist.
-func (c *Capabilities) netHostAllowed(ctx context.Context, host string) error {
+// host and port, or to an address that host resolves to on that port, and to
+// nothing else. Pinning the port as well matters because a plugin that could
+// reach any port on the target host could probe services the operator never
+// asked it to touch. Every other plugin is held to its manifest whitelist.
+func (c *Capabilities) netTargetAllowed(ctx context.Context, host string, port int) error {
 	if c.NetAllowed != "" {
+		if c.NetAllowedPort != 0 && port != c.NetAllowedPort {
+			return fmt.Errorf("%w: port %d is not the monitor target port %d", ErrNotPermitted, port, c.NetAllowedPort)
+		}
 		if strings.EqualFold(host, c.NetAllowed) {
 			return nil
 		}
@@ -123,7 +128,7 @@ func (c *Capabilities) net() *netSession {
 
 // NetConnect opens one TCP connection and returns its handle id; the socket stays on the host.
 func (c *Capabilities) NetConnect(ctx context.Context, opts NetConnectOptions) (string, error) {
-	if err := c.netHostAllowed(ctx, opts.Host); err != nil {
+	if err := c.netTargetAllowed(ctx, opts.Host, opts.Port); err != nil {
 		return "", err
 	}
 	if opts.Port <= 0 || opts.Port > 65535 {
@@ -274,7 +279,7 @@ func (c *Capabilities) NetClose(handle string) error {
 
 // NetUDP sends one datagram and waits for one answer.
 func (c *Capabilities) NetUDP(ctx context.Context, opts NetUDPOptions) (NetUDPResult, error) {
-	if err := c.netHostAllowed(ctx, opts.Host); err != nil {
+	if err := c.netTargetAllowed(ctx, opts.Host, opts.Port); err != nil {
 		return NetUDPResult{}, err
 	}
 	if opts.Port <= 0 || opts.Port > 65535 {
