@@ -1,0 +1,23 @@
+-- name: UpsertMonitorState :exec
+INSERT INTO monitor_state (
+    monitor_id, probe_id, status, consecutive_failures,
+    last_check_at, last_latency_ms, last_message
+) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (monitor_id, probe_id) DO UPDATE SET
+    status = excluded.status,
+    consecutive_failures = excluded.consecutive_failures,
+    last_check_at = excluded.last_check_at,
+    last_latency_ms = excluded.last_latency_ms,
+    last_message = excluded.last_message;
+
+-- name: GetMonitorState :one
+SELECT * FROM monitor_state WHERE monitor_id = ? AND probe_id = ?;
+
+-- name: ListMonitorStates :many
+SELECT * FROM monitor_state ORDER BY monitor_id, probe_id;
+
+-- name: ListMonitorStatesForMonitor :many
+SELECT * FROM monitor_state WHERE monitor_id = ? ORDER BY probe_id;
+
+-- name: DeleteMonitorState :exec
+DELETE FROM monitor_state WHERE monitor_id = ?;

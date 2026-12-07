@@ -1,0 +1,60 @@
+-- name: InsertCheckResult :exec
+INSERT INTO check_results (monitor_id, probe_id, ts, ok, latency_ms, status_code, message)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- name: ListCheckResults :many
+SELECT * FROM check_results
+WHERE monitor_id = ? AND probe_id = ? AND ts >= ? AND ts < ?
+ORDER BY ts DESC
+LIMIT ?;
+
+-- name: ListRecentCheckResults :many
+SELECT * FROM check_results
+WHERE monitor_id = ? AND ts >= ?
+ORDER BY ts DESC
+LIMIT ?;
+
+-- name: DeleteCheckResultsBefore :execrows
+DELETE FROM check_results WHERE ts < ?;
+
+-- name: CountCheckResults :one
+SELECT COUNT(*) FROM check_results;
+
+-- name: UptimeSummary :many
+SELECT monitor_id, probe_id,
+       COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count,
+       AVG(latency_ms) AS avg_latency_ms
+FROM check_results
+WHERE ts >= ? AND ts < ?
+GROUP BY monitor_id, probe_id;
+
+-- name: UptimeSummaryForMonitor :one
+SELECT monitor_id, probe_id,
+       COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count,
+       AVG(latency_ms) AS avg_latency_ms
+FROM check_results
+WHERE monitor_id = ? AND probe_id = ? AND ts >= ? AND ts < ?
+GROUP BY monitor_id, probe_id;
+
+-- name: LatencySeries :many
+-- Bucket start is floor(unix_seconds / bucket_sec); callers multiply back when
+-- they need a wall-clock timestamp.
+SELECT CAST(strftime('%s', ts) AS INTEGER) / CAST(? AS INTEGER) AS bucket,
+       COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count,
+       AVG(latency_ms) AS avg_latency_ms
+FROM check_results
+WHERE monitor_id = ? AND probe_id = ? AND ts >= ? AND ts < ?
+GROUP BY bucket
+ORDER BY bucket;
+
+-- name: DailyUptimeSeries :many
+SELECT substr(ts, 1, 10) AS day,
+       COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count
+FROM check_results
+WHERE monitor_id = ? AND probe_id = ? AND ts >= ? AND ts < ?
+GROUP BY day
+ORDER BY day;

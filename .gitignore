@@ -1,0 +1,23 @@
+# Build artifacts
+/bangzi
+/bangzi-probe
+/dist/
+/data/
+/web/dist/
+/web/node_modules/
+/node_modules/
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Editor / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Test output
+*.out
+coverage.*
