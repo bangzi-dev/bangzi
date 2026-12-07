@@ -20,7 +20,7 @@ func (q *Queries) CountMonitors(ctx context.Context) (int64, error) {
 	return count, err
 }
 
-const createMonitor = `-- name: CreateMonitor :exec
+const createMonitor = `-- name: CreateMonitor :execlastid
 INSERT INTO monitors (
     name, kind, plugin_id, target, config_json,
     interval_sec, timeout_sec, retries, retry_interval_sec,
@@ -46,8 +46,8 @@ type CreateMonitorParams struct {
 	UpdatedAt        string `json:"updated_at"`
 }
 
-func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) error {
-	_, err := q.db.ExecContext(ctx, createMonitor,
+func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createMonitor,
 		arg.Name,
 		arg.Kind,
 		arg.PluginID,
@@ -64,7 +64,10 @@ func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) er
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.LastInsertId()
 }
 
 const deleteMonitor = `-- name: DeleteMonitor :exec

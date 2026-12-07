@@ -9,7 +9,7 @@ import (
 	"context"
 )
 
-const createIncident = `-- name: CreateIncident :exec
+const createIncident = `-- name: CreateIncident :execlastid
 INSERT INTO incidents (monitor_id, probe_id, started_at, consecutive_failures, last_error)
 VALUES (?, ?, ?, ?, ?)
 `
@@ -22,15 +22,18 @@ type CreateIncidentParams struct {
 	LastError           string `json:"last_error"`
 }
 
-func (q *Queries) CreateIncident(ctx context.Context, arg CreateIncidentParams) error {
-	_, err := q.db.ExecContext(ctx, createIncident,
+func (q *Queries) CreateIncident(ctx context.Context, arg CreateIncidentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createIncident,
 		arg.MonitorID,
 		arg.ProbeID,
 		arg.StartedAt,
 		arg.ConsecutiveFailures,
 		arg.LastError,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.LastInsertId()
 }
 
 const deleteIncidentsBefore = `-- name: DeleteIncidentsBefore :execrows

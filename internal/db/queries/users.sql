@@ -1,4 +1,4 @@
--- name: CreateUser :exec
+-- name: CreateUser :execlastid
 INSERT INTO users (username, password_hash, created_at)
 VALUES (?, ?, ?);
 

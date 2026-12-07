@@ -1,4 +1,4 @@
--- name: CreateMonitor :exec
+-- name: CreateMonitor :execlastid
 INSERT INTO monitors (
     name, kind, plugin_id, target, config_json,
     interval_sec, timeout_sec, retries, retry_interval_sec,

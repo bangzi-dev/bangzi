@@ -1,0 +1,120 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/bangzi-dev/bangzi/internal/db/dbgen"
+	"github.com/bangzi-dev/bangzi/internal/model"
+)
+
+// CreateIncident opens a new incident and returns its id.
+func (s *Store) CreateIncident(ctx context.Context, inc model.Incident) (int64, error) {
+	if inc.StartedAt.IsZero() {
+		inc.StartedAt = time.Now().UTC()
+	}
+	id, err := s.queries.CreateIncident(ctx, dbgen.CreateIncidentParams{
+		MonitorID:           inc.MonitorID,
+		ProbeID:             inc.ProbeID,
+		StartedAt:           fmtTime(inc.StartedAt),
+		ConsecutiveFailures: int64(inc.ConsecutiveFailures),
+		LastError:           inc.LastError,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("create incident: %w", err)
+	}
+	return id, nil
+}
+
+// GetOpenIncident returns the unresolved incident for a monitor at a probe, or
+// ErrNotFound when the monitor is not currently in an incident.
+func (s *Store) GetOpenIncident(ctx context.Context, monitorID int64, probeID string) (model.Incident, error) {
+	row, err := s.queries.GetOpenIncident(ctx, dbgen.GetOpenIncidentParams{
+		MonitorID: monitorID,
+		ProbeID:   probeID,
+	})
+	if err != nil {
+		return model.Incident{}, wrapNotFound(err)
+	}
+	return incidentFromRow(row), nil
+}
+
+// UpdateIncidentFailures refreshes the failure counter and last error of an
+// open incident.
+func (s *Store) UpdateIncidentFailures(ctx context.Context, id int64, failures int, lastError string) error {
+	return s.queries.UpdateIncidentFailures(ctx, dbgen.UpdateIncidentFailuresParams{
+		ConsecutiveFailures: int64(failures),
+		LastError:           lastError,
+		ID:                  id,
+	})
+}
+
+// ResolveIncident closes an incident at the given time.
+func (s *Store) ResolveIncident(ctx context.Context, id int64, resolvedAt time.Time) error {
+	return s.queries.ResolveIncident(ctx, dbgen.ResolveIncidentParams{
+		ResolvedAt: fmtTimePtr(&resolvedAt),
+		ID:         id,
+	})
+}
+
+// ListIncidents returns the most recent incidents of one monitor.
+func (s *Store) ListIncidents(ctx context.Context, monitorID int64, limit int64) ([]model.Incident, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.queries.ListIncidents(ctx, dbgen.ListIncidentsParams{
+		MonitorID: monitorID,
+		Limit:     limit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list incidents: %w", err)
+	}
+	return incidentsFromRows(rows), nil
+}
+
+// ListOpenIncidents returns every incident that is still unresolved.
+func (s *Store) ListOpenIncidents(ctx context.Context) ([]model.Incident, error) {
+	rows, err := s.queries.ListOpenIncidents(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list open incidents: %w", err)
+	}
+	return incidentsFromRows(rows), nil
+}
+
+// ListRecentIncidents returns the most recent incidents across all monitors.
+func (s *Store) ListRecentIncidents(ctx context.Context, limit int64) ([]model.Incident, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.queries.ListRecentIncidents(ctx, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list recent incidents: %w", err)
+	}
+	return incidentsFromRows(rows), nil
+}
+
+// DeleteIncidentsBefore prunes resolved incidents older than cutoff.
+func (s *Store) DeleteIncidentsBefore(ctx context.Context, cutoff time.Time) (int64, error) {
+	return s.queries.DeleteIncidentsBefore(ctx, fmtTimePtr(&cutoff))
+}
+
+func incidentFromRow(row dbgen.Incident) model.Incident {
+	return model.Incident{
+		ID:                  row.ID,
+		MonitorID:           row.MonitorID,
+		ProbeID:             row.ProbeID,
+		StartedAt:           parseTime(row.StartedAt),
+		ResolvedAt:          parseTimePtr(row.ResolvedAt),
+		ConsecutiveFailures: int(row.ConsecutiveFailures),
+		LastError:           row.LastError,
+	}
+}
+
+func incidentsFromRows(rows []dbgen.Incident) []model.Incident {
+	out := make([]model.Incident, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, incidentFromRow(row))
+	}
+	return out
+}

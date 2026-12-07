@@ -20,7 +20,7 @@ func (q *Queries) CountChannels(ctx context.Context) (int64, error) {
 	return count, err
 }
 
-const createChannel = `-- name: CreateChannel :exec
+const createChannel = `-- name: CreateChannel :execlastid
 INSERT INTO notification_channels (name, type, plugin_id, config_json, enabled, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)
 `
@@ -35,8 +35,8 @@ type CreateChannelParams struct {
 	UpdatedAt  string `json:"updated_at"`
 }
 
-func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) error {
-	_, err := q.db.ExecContext(ctx, createChannel,
+func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createChannel,
 		arg.Name,
 		arg.Type,
 		arg.PluginID,
@@ -45,7 +45,10 @@ func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) er
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.LastInsertId()
 }
 
 const deleteChannel = `-- name: DeleteChannel :exec

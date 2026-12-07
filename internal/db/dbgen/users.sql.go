@@ -20,7 +20,7 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 	return count, err
 }
 
-const createUser = `-- name: CreateUser :exec
+const createUser = `-- name: CreateUser :execlastid
 INSERT INTO users (username, password_hash, created_at)
 VALUES (?, ?, ?)
 `
@@ -31,9 +31,12 @@ type CreateUserParams struct {
 	CreatedAt    string `json:"created_at"`
 }
 
-func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) error {
-	_, err := q.db.ExecContext(ctx, createUser, arg.Username, arg.PasswordHash, arg.CreatedAt)
-	return err
+func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createUser, arg.Username, arg.PasswordHash, arg.CreatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.LastInsertId()
 }
 
 const getUser = `-- name: GetUser :one

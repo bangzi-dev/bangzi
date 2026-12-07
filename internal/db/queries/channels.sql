@@ -1,4 +1,4 @@
--- name: CreateChannel :exec
+-- name: CreateChannel :execlastid
 INSERT INTO notification_channels (name, type, plugin_id, config_json, enabled, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?);
 

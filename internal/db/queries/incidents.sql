@@ -1,4 +1,4 @@
--- name: CreateIncident :exec
+-- name: CreateIncident :execlastid
 INSERT INTO incidents (monitor_id, probe_id, started_at, consecutive_failures, last_error)
 VALUES (?, ?, ?, ?, ?);
 

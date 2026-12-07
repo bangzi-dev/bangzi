@@ -1,0 +1,221 @@
+// Package model holds the domain types shared by the scheduler, the HTTP API,
+// the plugin host and the probe protocol.
+package model
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// MonitorKind identifies how a monitor is checked.
+type MonitorKind string
+
+// Built-in check kinds. The built-in list is closed: anything else must be a
+// check plugin.
+const (
+	KindHTTP   MonitorKind = "http"
+	KindTCP    MonitorKind = "tcp"
+	KindICMP   MonitorKind = "icmp"
+	KindDNS    MonitorKind = "dns"
+	KindPush   MonitorKind = "push"
+	KindPlugin MonitorKind = "plugin"
+)
+
+// LocalProbeID is the probe id used for checks executed by the host itself.
+const LocalProbeID = "local"
+
+// Monitor is a configured check target.
+type Monitor struct {
+	ID               int64           `json:"id"`
+	Name             string          `json:"name"`
+	Kind             MonitorKind     `json:"kind"`
+	PluginID         string          `json:"pluginId,omitempty"`
+	Target           string          `json:"target"`
+	Config           json.RawMessage `json:"config"`
+	IntervalSec      int             `json:"intervalSec"`
+	TimeoutSec       int             `json:"timeoutSec"`
+	Retries          int             `json:"retries"`
+	RetryIntervalSec int             `json:"retryIntervalSec"`
+	ChannelIDs       []int64         `json:"channelIds"`
+	ProbeIDs         []string        `json:"probeIds"`
+	Tags             []string        `json:"tags"`
+	Enabled          bool            `json:"enabled"`
+	CreatedAt        time.Time       `json:"createdAt"`
+	UpdatedAt        time.Time       `json:"updatedAt"`
+}
+
+// MonitorStatus is the current health of a monitor at one probe.
+type MonitorStatus string
+
+// Monitor statuses.
+const (
+	StatusPending MonitorStatus = "pending"
+	StatusUp      MonitorStatus = "up"
+	StatusDown    MonitorStatus = "down"
+)
+
+// MonitorState is the rolling state of a monitor at one probe.
+type MonitorState struct {
+	MonitorID           int64         `json:"monitorId"`
+	ProbeID             string        `json:"probeId"`
+	Status              MonitorStatus `json:"status"`
+	ConsecutiveFailures int           `json:"consecutiveFailures"`
+	LastCheckAt         *time.Time    `json:"lastCheckAt,omitempty"`
+	LastLatencyMs       *int64        `json:"lastLatencyMs,omitempty"`
+	LastMessage         string        `json:"lastMessage,omitempty"`
+}
+
+// CheckResult is one recorded check execution.
+type CheckResult struct {
+	ID         int64     `json:"id"`
+	MonitorID  int64     `json:"monitorId"`
+	ProbeID    string    `json:"probeId"`
+	At         time.Time `json:"at"`
+	OK         bool      `json:"ok"`
+	LatencyMs  *int64    `json:"latencyMs,omitempty"`
+	StatusCode *int      `json:"statusCode,omitempty"`
+	Message    string    `json:"message,omitempty"`
+}
+
+// Incident is a period during which a monitor was down at one probe.
+type Incident struct {
+	ID                  int64      `json:"id"`
+	MonitorID           int64      `json:"monitorId"`
+	ProbeID             string     `json:"probeId"`
+	StartedAt           time.Time  `json:"startedAt"`
+	ResolvedAt          *time.Time `json:"resolvedAt,omitempty"`
+	ConsecutiveFailures int        `json:"consecutiveFailures"`
+	LastError           string     `json:"lastError,omitempty"`
+}
+
+// ChannelType distinguishes the built-in webhook template channel from
+// plugin-backed channels.
+type ChannelType string
+
+// Channel types.
+const (
+	ChannelWebhook ChannelType = "webhook"
+	ChannelPlugin  ChannelType = "plugin"
+)
+
+// NotificationChannel is a configured notification destination.
+type NotificationChannel struct {
+	ID        int64           `json:"id"`
+	Name      string          `json:"name"`
+	Type      ChannelType     `json:"type"`
+	PluginID  string          `json:"pluginId,omitempty"`
+	Config    json.RawMessage `json:"config"`
+	Enabled   bool            `json:"enabled"`
+	CreatedAt time.Time       `json:"createdAt"`
+	UpdatedAt time.Time       `json:"updatedAt"`
+}
+
+// PluginSource records where an installed plugin came from.
+type PluginSource string
+
+// Plugin sources.
+const (
+	SourceOfficial  PluginSource = "official"
+	SourceCommunity PluginSource = "community"
+	SourceLocal     PluginSource = "local"
+)
+
+// PluginKind is the plugin role.
+type PluginKind string
+
+// Plugin kinds.
+const (
+	PluginNotifier PluginKind = "notifier"
+	PluginCheck    PluginKind = "check"
+	PluginTheme    PluginKind = "theme"
+)
+
+// Plugin is an installed plugin record.
+type Plugin struct {
+	ID           string       `json:"id"`
+	Kind         PluginKind   `json:"kind"`
+	Version      string       `json:"version"`
+	Source       PluginSource `json:"source"`
+	Enabled      bool         `json:"enabled"`
+	FailureCount int          `json:"failureCount"`
+	LastError    string       `json:"lastError,omitempty"`
+	InstalledAt  time.Time    `json:"installedAt"`
+	UpdatedAt    time.Time    `json:"updatedAt"`
+}
+
+// Probe is a registered remote check node.
+type Probe struct {
+	ID              string     `json:"id"`
+	Name            string     `json:"name"`
+	Location        string     `json:"location"`
+	Version         string     `json:"version,omitempty"`
+	ProtocolVersion int        `json:"protocolVersion"`
+	Enabled         bool       `json:"enabled"`
+	LastSeenAt      *time.Time `json:"lastSeenAt,omitempty"`
+	CreatedAt       time.Time  `json:"createdAt"`
+}
+
+// EventType is the notification event kind handed to notifier plugins.
+type EventType string
+
+// Event types.
+const (
+	EventDown      EventType = "down"
+	EventUp        EventType = "up"
+	EventRecovered EventType = "recovered"
+	EventTest      EventType = "test"
+)
+
+// Event is the notification payload passed to notifier plugins.
+//
+// The shape is a hard contract: it carries only the fields a notifier needs.
+// Credentials and host settings never appear here.
+type Event struct {
+	Type       EventType      `json:"type"`
+	Monitor    EventMonitor   `json:"monitor"`
+	Check      EventCheck     `json:"check"`
+	Incident   *EventIncident `json:"incident,omitempty"`
+	OccurredAt time.Time      `json:"occurredAt"`
+	// Probe carries the location label when the event originates from a remote
+	// probe; empty for the local probe.
+	Probe string `json:"probe,omitempty"`
+}
+
+// EventMonitor is the monitor section of an Event.
+type EventMonitor struct {
+	ID   int64       `json:"id"`
+	Name string      `json:"name"`
+	URL  string      `json:"url"`
+	Kind MonitorKind `json:"kind"`
+}
+
+// EventCheck is the check section of an Event.
+type EventCheck struct {
+	Status     string `json:"status"`
+	LatencyMs  *int64 `json:"latencyMs,omitempty"`
+	StatusCode *int   `json:"statusCode,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+// EventIncident is the incident section of an Event.
+type EventIncident struct {
+	StartedAt           time.Time `json:"startedAt"`
+	ConsecutiveFailures int       `json:"consecutiveFailures"`
+}
+
+// CheckOutcome is the result of executing one check.
+type CheckOutcome struct {
+	OK         bool   `json:"ok"`
+	LatencyMs  int64  `json:"latencyMs"`
+	StatusCode *int   `json:"statusCode,omitempty"`
+	Message    string `json:"message,omitempty"`
+}
+
+// UptimeBucket is one aggregated point of a monitor's history.
+type UptimeBucket struct {
+	Start       time.Time `json:"start"`
+	Total       int       `json:"total"`
+	OK          int       `json:"ok"`
+	AvgLatency  *float64  `json:"avgLatencyMs,omitempty"`
+	UptimeRatio float64   `json:"uptimeRatio"`
+}
