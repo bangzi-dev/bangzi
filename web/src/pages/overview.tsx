@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { formatDuration, formatLatency, formatPercent, formatRelativeTime } from "@/lib/format";
 import { routeHref } from "@/lib/router";
 import { aggregateStatus, isOngoing, statusRank, type Status } from "@/lib/status";
+import type { TranslationKey } from "@/lib/i18n";
 import type { Incident, MonitorCard } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
@@ -25,9 +26,11 @@ const BAR_FILL: Record<Status, string> = {
 
 type Counts = Record<Status, number>;
 
-function headlineFor(counts: Counts, total: number): { status: Status; key: "overview.hero.operational" | "overview.hero.down" | "overview.hero.degraded" | "overview.hero.pending" } {
-  if (counts.down > 0) return { status: "down", key: "overview.hero.down" };
-  if (counts.degraded > 0) return { status: "degraded", key: "overview.hero.degraded" };
+type HeadlineKey = "overview.hero.operational" | "overview.hero.pending" | "overview.hero.down" | "overview.hero.degraded";
+
+function headlineFor(counts: Counts, total: number): { status: Status; key: HeadlineKey; count?: number } {
+  if (counts.down > 0) return { status: "down", key: "overview.hero.down", count: counts.down };
+  if (counts.degraded > 0) return { status: "degraded", key: "overview.hero.degraded", count: counts.degraded };
   if (total > 0 && counts.pending === total) return { status: "pending", key: "overview.hero.pending" };
   return { status: "up", key: "overview.hero.operational" };
 }
@@ -60,6 +63,10 @@ function FleetHero({
 }) {
   const { t, locale } = useI18n();
   const headline = headlineFor(counts, total);
+  const headlineText =
+    headline.count === undefined
+      ? t(headline.key as TranslationKey)
+      : t(`${headline.key}.${headline.count === 1 ? "one" : "other"}` as TranslationKey, { count: headline.count });
 
   const stats: Array<{ status: Status; label: string; value: number }> = [
     { status: "up", label: t("status.up"), value: counts.up },
@@ -70,12 +77,12 @@ function FleetHero({
 
   return (
     <Panel className="relative overflow-hidden p-6">
-      <div aria-hidden className="pointer-events-none absolute -top-32 -right-24 size-96 rounded-full bg-brand-soft/60 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -top-32 -right-24 size-96 rounded-full bg-brand-soft/60 blur-3xl dark:bg-brand-soft/40" />
       <div className="relative flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
         <div className="space-y-2">
           <p className="flex items-center gap-2 text-sm font-medium">
             <StatusIcon status={headline.status} />
-            {t(headline.key, { count: counts.down || counts.degraded })}
+            {headlineText}
           </p>
           <p className="num text-4xl font-semibold tracking-tight">{formatPercent(meanUptime, 2, locale)}</p>
           <p className="text-xs text-muted-foreground">

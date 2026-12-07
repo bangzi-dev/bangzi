@@ -114,7 +114,7 @@ export function AppShell({
         {nav}
       </header>
 
-      <main className="mx-auto w-full max-w-[1240px] flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+      <main className="mx-auto w-full max-w-[1240px] min-w-0 flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
         {children}
       </main>
     </div>

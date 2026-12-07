@@ -102,9 +102,13 @@ export function MonitorDetailPage({ id }: { id: number }) {
   }, [monitor, card]);
 
   const chartConfig: ChartConfig = {
-    uptimeRatio: { label: t("monitors.uptime"), color: "var(--up)" },
+    tick: { label: t("monitors.uptime"), color: "var(--up)" },
     avgLatencyMs: { label: t("monitors.latency"), color: "var(--chart-latency)" },
   };
+
+  // A bucket with no successful check still has to be visible, so the bar is
+  // plotted with a floor while the tooltip keeps reporting the real ratio.
+  const ticks = useMemo(() => buckets.map((bucket) => ({ ...bucket, tick: Math.max(bucket.uptimeRatio, 0.04) })), [buckets]);
 
   const runCheck = async () => {
     setBusy(true);
@@ -283,7 +287,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
                 <EmptyBlock message={t("monitors.noResults")} />
               ) : (
                 <ChartContainer config={chartConfig} className="aspect-auto h-32 w-full">
-                  <BarChart data={buckets} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barCategoryGap={1}>
+                  <BarChart data={ticks} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barCategoryGap={1}>
                     <CartesianGrid vertical={false} stroke="var(--chart-grid)" strokeDasharray="2 2" />
                     <XAxis
                       dataKey="start"
@@ -298,12 +302,14 @@ export function MonitorDetailPage({ id }: { id: number }) {
                       content={
                         <ChartTooltipContent
                           labelFormatter={(label) => formatDateTime(String(label), locale)}
-                          formatter={(value) => formatPercent(Number(value), 2, locale)}
+                          formatter={(_value, _name, _item, _index, row) =>
+                            formatPercent(Number((row as { uptimeRatio?: number } | undefined)?.uptimeRatio ?? 0), 2, locale)
+                          }
                         />
                       }
                     />
-                    <Bar dataKey="uptimeRatio" radius={2} isAnimationActive={false}>
-                      {buckets.map((bucket) => (
+                    <Bar dataKey="tick" background={{ fill: "var(--muted)", radius: 2 }} radius={2} isAnimationActive={false}>
+                      {ticks.map((bucket) => (
                         <Cell key={bucket.start} fill={FILL[bucketStatus(bucket)]} />
                       ))}
                     </Bar>
