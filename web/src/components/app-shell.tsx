@@ -5,7 +5,7 @@ import { routeHref, type Route } from "@/lib/router";
 import type { TranslationKey } from "@/lib/i18n";
 import type { User } from "@/lib/types";
 import { useI18n } from "@/lib/use-i18n";
-import { useTheme } from "@/lib/use-theme";
+import { useTheme } from "next-themes";
 import { Button } from "./ui/button";
 
 const NAV: ReadonlyArray<{ route: Route; label: TranslationKey; icon: typeof Activity }> = [
@@ -33,7 +33,9 @@ export function AppShell({
   children: ReactNode;
 }) {
   const { t, language, setLanguage } = useI18n();
-  const { dark, toggle } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
+  const dark = resolvedTheme === "dark";
+  const toggle = () => setTheme(dark ? "light" : "dark");
 
   return (
     <div className="flex min-h-dvh flex-col lg:flex-row">

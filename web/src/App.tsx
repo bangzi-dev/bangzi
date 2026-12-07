@@ -1,3 +1,4 @@
+import { ThemeProvider } from "next-themes";
 import { useEffect, useState } from "react";
 import { AppShell } from "./components/app-shell";
 import { api, UNAUTHORIZED_EVENT } from "./lib/api";
@@ -55,15 +56,17 @@ export function App() {
   }, []);
 
   return (
-    <I18nProvider>
-      {session === null ? (
-        <div className="mx-auto max-w-md p-10">
-          <LoadingBlock rows={4} />
-        </div>
-      ) : (
-        <Routes session={session} onSession={refresh} />
-      )}
-      <Toaster />
-    </I18nProvider>
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="bangzi.theme">
+      <I18nProvider>
+        {session === null ? (
+          <div className="mx-auto max-w-md p-10">
+            <LoadingBlock rows={4} />
+          </div>
+        ) : (
+          <Routes session={session} onSession={refresh} />
+        )}
+        <Toaster />
+      </I18nProvider>
+    </ThemeProvider>
   );
 }
