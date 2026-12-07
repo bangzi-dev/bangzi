@@ -19,7 +19,14 @@ export function monitorConfigSchema(kind: MonitorKind, t: Translate): JsonSchema
             description: t("monitors.expectedStatusHint"),
           },
           followRedirects: { type: "boolean", default: true, title: t("monitors.followRedirects") },
+          insecureSkipVerify: { type: "boolean", default: false, title: t("monitors.insecureSkipVerify") },
+          certExpiryDays: { type: "integer", title: t("monitors.certExpiryDays") },
           headers: { type: "object", title: t("channels.headers") },
+          body: { type: "string", title: t("monitors.body"), description: t("monitors.bodyHint") },
+          keyword: { type: "string", title: t("monitors.keyword"), description: t("monitors.keywordHint") },
+          keywordAbsent: { type: "string", title: t("monitors.keywordAbsent") },
+          jsonPath: { type: "string", title: t("monitors.jsonPath"), description: t("monitors.jsonPathHint") },
+          jsonPathExpected: { type: "string", title: t("monitors.jsonPathExpected") },
         },
       };
     case "tcp":
