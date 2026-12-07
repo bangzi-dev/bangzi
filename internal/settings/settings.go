@@ -12,14 +12,14 @@ import (
 
 // Setting keys.
 const (
-	KeyPluginRegistry      = "plugin_registry"
-	KeyIndexURL            = "index_url"
-	KeyRetentionDays       = "retention_days"
-	KeyTimezone            = "timezone"
-	KeyStatusPageEnabled   = "status_page_enabled"
-	KeyStatusPagePassword  = "status_page_password"
-	KeyAllowIndexing       = "allow_indexing"
-	KeyActiveTheme         = "active_theme"
+	KeyPluginRegistry     = "plugin_registry"
+	KeyIndexURL           = "index_url"
+	KeyRetentionDays      = "retention_days"
+	KeyTimezone           = "timezone"
+	KeyStatusPageEnabled  = "status_page_enabled"
+	KeyStatusPagePassword = "status_page_password"
+	KeyAllowIndexing      = "allow_indexing"
+	KeyActiveTheme        = "active_theme"
 )
 
 // Defaults for a fresh installation.
