@@ -36,7 +36,7 @@ function SummaryCell({ label, value, icon }: { label: string; value: string; ico
 }
 
 function MonitorTile({ card, status }: { card: MonitorCard; status: Status }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const lastCheck = card.states
     .map((state) => state.lastCheckAt)
     .filter((value): value is string => Boolean(value))
@@ -62,7 +62,7 @@ function MonitorTile({ card, status }: { card: MonitorCard; status: Status }) {
         <div className="flex-1">
           <StatusMeter ratio={card.uptime24h} status={status} />
         </div>
-        <span className="num text-xs font-medium">{formatPercent(card.uptime24h)}</span>
+        <span className="num text-xs font-medium">{formatPercent(card.uptime24h, 2, locale)}</span>
       </div>
 
       <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -79,7 +79,7 @@ function MonitorTile({ card, status }: { card: MonitorCard; status: Status }) {
 
       {lastCheck ? (
         <p className="mt-1 text-xs text-muted-foreground">
-          {t("overview.lastCheck")}: <span className="num">{formatRelativeTime(lastCheck)}</span>
+          {t("overview.lastCheck")}: <span className="num">{formatRelativeTime(lastCheck, Date.now(), locale)}</span>
         </p>
       ) : null}
     </Card>
@@ -87,7 +87,7 @@ function MonitorTile({ card, status }: { card: MonitorCard; status: Status }) {
 }
 
 function IncidentList({ incidents, monitors }: { incidents: Incident[]; monitors: MonitorCard[] }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const names = new Map(monitors.map((monitor) => [monitor.id, monitor.name]));
   if (incidents.length === 0) return <EmptyBlock message={t("overview.noIncidents")} />;
   return (
@@ -107,9 +107,9 @@ function IncidentList({ incidents, monitors }: { incidents: Incident[]; monitors
             </p>
           </div>
           <div className="flex items-center gap-3 text-xs">
-            <span className="num text-muted-foreground">{formatRelativeTime(incident.startedAt)}</span>
+            <span className="num text-muted-foreground">{formatRelativeTime(incident.startedAt, Date.now(), locale)}</span>
             <span className="num font-medium">
-              {formatDuration(((incident.resolvedAt ? Date.parse(incident.resolvedAt) : Date.now()) - Date.parse(incident.startedAt)) / 1000)}
+              {formatDuration(((incident.resolvedAt ? Date.parse(incident.resolvedAt) : Date.now()) - Date.parse(incident.startedAt)) / 1000, locale)}
             </span>
             <StatusBadge status="down" />
           </div>
@@ -120,7 +120,7 @@ function IncidentList({ incidents, monitors }: { incidents: Incident[]; monitors
 }
 
 export function OverviewPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { data, error, loading, reload } = useAsync(() => api.dashboard(), [], { pollMs: POLL_MS });
 
   const tiles = useMemo(() => {
@@ -161,7 +161,7 @@ export function OverviewPage() {
             <SummaryCell label={t("status.down")} value={String(counts.down)} icon="down" />
             <SummaryCell label={t("status.degraded")} value={String(counts.degraded)} icon="degraded" />
             <SummaryCell label={t("status.pending")} value={String(counts.pending)} icon="pending" />
-            <SummaryCell label={t("overview.uptime24h")} value={formatPercent(meanUptime)} />
+            <SummaryCell label={t("overview.uptime24h")} value={formatPercent(meanUptime, 2, locale)} />
             <SummaryCell label={t("overview.openIncidents")} value={String(openIncidents.length)} />
           </Card>
 

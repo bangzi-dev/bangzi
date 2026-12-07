@@ -51,7 +51,7 @@ const FILL: Record<Status, string> = {
 };
 
 export function MonitorDetailPage({ id }: { id: number }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const [range, setRange] = useState<TimeRange>("24h");
   const [probeId, setProbeId] = useState(ALL_LOCATIONS);
@@ -184,7 +184,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
               <span className="font-mono text-xs text-muted-foreground">{monitor.target}</span>
               {card ? (
                 <span className="num text-xs text-muted-foreground">
-                  {t("overview.uptime24h")}: {formatPercent(card.uptime24h)}
+                  {t("overview.uptime24h")}: {formatPercent(card.uptime24h, 2, locale)}
                 </span>
               ) : null}
             </div>
@@ -214,7 +214,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
                         <StatusBadge status={state.status === "down" ? "down" : state.status === "up" ? "up" : "pending"} />
                       </TableCell>
                       <TableCell className="num text-right text-xs">{formatLatency(state.lastLatencyMs)}</TableCell>
-                      <TableCell className="num text-xs text-muted-foreground">{formatRelativeTime(state.lastCheckAt)}</TableCell>
+                      <TableCell className="num text-xs text-muted-foreground">{formatRelativeTime(state.lastCheckAt, Date.now(), locale)}</TableCell>
                       <TableCell className="max-w-80 truncate text-xs text-muted-foreground">{state.lastMessage ?? ""}</TableCell>
                     </TableRow>
                   ))}
@@ -261,13 +261,13 @@ export function MonitorDetailPage({ id }: { id: number }) {
                 <ChartContainer config={chartConfig} className="h-32">
                   <BarChart data={buckets} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barCategoryGap={1}>
                     <CartesianGrid vertical={false} strokeDasharray="2 2" />
-                    <XAxis dataKey="start" tickFormatter={(value: string) => formatTime(value)} minTickGap={32} tickLine={false} axisLine={false} />
+                    <XAxis dataKey="start" tickFormatter={(value: string) => formatTime(value, locale)} minTickGap={32} tickLine={false} axisLine={false} />
                     <YAxis domain={[0, 1]} hide />
                     <ChartTooltip
                       content={
                         <ChartTooltipContent
-                          labelFormatter={(label) => formatDateTime(String(label))}
-                          valueFormatter={(value) => formatPercent(Number(value))}
+                          labelFormatter={(label) => formatDateTime(String(label), locale)}
+                          valueFormatter={(value) => formatPercent(Number(value), 2, locale)}
                         />
                       }
                     />
@@ -293,12 +293,12 @@ export function MonitorDetailPage({ id }: { id: number }) {
                 <ChartContainer config={chartConfig} className="h-52">
                   <AreaChart data={buckets} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                     <CartesianGrid vertical={false} strokeDasharray="2 2" />
-                    <XAxis dataKey="start" tickFormatter={(value: string) => formatTime(value)} minTickGap={32} tickLine={false} axisLine={false} />
+                    <XAxis dataKey="start" tickFormatter={(value: string) => formatTime(value, locale)} minTickGap={32} tickLine={false} axisLine={false} />
                     <YAxis width={44} tickFormatter={(value: number) => String(Math.round(value))} tickLine={false} axisLine={false} />
                     <ChartTooltip
                       content={
                         <ChartTooltipContent
-                          labelFormatter={(label) => formatDateTime(String(label))}
+                          labelFormatter={(label) => formatDateTime(String(label), locale)}
                           valueFormatter={(value) => formatLatency(Number(value))}
                         />
                       }
@@ -346,12 +346,12 @@ export function MonitorDetailPage({ id }: { id: number }) {
                 <TableBody>
                   {(incidents.data ?? []).map((incident) => (
                     <TableRow key={incident.id}>
-                      <TableCell className="num text-xs">{formatDateTime(incident.startedAt)}</TableCell>
+                      <TableCell className="num text-xs">{formatDateTime(incident.startedAt, locale)}</TableCell>
                       <TableCell className="num text-xs">
-                        {incident.resolvedAt ? formatDateTime(incident.resolvedAt) : t("overview.ongoing")}
+                        {incident.resolvedAt ? formatDateTime(incident.resolvedAt, locale) : t("overview.ongoing")}
                       </TableCell>
                       <TableCell className="num text-right text-xs">
-                        {formatDuration(((incident.resolvedAt ? Date.parse(incident.resolvedAt) : Date.now()) - Date.parse(incident.startedAt)) / 1000)}
+                        {formatDuration(((incident.resolvedAt ? Date.parse(incident.resolvedAt) : Date.now()) - Date.parse(incident.startedAt)) / 1000, locale)}
                       </TableCell>
                       <TableCell className="font-mono text-xs">{incident.probeId}</TableCell>
                       <TableCell className="num text-right text-xs">{incident.consecutiveFailures}</TableCell>
@@ -390,7 +390,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
                 <TableBody>
                   {(results.data ?? []).map((result) => (
                     <TableRow key={result.id}>
-                      <TableCell className="num text-xs">{formatDateTime(result.at)}</TableCell>
+                      <TableCell className="num text-xs">{formatDateTime(result.at, locale)}</TableCell>
                       <TableCell className="font-mono text-xs">{result.probeId}</TableCell>
                       <TableCell>
                         <span className="inline-flex items-center gap-1.5 text-xs">

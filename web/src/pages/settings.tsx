@@ -37,7 +37,7 @@ function timeZones(): string[] {
 }
 
 export function SettingsPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const settings = useAsync(() => api.settings(), []);
   const plugins = useAsync(() => api.plugins(), []);
@@ -383,7 +383,7 @@ export function SettingsPage() {
                     <TableCell className="num font-mono text-xs">{probe.version ?? "—"}</TableCell>
                     <TableCell className="num font-mono text-xs">{probe.protocolVersion}</TableCell>
                     <TableCell className="num text-xs text-muted-foreground">
-                      {probe.lastSeenAt ? formatRelativeTime(probe.lastSeenAt) : t("settings.never")}
+                      {probe.lastSeenAt ? formatRelativeTime(probe.lastSeenAt, Date.now(), locale) : t("settings.never")}
                     </TableCell>
                     <TableCell className="text-right">
                       <Button

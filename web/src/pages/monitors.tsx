@@ -37,7 +37,7 @@ const KINDS = ["http", "tcp", "icmp", "dns", "push", "plugin"] as const;
 type Row = { monitor: Monitor; card?: MonitorCard; status: Status };
 
 export function MonitorsPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const { data, error, loading, reload } = useAsync(() => Promise.all([api.monitors(), api.dashboard()]), [], {
     pollMs: POLL_MS,
@@ -207,7 +207,7 @@ export function MonitorsPage() {
                           <div className="w-20">
                             <StatusMeter ratio={card?.uptime24h ?? 0} status={status} />
                           </div>
-                          <span className="num text-xs">{card ? formatPercent(card.uptime24h) : "—"}</span>
+                          <span className="num text-xs">{card ? formatPercent(card.uptime24h, 2, locale) : "—"}</span>
                         </div>
                       </TableCell>
                       <TableCell className="num text-right text-xs">{formatLatency(card?.avgLatency24h)}</TableCell>

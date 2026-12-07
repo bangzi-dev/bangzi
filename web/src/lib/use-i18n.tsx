@@ -5,6 +5,7 @@ const STORAGE_KEY = "bangzi.lang";
 
 type I18n = {
   language: Language;
+  locale: string;
   setLanguage: (language: Language) => void;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
 };
@@ -34,7 +35,12 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, [language]);
 
   const value = useMemo<I18n>(
-    () => ({ language, setLanguage, t: (key, params) => translate(language, key, params) }),
+    () => ({
+      language,
+      locale: language === "zh" ? "zh-CN" : "en-US",
+      setLanguage,
+      t: (key, params) => translate(language, key, params),
+    }),
     [language],
   );
 
