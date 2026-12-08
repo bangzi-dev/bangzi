@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -305,6 +306,176 @@ func (s *Server) handleMonitorIncidents(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, incidents)
+}
+
+// availabilityRow is one line of the availability table.
+type availabilityRow struct {
+	Key                string    `json:"key"`
+	From               time.Time `json:"from"`
+	To                 time.Time `json:"to"`
+	Total              int       `json:"total"`
+	OK                 int       `json:"ok"`
+	Availability       float64   `json:"availability"`
+	DowntimeSec        int64     `json:"downtimeSec"`
+	Incidents          int       `json:"incidents"`
+	LongestIncidentSec *int64    `json:"longestIncidentSec,omitempty"`
+	AvgIncidentSec     *int64    `json:"avgIncidentSec,omitempty"`
+}
+
+type availabilityResponse struct {
+	GeneratedAt time.Time         `json:"generatedAt"`
+	ProbeID     string            `json:"probeId"`
+	Rows        []availabilityRow `json:"rows"`
+	Custom      *availabilityRow  `json:"custom,omitempty"`
+}
+
+// handleMonitorAvailability answers every row of the availability table at
+// once, so all of them share one "now".
+func (s *Server) handleMonitorAvailability(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	monitor, err := s.deps.Store.GetMonitor(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err, "monitor")
+		return
+	}
+	probeID := queryString(r, "probeId", model.LocalProbeID)
+	now := time.Now().UTC()
+
+	// The oldest stored result bounds "all time": retention prunes history, so
+	// the creation date would claim a window that no longer has any data.
+	allFrom, err := s.deps.Store.FirstCheckResultAt(r.Context(), id, probeID)
+	if err != nil {
+		writeStoreError(w, err, "check results")
+		return
+	}
+	if allFrom.IsZero() {
+		allFrom = monitor.CreatedAt
+	}
+
+	windows := []struct {
+		key  string
+		from time.Time
+	}{
+		{"today", now.Truncate(24 * time.Hour)},
+		{"7d", now.AddDate(0, 0, -7)},
+		{"30d", now.AddDate(0, 0, -30)},
+		{"365d", now.AddDate(0, 0, -365)},
+		{"all", allFrom},
+	}
+
+	response := availabilityResponse{GeneratedAt: now, ProbeID: probeID, Rows: make([]availabilityRow, 0, len(windows))}
+	for _, window := range windows {
+		row, err := s.availabilityRow(r.Context(), window.key, id, probeID, window.from, now)
+		if err != nil {
+			writeStoreError(w, err, "availability")
+			return
+		}
+		response.Rows = append(response.Rows, row)
+	}
+
+	query := r.URL.Query()
+	if query.Get("from") != "" || query.Get("to") != "" {
+		from, err := time.Parse(time.RFC3339, query.Get("from"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "from must be an RFC 3339 timestamp")
+			return
+		}
+		to, err := time.Parse(time.RFC3339, query.Get("to"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "to must be an RFC 3339 timestamp")
+			return
+		}
+		if !from.Before(to) {
+			writeError(w, http.StatusBadRequest, "from must be before to")
+			return
+		}
+		row, err := s.availabilityRow(r.Context(), "custom", id, probeID, from.UTC(), to.UTC())
+		if err != nil {
+			writeStoreError(w, err, "availability")
+			return
+		}
+		response.Custom = &row
+	}
+
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (s *Server) availabilityRow(ctx context.Context, key string, monitorID int64, probeID string, from, to time.Time) (availabilityRow, error) {
+	point, err := s.deps.Store.AvailabilityForMonitor(ctx, monitorID, probeID, from, to)
+	if err != nil {
+		return availabilityRow{}, err
+	}
+	incidents, err := s.deps.Store.ListIncidentsInWindow(ctx, monitorID, probeID, from, to)
+	if err != nil {
+		return availabilityRow{}, err
+	}
+	stats := store.SummarizeIncidents(incidents, from, to)
+	return availabilityRow{
+		Key:                key,
+		From:               from,
+		To:                 to,
+		Total:              point.Total,
+		OK:                 point.OK,
+		Availability:       point.Ratio(),
+		DowntimeSec:        stats.DowntimeSec,
+		Incidents:          stats.Count,
+		LongestIncidentSec: stats.LongestSec,
+		AvgIncidentSec:     stats.AvgSec,
+	}, nil
+}
+
+// handleTestMonitorAlert delivers a test event carrying the monitor's own
+// details to every channel it subscribes to.
+func (s *Server) handleTestMonitorAlert(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	monitor, err := s.deps.Store.GetMonitor(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err, "monitor")
+		return
+	}
+	if s.deps.Dispatcher == nil {
+		writeError(w, http.StatusNotImplemented, "notifications are not available in this build")
+		return
+	}
+	if len(monitor.ChannelIDs) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": "this monitor has no notification channels"})
+		return
+	}
+	event := model.Event{
+		Type: model.EventTest,
+		Monitor: model.EventMonitor{
+			ID:   monitor.ID,
+			Name: monitor.Name,
+			URL:  monitor.Target,
+			Kind: monitor.Kind,
+		},
+		Check:      model.EventCheck{Status: "test"},
+		OccurredAt: time.Now().UTC(),
+	}
+	outcomes, err := s.deps.Dispatcher.SendTestEvent(r.Context(), monitor.ChannelIDs, event)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": err.Error()})
+		return
+	}
+	delivered := 0
+	for _, outcome := range outcomes {
+		if outcome.OK {
+			delivered++
+		}
+	}
+	message := fmt.Sprintf("test alert delivered to %d of %d channels", delivered, len(outcomes))
+	if delivered == 0 {
+		message = "no channel accepted the test alert"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": delivered == len(outcomes), "message": message, "results": outcomes})
 }
 
 func (s *Server) validateMonitor(r *http.Request, m model.Monitor) error {

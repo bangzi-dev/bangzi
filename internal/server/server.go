@@ -186,6 +186,8 @@ func (s *Server) routes() {
 	m.Handle("GET /api/v1/monitors/{id}/results", s.authenticated(s.handleMonitorResults))
 	m.Handle("GET /api/v1/monitors/{id}/series", s.authenticated(s.handleMonitorSeries))
 	m.Handle("GET /api/v1/monitors/{id}/incidents", s.authenticated(s.handleMonitorIncidents))
+	m.Handle("GET /api/v1/monitors/{id}/availability", s.authenticated(s.handleMonitorAvailability))
+	m.Handle("POST /api/v1/monitors/{id}/test-alert", s.authenticated(s.handleTestMonitorAlert))
 
 	m.Handle("GET /api/v1/channels", s.authenticated(s.handleListChannels))
 	m.Handle("POST /api/v1/channels", s.authenticated(s.handleCreateChannel))

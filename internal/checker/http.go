@@ -6,12 +6,120 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/bangzi-dev/bangzi/internal/model"
 )
 
 // maxBodyBytes caps the response body so a hostile target cannot exhaust memory.
 const maxBodyBytes = 1 << 20
+
+// phaseTracer accumulates the phases of one request. The hooks run on
+// transport goroutines and fire again for every redirect hop, so the state is
+// guarded and the sums cover the whole attempt.
+type phaseTracer struct {
+	mu        sync.Mutex
+	dns       []time.Time
+	connect   map[string]time.Time
+	tls       []time.Time
+	dnsTotal  time.Duration
+	connTotal time.Duration
+	tlsTotal  time.Duration
+	measured  bool
+}
+
+func (p *phaseTracer) trace() *httptrace.ClientTrace {
+	p.connect = map[string]time.Time{}
+	return &httptrace.ClientTrace{
+		DNSStart: func(httptrace.DNSStartInfo) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			p.dns = append(p.dns, time.Now())
+		},
+		DNSDone: func(httptrace.DNSDoneInfo) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if len(p.dns) > 0 {
+				start := p.dns[0]
+				p.dns = p.dns[1:]
+				p.dnsTotal += time.Since(start)
+				p.measured = true
+			}
+		},
+		ConnectStart: func(network, addr string) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			p.connect[network+addr] = time.Now()
+		},
+		ConnectDone: func(network, addr string, _ error) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if start, ok := p.connect[network+addr]; ok {
+				delete(p.connect, network+addr)
+				p.connTotal += time.Since(start)
+				p.measured = true
+			}
+		},
+		TLSHandshakeStart: func() {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			p.tls = append(p.tls, time.Now())
+		},
+		TLSHandshakeDone: func(_ tls.ConnectionState, _ error) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if len(p.tls) > 0 {
+				start := p.tls[0]
+				p.tls = p.tls[1:]
+				p.tlsTotal += time.Since(start)
+				p.measured = true
+			}
+		},
+	}
+}
+
+// phases reports the accumulated breakdown of an attempt that took latency in
+// total. Phases that did not happen — no TLS on a plain request, a reused
+// connection — are left out, and whatever is left of the total is the transfer.
+func (p *phaseTracer) phases(latency time.Duration) *model.CheckPhases {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.measured {
+		return nil
+	}
+	out := &model.CheckPhases{}
+	taken := time.Duration(0)
+	if p.dnsTotal > 0 {
+		ms := p.dnsTotal.Milliseconds()
+		out.DNSMs = &ms
+		taken += p.dnsTotal
+	}
+	if p.connTotal > 0 {
+		ms := p.connTotal.Milliseconds()
+		out.ConnectMs = &ms
+		taken += p.connTotal
+	}
+	if p.tlsTotal > 0 {
+		ms := p.tlsTotal.Milliseconds()
+		out.TLSMs = &ms
+		taken += p.tlsTotal
+	}
+	transfer := latency - taken
+	if transfer < 0 {
+		transfer = 0
+	}
+	ms := transfer.Milliseconds()
+	out.TransferMs = &ms
+	return out
+}
+
+func withPhases(r Result, phases *model.CheckPhases) Result {
+	r.Phases = phases
+	return r
+}
 
 type httpChecker struct{}
 
@@ -62,6 +170,9 @@ func (httpChecker) Check(ctx context.Context, req Request) Result {
 		httpReq.Header.Set(k, v)
 	}
 
+	tracer := &phaseTracer{}
+	httpReq = httpReq.WithContext(httptrace.WithClientTrace(httpReq.Context(), tracer.trace()))
+
 	transport := &http.Transport{
 		Proxy:             http.ProxyFromEnvironment,
 		DisableKeepAlives: true,
@@ -76,42 +187,44 @@ func (httpChecker) Check(ctx context.Context, req Request) Result {
 
 	resp, err := client.Do(httpReq)
 	if err != nil {
+		phases := tracer.phases(time.Since(start))
 		if isTimeout(ctx, err) {
-			return failNow(start, "http: %s", timeoutMessage(req))
+			return withPhases(failNow(start, "http: %s", timeoutMessage(req)), phases)
 		}
-		return failNow(start, "http request failed: %v", err)
+		return withPhases(failNow(start, "http request failed: %v", err), phases)
 	}
 	defer resp.Body.Close()
 
 	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
 	latency := time.Since(start)
 	code := resp.StatusCode
+	phases := tracer.phases(latency)
 
 	if readErr != nil {
 		if isTimeout(ctx, readErr) {
-			return failure(start, latency, &code, "http: %s", timeoutMessage(req))
+			return withPhases(failure(start, latency, &code, "http: %s", timeoutMessage(req)), phases)
 		}
-		return failure(start, latency, &code, "http: reading response body failed: %v", readErr)
+		return withPhases(failure(start, latency, &code, "http: reading response body failed: %v", readErr), phases)
 	}
 
 	if !opts.ExpectedStatus.matches(code) {
-		return failure(start, latency, &code, "http: unexpected status %d (expected %s)", code, opts.ExpectedStatus.label())
+		return withPhases(failure(start, latency, &code, "http: unexpected status %d (expected %s)", code, opts.ExpectedStatus.label()), phases)
 	}
 	if opts.Keyword != "" && !strings.Contains(string(raw), opts.Keyword) {
-		return failure(start, latency, &code, "http: keyword %q not found in response body", opts.Keyword)
+		return withPhases(failure(start, latency, &code, "http: keyword %q not found in response body", opts.Keyword), phases)
 	}
 	if opts.KeywordAbsent != "" && strings.Contains(string(raw), opts.KeywordAbsent) {
-		return failure(start, latency, &code, "http: forbidden keyword %q present in response body", opts.KeywordAbsent)
+		return withPhases(failure(start, latency, &code, "http: forbidden keyword %q present in response body", opts.KeywordAbsent), phases)
 	}
 	if opts.JSONPath != "" {
 		if msg := checkJSONPath(raw, opts); msg != "" {
-			return failure(start, latency, &code, "%s", msg)
+			return withPhases(failure(start, latency, &code, "%s", msg), phases)
 		}
 	}
 	if msg := checkCertExpiry(resp, opts.CertExpiryDays); msg != "" {
-		return failure(start, latency, &code, "%s", msg)
+		return withPhases(failure(start, latency, &code, "%s", msg), phases)
 	}
-	return success(start, latency, &code)
+	return withPhases(success(start, latency, &code), phases)
 }
 
 func checkJSONPath(raw []byte, opts httpOptions) string {

@@ -20,6 +20,14 @@ WHERE monitor_id = ?
 ORDER BY started_at DESC
 LIMIT ?;
 
+-- name: ListIncidentsInWindow :many
+-- Every incident that overlaps [from, to); the caller clamps the durations,
+-- because an incident may start before the window or still be open.
+SELECT * FROM incidents
+WHERE monitor_id = ? AND probe_id = ?
+  AND started_at < ? AND (resolved_at IS NULL OR resolved_at > ?)
+ORDER BY started_at DESC;
+
 -- name: ListOpenIncidents :many
 SELECT * FROM incidents WHERE resolved_at IS NULL ORDER BY started_at DESC;
 

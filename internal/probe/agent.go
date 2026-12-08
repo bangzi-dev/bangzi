@@ -283,6 +283,7 @@ func (a *Agent) runMonitor(ctx context.Context, spec MonitorSpec) {
 			LatencyMs:  outcome.LatencyMs,
 			StatusCode: outcome.StatusCode,
 			Message:    outcome.Message,
+			Phases:     outcome.Phases,
 		}
 		if err := a.buffer.Add(result); err != nil {
 			a.logger.Error("could not buffer a result", "monitor", spec.ID, "error", err)
@@ -328,6 +329,7 @@ func (a *Agent) execute(ctx context.Context, spec MonitorSpec) model.CheckOutcom
 		LatencyMs:  result.LatencyMs,
 		StatusCode: result.StatusCode,
 		Message:    result.Message,
+		Phases:     result.Phases,
 	}
 }
 

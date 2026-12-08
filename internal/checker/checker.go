@@ -32,6 +32,8 @@ type Result struct {
 	LatencyMs  int64  // wall-clock duration of the attempt
 	StatusCode *int   // HTTP status when applicable, else nil
 	Message    string // human-readable failure reason, empty when OK
+	// Phases splits an HTTP request into DNS, connect, TLS and transfer time.
+	Phases *model.CheckPhases
 }
 
 // Checker executes one kind of check. It must never panic and must always

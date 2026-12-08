@@ -19,7 +19,7 @@ func (q *Queries) DeleteMonitorState(ctx context.Context, monitorID int64) error
 }
 
 const getMonitorState = `-- name: GetMonitorState :one
-SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message FROM monitor_state WHERE monitor_id = ? AND probe_id = ?
+SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message, up_since FROM monitor_state WHERE monitor_id = ? AND probe_id = ?
 `
 
 type GetMonitorStateParams struct {
@@ -38,12 +38,13 @@ func (q *Queries) GetMonitorState(ctx context.Context, arg GetMonitorStateParams
 		&i.LastCheckAt,
 		&i.LastLatencyMs,
 		&i.LastMessage,
+		&i.UpSince,
 	)
 	return i, err
 }
 
 const listMonitorStates = `-- name: ListMonitorStates :many
-SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message FROM monitor_state ORDER BY monitor_id, probe_id
+SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message, up_since FROM monitor_state ORDER BY monitor_id, probe_id
 `
 
 func (q *Queries) ListMonitorStates(ctx context.Context) ([]MonitorState, error) {
@@ -63,6 +64,7 @@ func (q *Queries) ListMonitorStates(ctx context.Context) ([]MonitorState, error)
 			&i.LastCheckAt,
 			&i.LastLatencyMs,
 			&i.LastMessage,
+			&i.UpSince,
 		); err != nil {
 			return nil, err
 		}
@@ -78,7 +80,7 @@ func (q *Queries) ListMonitorStates(ctx context.Context) ([]MonitorState, error)
 }
 
 const listMonitorStatesForMonitor = `-- name: ListMonitorStatesForMonitor :many
-SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message FROM monitor_state WHERE monitor_id = ? ORDER BY probe_id
+SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message, up_since FROM monitor_state WHERE monitor_id = ? ORDER BY probe_id
 `
 
 func (q *Queries) ListMonitorStatesForMonitor(ctx context.Context, monitorID int64) ([]MonitorState, error) {
@@ -98,6 +100,7 @@ func (q *Queries) ListMonitorStatesForMonitor(ctx context.Context, monitorID int
 			&i.LastCheckAt,
 			&i.LastLatencyMs,
 			&i.LastMessage,
+			&i.UpSince,
 		); err != nil {
 			return nil, err
 		}
@@ -115,14 +118,15 @@ func (q *Queries) ListMonitorStatesForMonitor(ctx context.Context, monitorID int
 const upsertMonitorState = `-- name: UpsertMonitorState :exec
 INSERT INTO monitor_state (
     monitor_id, probe_id, status, consecutive_failures,
-    last_check_at, last_latency_ms, last_message
-) VALUES (?, ?, ?, ?, ?, ?, ?)
+    last_check_at, last_latency_ms, last_message, up_since
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (monitor_id, probe_id) DO UPDATE SET
     status = excluded.status,
     consecutive_failures = excluded.consecutive_failures,
     last_check_at = excluded.last_check_at,
     last_latency_ms = excluded.last_latency_ms,
-    last_message = excluded.last_message
+    last_message = excluded.last_message,
+    up_since = excluded.up_since
 `
 
 type UpsertMonitorStateParams struct {
@@ -133,6 +137,7 @@ type UpsertMonitorStateParams struct {
 	LastCheckAt         *string `json:"last_check_at"`
 	LastLatencyMs       *int64  `json:"last_latency_ms"`
 	LastMessage         string  `json:"last_message"`
+	UpSince             *string `json:"up_since"`
 }
 
 func (q *Queries) UpsertMonitorState(ctx context.Context, arg UpsertMonitorStateParams) error {
@@ -144,6 +149,7 @@ func (q *Queries) UpsertMonitorState(ctx context.Context, arg UpsertMonitorState
 		arg.LastCheckAt,
 		arg.LastLatencyMs,
 		arg.LastMessage,
+		arg.UpSince,
 	)
 	return err
 }

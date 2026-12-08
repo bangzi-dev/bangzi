@@ -224,6 +224,7 @@ func (s *Server) handleResults(w http.ResponseWriter, r *http.Request, probe sto
 			LatencyMs:  result.LatencyMs,
 			StatusCode: result.StatusCode,
 			Message:    result.Message,
+			Phases:     result.Phases,
 		}
 		at := result.At
 		if at.IsZero() {

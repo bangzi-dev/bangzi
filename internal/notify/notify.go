@@ -175,6 +175,43 @@ func (d *Dispatcher) SendTest(ctx context.Context, channelID int64) (string, err
 	return d.deliver(ctx, ch, event)
 }
 
+// TestOutcome is the result of delivering a test event to one channel.
+type TestOutcome struct {
+	ChannelID int64  `json:"channelId"`
+	Name      string `json:"name"`
+	OK        bool   `json:"ok"`
+	Message   string `json:"message,omitempty"`
+}
+
+// SendTestEvent delivers event to every enabled channel in channelIDs and
+// reports one outcome per channel. Like SendTest it is synchronous and skips
+// throttling, so the caller learns whether the alert really went out.
+func (d *Dispatcher) SendTestEvent(ctx context.Context, channelIDs []int64, event model.Event) ([]TestOutcome, error) {
+	if len(channelIDs) == 0 {
+		return nil, nil
+	}
+	channels, err := d.store.ListChannels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	wanted := make(map[int64]struct{}, len(channelIDs))
+	for _, id := range channelIDs {
+		wanted[id] = struct{}{}
+	}
+	outcomes := make([]TestOutcome, 0, len(channelIDs))
+	for _, ch := range channels {
+		if _, ok := wanted[ch.ID]; !ok || !ch.Enabled {
+			continue
+		}
+		message, err := d.deliver(ctx, ch, event)
+		if err != nil {
+			message = err.Error()
+		}
+		outcomes = append(outcomes, TestOutcome{ChannelID: ch.ID, Name: ch.Name, OK: err == nil, Message: message})
+	}
+	return outcomes, nil
+}
+
 func (d *Dispatcher) enqueue(j job) {
 	select {
 	case d.queue <- j:

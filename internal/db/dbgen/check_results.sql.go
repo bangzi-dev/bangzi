@@ -9,6 +9,37 @@ import (
 	"context"
 )
 
+const availabilityForMonitor = `-- name: AvailabilityForMonitor :one
+SELECT COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count
+FROM check_results
+WHERE monitor_id = ? AND probe_id = ? AND ts >= ? AND ts < ?
+`
+
+type AvailabilityForMonitorParams struct {
+	MonitorID int64  `json:"monitor_id"`
+	ProbeID   string `json:"probe_id"`
+	Ts        string `json:"ts"`
+	Ts_2      string `json:"ts_2"`
+}
+
+type AvailabilityForMonitorRow struct {
+	Total   int64 `json:"total"`
+	OkCount int64 `json:"ok_count"`
+}
+
+func (q *Queries) AvailabilityForMonitor(ctx context.Context, arg AvailabilityForMonitorParams) (AvailabilityForMonitorRow, error) {
+	row := q.db.QueryRowContext(ctx, availabilityForMonitor,
+		arg.MonitorID,
+		arg.ProbeID,
+		arg.Ts,
+		arg.Ts_2,
+	)
+	var i AvailabilityForMonitorRow
+	err := row.Scan(&i.Total, &i.OkCount)
+	return i, err
+}
+
 const countCheckResults = `-- name: CountCheckResults :one
 SELECT COUNT(*) FROM check_results
 `
@@ -84,8 +115,9 @@ func (q *Queries) DeleteCheckResultsBefore(ctx context.Context, ts string) (int6
 }
 
 const insertCheckResult = `-- name: InsertCheckResult :exec
-INSERT INTO check_results (monitor_id, probe_id, ts, ok, latency_ms, status_code, message)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO check_results (monitor_id, probe_id, ts, ok, latency_ms, status_code, message,
+                           dns_ms, connect_ms, tls_ms, transfer_ms)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertCheckResultParams struct {
@@ -96,6 +128,10 @@ type InsertCheckResultParams struct {
 	LatencyMs  *int64 `json:"latency_ms"`
 	StatusCode *int64 `json:"status_code"`
 	Message    string `json:"message"`
+	DnsMs      *int64 `json:"dns_ms"`
+	ConnectMs  *int64 `json:"connect_ms"`
+	TlsMs      *int64 `json:"tls_ms"`
+	TransferMs *int64 `json:"transfer_ms"`
 }
 
 func (q *Queries) InsertCheckResult(ctx context.Context, arg InsertCheckResultParams) error {
@@ -107,6 +143,10 @@ func (q *Queries) InsertCheckResult(ctx context.Context, arg InsertCheckResultPa
 		arg.LatencyMs,
 		arg.StatusCode,
 		arg.Message,
+		arg.DnsMs,
+		arg.ConnectMs,
+		arg.TlsMs,
+		arg.TransferMs,
 	)
 	return err
 }
@@ -174,7 +214,7 @@ func (q *Queries) LatencySeries(ctx context.Context, arg LatencySeriesParams) ([
 }
 
 const listCheckResults = `-- name: ListCheckResults :many
-SELECT id, monitor_id, probe_id, ts, ok, latency_ms, status_code, message FROM check_results
+SELECT id, monitor_id, probe_id, ts, ok, latency_ms, status_code, message, dns_ms, connect_ms, tls_ms, transfer_ms FROM check_results
 WHERE monitor_id = ? AND probe_id = ? AND ts >= ? AND ts < ?
 ORDER BY ts DESC
 LIMIT ?
@@ -212,6 +252,10 @@ func (q *Queries) ListCheckResults(ctx context.Context, arg ListCheckResultsPara
 			&i.LatencyMs,
 			&i.StatusCode,
 			&i.Message,
+			&i.DnsMs,
+			&i.ConnectMs,
+			&i.TlsMs,
+			&i.TransferMs,
 		); err != nil {
 			return nil, err
 		}
@@ -227,7 +271,7 @@ func (q *Queries) ListCheckResults(ctx context.Context, arg ListCheckResultsPara
 }
 
 const listRecentCheckResults = `-- name: ListRecentCheckResults :many
-SELECT id, monitor_id, probe_id, ts, ok, latency_ms, status_code, message FROM check_results
+SELECT id, monitor_id, probe_id, ts, ok, latency_ms, status_code, message, dns_ms, connect_ms, tls_ms, transfer_ms FROM check_results
 WHERE monitor_id = ? AND ts >= ?
 ORDER BY ts DESC
 LIMIT ?
@@ -257,6 +301,10 @@ func (q *Queries) ListRecentCheckResults(ctx context.Context, arg ListRecentChec
 			&i.LatencyMs,
 			&i.StatusCode,
 			&i.Message,
+			&i.DnsMs,
+			&i.ConnectMs,
+			&i.TlsMs,
+			&i.TransferMs,
 		); err != nil {
 			return nil, err
 		}
@@ -269,6 +317,24 @@ func (q *Queries) ListRecentCheckResults(ctx context.Context, arg ListRecentChec
 		return nil, err
 	}
 	return items, nil
+}
+
+const minCheckResultTsForMonitor = `-- name: MinCheckResultTsForMonitor :one
+SELECT CAST(COALESCE(MIN(ts), '') AS TEXT) AS min_ts
+FROM check_results
+WHERE monitor_id = ? AND probe_id = ?
+`
+
+type MinCheckResultTsForMonitorParams struct {
+	MonitorID int64  `json:"monitor_id"`
+	ProbeID   string `json:"probe_id"`
+}
+
+func (q *Queries) MinCheckResultTsForMonitor(ctx context.Context, arg MinCheckResultTsForMonitorParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, minCheckResultTsForMonitor, arg.MonitorID, arg.ProbeID)
+	var min_ts string
+	err := row.Scan(&min_ts)
+	return min_ts, err
 }
 
 const uptimeSummary = `-- name: UptimeSummary :many

@@ -73,6 +73,63 @@ func (s *Store) ListIncidents(ctx context.Context, monitorID int64, limit int64)
 	return incidentsFromRows(rows), nil
 }
 
+// ListIncidentsInWindow returns the incidents of one monitor at one probe that
+// overlap [from, to). An incident still open counts as running until to.
+func (s *Store) ListIncidentsInWindow(ctx context.Context, monitorID int64, probeID string, from, to time.Time) ([]model.Incident, error) {
+	fromText := fmtTime(from)
+	rows, err := s.queries.ListIncidentsInWindow(ctx, dbgen.ListIncidentsInWindowParams{
+		MonitorID:  monitorID,
+		ProbeID:    probeID,
+		StartedAt:  fmtTime(to),
+		ResolvedAt: &fromText,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list incidents in window: %w", err)
+	}
+	return incidentsFromRows(rows), nil
+}
+
+// IncidentStats summarizes the incidents of one window.
+type IncidentStats struct {
+	Count       int
+	DowntimeSec int64
+	LongestSec  *int64
+	AvgSec      *int64
+}
+
+// SummarizeIncidents clips every incident to [from, to) and totals the result.
+// Clipping is what keeps downtime inside the window when an incident started
+// before it or is still open.
+func SummarizeIncidents(incidents []model.Incident, from, to time.Time) IncidentStats {
+	stats := IncidentStats{Count: len(incidents)}
+	var total int64
+	for _, incident := range incidents {
+		start := incident.StartedAt
+		if start.Before(from) {
+			start = from
+		}
+		end := to
+		if incident.ResolvedAt != nil && incident.ResolvedAt.Before(to) {
+			end = *incident.ResolvedAt
+		}
+		duration := int64(end.Sub(start) / time.Second)
+		if duration < 0 {
+			duration = 0
+		}
+		total += duration
+		if stats.LongestSec == nil || duration > *stats.LongestSec {
+			longest := duration
+			stats.LongestSec = &longest
+		}
+	}
+	stats.DowntimeSec = total
+	if stats.Count > 0 {
+		avg := total / int64(stats.Count)
+		stats.AvgSec = &avg
+	}
+	return stats
+}
+
 // ListOpenIncidents returns every incident that is still unresolved.
 func (s *Store) ListOpenIncidents(ctx context.Context) ([]model.Incident, error) {
 	rows, err := s.queries.ListOpenIncidents(ctx)
