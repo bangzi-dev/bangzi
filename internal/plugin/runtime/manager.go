@@ -26,6 +26,7 @@ import (
 	"github.com/bangzi-dev/bangzi/internal/plugin/ipc"
 	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
 	"github.com/bangzi-dev/bangzi/internal/plugin/worker"
+	"github.com/bangzi-dev/bangzi/internal/secrets"
 	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
@@ -144,7 +145,7 @@ func (m *Manager) TrialRun(ctx context.Context, dir string) error {
 
 // Notify invokes the notifier plugin's notify(event, config).
 func (m *Manager) Notify(ctx context.Context, pluginID string, event model.Event, cfg json.RawMessage) error {
-	_, err := m.run(ctx, pluginID, model.PluginNotifier, "notify", netTarget{}, func(man manifest.Manifest) (map[string]any, error) {
+	_, err := m.run(ctx, pluginID, model.PluginNotifier, "notify", netTarget{}, cfg, func(man manifest.Manifest) (map[string]any, error) {
 		if err := man.ValidateConfig(cfg); err != nil {
 			return nil, err
 		}
@@ -155,7 +156,7 @@ func (m *Manager) Notify(ctx context.Context, pluginID string, event model.Event
 
 // Test invokes the notifier plugin's test(config) and returns its message.
 func (m *Manager) Test(ctx context.Context, pluginID string, cfg json.RawMessage) (string, error) {
-	value, err := m.run(ctx, pluginID, model.PluginNotifier, "test", netTarget{}, func(man manifest.Manifest) (map[string]any, error) {
+	value, err := m.run(ctx, pluginID, model.PluginNotifier, "test", netTarget{}, cfg, func(man manifest.Manifest) (map[string]any, error) {
 		if err := man.ValidateConfig(cfg); err != nil {
 			return nil, err
 		}
@@ -173,7 +174,7 @@ func (m *Manager) Test(ctx context.Context, pluginID string, cfg json.RawMessage
 
 // Check invokes a check plugin's check(ctx) and decodes its outcome.
 func (m *Manager) Check(ctx context.Context, pluginID string, target string, cfg json.RawMessage) (model.CheckOutcome, error) {
-	value, err := m.run(ctx, pluginID, model.PluginCheck, "check", parseNetTarget(target), func(man manifest.Manifest) (map[string]any, error) {
+	value, err := m.run(ctx, pluginID, model.PluginCheck, "check", parseNetTarget(target), cfg, func(man manifest.Manifest) (map[string]any, error) {
 		if err := man.ValidateConfig(cfg); err != nil {
 			return nil, err
 		}
@@ -225,7 +226,7 @@ func (m *Manager) Enable(ctx context.Context, pluginID string, enabled bool) err
 }
 
 // run performs one plugin call with failure accounting around it.
-func (m *Manager) run(ctx context.Context, pluginID string, kind model.PluginKind, fn string, netAllowed netTarget, build func(manifest.Manifest) (map[string]any, error)) (json.RawMessage, error) {
+func (m *Manager) run(ctx context.Context, pluginID string, kind model.PluginKind, fn string, netAllowed netTarget, cfg json.RawMessage, build func(manifest.Manifest) (map[string]any, error)) (json.RawMessage, error) {
 	record, err := m.st.GetPlugin(ctx, pluginID)
 	if err != nil {
 		return nil, fmt.Errorf("runtime: plugin %s: %w", pluginID, err)
@@ -257,7 +258,7 @@ func (m *Manager) run(ctx context.Context, pluginID string, kind model.PluginKin
 		return nil, m.fail(pluginID, err)
 	}
 
-	value, err := m.invoke(ctx, pluginID, dir, man, fn, args, netAllowed)
+	value, err := m.invoke(ctx, pluginID, dir, man, fn, args, netAllowed, cfg)
 	if err != nil {
 		return nil, m.fail(pluginID, err)
 	}
@@ -266,11 +267,17 @@ func (m *Manager) run(ctx context.Context, pluginID string, kind model.PluginKin
 }
 
 // invoke sends one call to the plugin worker and services its hostcalls.
-func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest.Manifest, fn string, args map[string]any, netAllowed netTarget) (json.RawMessage, error) {
+func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest.Manifest, fn string, args map[string]any, netAllowed netTarget, cfg json.RawMessage) (json.RawMessage, error) {
 	proc, err := m.worker(ctx, pluginID, dir, man)
 	if err != nil {
 		return nil, err
 	}
+
+	// The worker outlives the call, so its redactor keeps every secret it has
+	// ever seen; the per-call logger only needs the secrets of this config.
+	proc.redactor.Add(secrets.ConfigValues(man.ConfigSchema, cfg)...)
+	redactor := secrets.NewRedactor()
+	redactor.Add(secrets.ConfigValues(man.ConfigSchema, cfg)...)
 
 	caps := &host.Capabilities{
 		PluginID:       pluginID,
@@ -279,7 +286,7 @@ func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest
 		NetAllowedPort: netAllowed.port,
 		Store:          m.st,
 		HTTPClient:     m.http,
-		Logger:         m.logger,
+		Logger:         slog.New(redactor.Handler(m.logger.Handler())),
 		Deadline:       time.Now().Add(man.Timeout()),
 		SleepMaxMs:     defaultSleepMaxMs,
 	}
@@ -425,6 +432,7 @@ func (m *Manager) spawn(ctx context.Context, pluginID string) (*workerProc, erro
 
 	proc := &workerProc{
 		pluginID: pluginID,
+		redactor: secrets.NewRedactor(),
 		cmd:      cmd,
 		stdin:    stdin,
 		conn:     ipc.NewConn(stdout, stdin),
@@ -432,7 +440,7 @@ func (m *Manager) spawn(ctx context.Context, pluginID string) (*workerProc, erro
 		exited:   make(chan struct{}),
 	}
 	go proc.readLoop()
-	go proc.stderrLoop(stderr, m.logger)
+	go proc.stderrLoop(stderr, slog.New(proc.redactor.Handler(m.logger.Handler())))
 	go func() {
 		err := cmd.Wait()
 		proc.mu.Lock()
@@ -584,6 +592,7 @@ type recvResult struct {
 
 type workerProc struct {
 	pluginID string
+	redactor *secrets.Redactor
 	cmd      *exec.Cmd
 	stdin    io.WriteCloser
 	conn     *ipc.Conn
