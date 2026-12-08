@@ -297,3 +297,48 @@ func fmtSscan(s string, out *int) (int, error) {
 	*out = n
 	return 1, nil
 }
+
+// A plugin that closes its connection and opens another one, which is what a
+// retry or a reconnect looks like, must not be refused.
+func TestNetAllowsReconnectingAfterClose(t *testing.T) {
+	ln := echoListener(t)
+	host, portStr, _ := net.SplitHostPort(ln.Addr().String())
+	port := 0
+	fmtSscan(portStr, &port)
+
+	caps := testCaps(t, []string{host})
+	defer caps.Close()
+
+	for attempt := 1; attempt <= 3; attempt++ {
+		handle, err := caps.NetConnect(context.Background(), NetConnectOptions{Host: host, Port: port})
+		if err != nil {
+			t.Fatalf("connect %d after closing the previous one: %v", attempt, err)
+		}
+		if err := caps.NetClose(handle); err != nil {
+			t.Fatalf("close %d: %v", attempt, err)
+		}
+	}
+}
+
+func TestNetCapsTheTotalNumberOfConnects(t *testing.T) {
+	ln := echoListener(t)
+	host, portStr, _ := net.SplitHostPort(ln.Addr().String())
+	port := 0
+	fmtSscan(portStr, &port)
+
+	caps := testCaps(t, []string{host})
+	defer caps.Close()
+
+	for attempt := 1; attempt <= MaxConnectsPerCall; attempt++ {
+		handle, err := caps.NetConnect(context.Background(), NetConnectOptions{Host: host, Port: port})
+		if err != nil {
+			t.Fatalf("connect %d: %v", attempt, err)
+		}
+		if err := caps.NetClose(handle); err != nil {
+			t.Fatalf("close %d: %v", attempt, err)
+		}
+	}
+	if _, err := caps.NetConnect(context.Background(), NetConnectOptions{Host: host, Port: port}); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("a call must not open an unbounded number of connections, got %v", err)
+	}
+}

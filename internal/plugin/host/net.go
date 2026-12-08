@@ -26,6 +26,10 @@ const (
 	MaxNetTimeoutMs = 30000
 	// MaxConnectionsPerCall is the number of live connections one plugin call may hold.
 	MaxConnectionsPerCall = 1
+	// MaxConnectsPerCall bounds how many connections one call may open in
+	// total, so closing and reopening cannot turn the live limit into an
+	// unbounded number of dials.
+	MaxConnectsPerCall = 32
 )
 
 // ErrSessionClosed is returned once a handle is closed or the call ended.
@@ -92,7 +96,7 @@ type netSession struct {
 	deadline time.Time
 	conns    map[string]net.Conn
 	nextID   uint64
-	opened   int
+	connects int
 	read     int
 	written  int
 	closed   bool
@@ -141,8 +145,11 @@ func (c *Capabilities) NetConnect(ctx context.Context, opts NetConnectOptions) (
 	if s.closed {
 		return "", ErrSessionClosed
 	}
-	if s.opened >= MaxConnectionsPerCall {
+	if len(s.conns) >= MaxConnectionsPerCall {
 		return "", fmt.Errorf("%w: only %d connection per call is allowed", ErrNotPermitted, MaxConnectionsPerCall)
+	}
+	if s.connects >= MaxConnectsPerCall {
+		return "", fmt.Errorf("%w: only %d connections per call are allowed", ErrNotPermitted, MaxConnectsPerCall)
 	}
 
 	timeout := opts.timeout()
@@ -173,7 +180,7 @@ func (c *Capabilities) NetConnect(ctx context.Context, opts NetConnectOptions) (
 		return "", fmt.Errorf("host: set deadline: %w", err)
 	}
 
-	s.opened++
+	s.connects++
 	s.nextID++
 	id := fmt.Sprintf("h%d", s.nextID)
 	s.conns[id] = conn
