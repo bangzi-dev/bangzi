@@ -57,7 +57,9 @@ type Manager struct {
 
 	mu      sync.Mutex
 	workers map[string]*workerProc
-	closed  bool
+	// callLocks serializes the calls of one plugin; see callLock.
+	callLocks map[string]*sync.Mutex
+	closed    bool
 }
 
 // NewManager resolves the worker executable and prepares the pool.
@@ -74,12 +76,13 @@ func NewManager(cfg config.Config, st *store.Store, logger *slog.Logger) (*Manag
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	return &Manager{
-		cfg:     cfg,
-		st:      st,
-		logger:  logger,
-		bin:     bin,
-		http:    &http.Client{},
-		workers: map[string]*workerProc{},
+		cfg:       cfg,
+		st:        st,
+		logger:    logger,
+		bin:       bin,
+		http:      &http.Client{},
+		workers:   map[string]*workerProc{},
+		callLocks: map[string]*sync.Mutex{},
 	}, nil
 }
 
@@ -225,8 +228,26 @@ func (m *Manager) Enable(ctx context.Context, pluginID string, enabled bool) err
 	return nil
 }
 
+// callLock returns the mutex that serializes the calls of one plugin. A worker
+// answers one call at a time on a single stream, so two callers sharing it
+// would read each other's replies and hostcalls.
+func (m *Manager) callLock(pluginID string) *sync.Mutex {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	lock := m.callLocks[pluginID]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		m.callLocks[pluginID] = lock
+	}
+	return lock
+}
+
 // run performs one plugin call with failure accounting around it.
 func (m *Manager) run(ctx context.Context, pluginID string, kind model.PluginKind, fn string, netAllowed netTarget, cfg json.RawMessage, build func(manifest.Manifest) (map[string]any, error)) (json.RawMessage, error) {
+	lock := m.callLock(pluginID)
+	lock.Lock()
+	defer lock.Unlock()
+
 	record, err := m.st.GetPlugin(ctx, pluginID)
 	if err != nil {
 		return nil, fmt.Errorf("runtime: plugin %s: %w", pluginID, err)
@@ -312,11 +333,15 @@ func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest
 		switch env.Type {
 		case ipc.TypeResult:
 			if env.ID != id {
+				// The stream no longer lines up with this call, so the worker
+				// cannot be trusted for the next one either.
+				m.dropWorker(pluginID)
 				return nil, fmt.Errorf("runtime: unexpected reply id %d", env.ID)
 			}
 			return env.Value, nil
 		case ipc.TypeError:
 			if env.ID != id {
+				m.dropWorker(pluginID)
 				return nil, fmt.Errorf("runtime: unexpected error id %d", env.ID)
 			}
 			return nil, fmt.Errorf("plugin error: %s", env.Message)
