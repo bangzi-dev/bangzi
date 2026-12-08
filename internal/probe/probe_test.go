@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/bangzi-dev/bangzi/internal/db"
 	"github.com/bangzi-dev/bangzi/internal/model"
 	"github.com/bangzi-dev/bangzi/internal/scheduler"
+	"github.com/bangzi-dev/bangzi/internal/secrets"
 	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
@@ -377,4 +379,49 @@ func TestSameSpecComparesConfig(t *testing.T) {
 
 func writeFile(path, content string) error {
 	return os.WriteFile(path, []byte(content), 0o640)
+}
+
+func TestProbeConfigCarriesStoredPluginSecrets(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+
+	key := make([]byte, secrets.KeySize)
+	for i := range key {
+		key[i] = byte(i + 5)
+	}
+	cipher, err := secrets.NewCipher(key)
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	srv := httptest.NewServer(NewServer(h.cfg, h.store, h.sched, secrets.NewResolver(h.store, cipher), "test", nil).Handler())
+	t.Cleanup(srv.Close)
+
+	monitorID, err := h.store.CreateMonitor(ctx, model.Monitor{
+		Name: "redis", Kind: model.KindPlugin, PluginID: "check-redis", Target: "127.0.0.1:9",
+		Config:      json.RawMessage(`{"mode":"ping"}`),
+		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+		ProbeIDs: []string{h.probe.ID}, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("create monitor: %v", err)
+	}
+	sealed, err := cipher.Encrypt("s3cret", secrets.AAD(store.SecretOwnerMonitor, monitorID, "password"))
+	if err != nil {
+		t.Fatalf("Encrypt: %v", err)
+	}
+	if err := h.store.ApplyConfigSecrets(ctx, store.SecretOwnerMonitor, monitorID, map[string]string{"password": sealed}, nil); err != nil {
+		t.Fatalf("ApplyConfigSecrets: %v", err)
+	}
+
+	client := NewClient(srv.URL, h.token, nil)
+	cfg, err := client.Config(ctx)
+	if err != nil {
+		t.Fatalf("Config: %v", err)
+	}
+	if len(cfg.Monitors) != 1 {
+		t.Fatalf("monitors = %+v", cfg.Monitors)
+	}
+	if !strings.Contains(string(cfg.Monitors[0].Config), "s3cret") {
+		t.Fatalf("the probe must receive the secret, got %s", cfg.Monitors[0].Config)
+	}
 }

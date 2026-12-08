@@ -26,6 +26,7 @@ import (
 	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
 	"github.com/bangzi-dev/bangzi/internal/plugin/runtime"
 	"github.com/bangzi-dev/bangzi/internal/scheduler"
+	"github.com/bangzi-dev/bangzi/internal/secrets"
 	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
@@ -93,6 +94,7 @@ type env struct {
 	store   *store.Store
 	manager *runtime.Manager
 	sched   *scheduler.Scheduler
+	cipher  *secrets.Cipher
 }
 
 func newEnv(t *testing.T, pluginIDs ...string) *env {
@@ -140,8 +142,31 @@ func newEnv(t *testing.T, pluginIDs ...string) *env {
 	}
 	t.Cleanup(manager.Close)
 
-	sched := scheduler.New(st, checker.NewRegistry(), nil, manager, scheduler.Options{})
-	return &env{cfg: cfg, store: st, manager: manager, sched: sched}
+	key := make([]byte, secrets.KeySize)
+	for i := range key {
+		key[i] = byte(i + 11)
+	}
+	cipher, err := secrets.NewCipher(key)
+	if err != nil {
+		t.Fatalf("new cipher: %v", err)
+	}
+
+	sched := scheduler.New(st, checker.NewRegistry(), nil, manager, scheduler.Options{
+		Secrets: secrets.NewResolver(st, cipher),
+	})
+	return &env{cfg: cfg, store: st, manager: manager, sched: sched, cipher: cipher}
+}
+
+// sealSecret stores one encrypted configuration value the way the API does.
+func sealSecret(t *testing.T, e *env, ownerType string, ownerID int64, key, value string) {
+	t.Helper()
+	ciphertext, err := e.cipher.Encrypt(value, secrets.AAD(ownerType, ownerID, key))
+	if err != nil {
+		t.Fatalf("encrypt: %v", err)
+	}
+	if err := e.store.ApplyConfigSecrets(context.Background(), ownerType, ownerID, map[string]string{key: ciphertext}, nil); err != nil {
+		t.Fatalf("ApplyConfigSecrets: %v", err)
+	}
 }
 
 func copyDir(source, target string) error {
@@ -342,6 +367,26 @@ func TestRedisCheckPluginAuthenticates(t *testing.T) {
 	server := startFakeRedis(t, true, "s3cret")
 	monitor := createPluginMonitor(t, e, "check-redis", server.addr(),
 		json.RawMessage(`{"mode":"ping","password":"s3cret"}`))
+
+	if err := e.sched.TriggerNow(context.Background(), monitor.ID); err != nil {
+		t.Fatalf("TriggerNow: %v", err)
+	}
+	state, err := e.store.GetMonitorState(context.Background(), monitor.ID, model.LocalProbeID)
+	if err != nil {
+		t.Fatalf("GetMonitorState: %v", err)
+	}
+	if state.Status != model.StatusUp {
+		t.Fatalf("expected authentication to succeed, got %s: %s", state.Status, state.LastMessage)
+	}
+}
+
+func TestRedisCheckPluginAuthenticatesFromAnEncryptedSecret(t *testing.T) {
+	e := newEnv(t, "check-redis")
+	server := startFakeRedis(t, true, "s3cret")
+	// The password lives outside the configuration document, exactly as the
+	// API stores it, and the scheduler has to merge it back in for the plugin.
+	monitor := createPluginMonitor(t, e, "check-redis", server.addr(), json.RawMessage(`{"mode":"ping"}`))
+	sealSecret(t, e, store.SecretOwnerMonitor, monitor.ID, "password", "s3cret")
 
 	if err := e.sched.TriggerNow(context.Background(), monitor.ID); err != nil {
 		t.Fatalf("TriggerNow: %v", err)
