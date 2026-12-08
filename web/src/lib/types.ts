@@ -1,5 +1,7 @@
 export type MonitorKind = "http" | "tcp" | "icmp" | "dns" | "push" | "plugin";
 
+export type SecretState = "set" | "unreadable";
+
 export type Monitor = {
   id: number;
   name: string;
@@ -15,11 +17,13 @@ export type Monitor = {
   probeIds: string[];
   tags: string[];
   enabled: boolean;
+  /** The state of each stored secret path; the values themselves never come back. */
+  secrets?: Record<string, SecretState>;
   createdAt: string;
   updatedAt: string;
 };
 
-export type MonitorInput = Omit<Monitor, "id" | "createdAt" | "updatedAt">;
+export type MonitorInput = Omit<Monitor, "id" | "createdAt" | "updatedAt" | "secrets">;
 
 export type CheckStatus = "pending" | "up" | "down";
 
@@ -77,11 +81,13 @@ export type Channel = {
   pluginId?: string;
   config: Record<string, unknown>;
   enabled: boolean;
+  /** The state of each stored secret path; the values themselves never come back. */
+  secrets?: Record<string, SecretState>;
   createdAt: string;
   updatedAt: string;
 };
 
-export type ChannelInput = Omit<Channel, "id" | "createdAt" | "updatedAt">;
+export type ChannelInput = Omit<Channel, "id" | "createdAt" | "updatedAt" | "secrets">;
 
 export type PluginKind = "notifier" | "check" | "theme";
 export type PluginSource = "official" | "community" | "local";

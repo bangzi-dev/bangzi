@@ -1,6 +1,5 @@
 import { Plus, X } from "lucide-react";
-import type { FieldError, FormField, FormValues, JsonSchema } from "@/lib/schema-form";
-import { fieldsFromSchema } from "@/lib/schema-form";
+import type { FieldError, FormField, FormValues } from "@/lib/schema-form";
 import type { TranslationKey } from "@/lib/i18n";
 import { useI18n } from "@/lib/use-i18n";
 import { Field, FieldDescription, FieldError as FieldErrorMessage, FieldLabel } from "./ui/field";
@@ -170,26 +169,42 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
   }
 
   const numeric = field.type === "number" || field.type === "integer";
+  // A blank secret keeps the stored one, null drops it, and a value replaces it.
+  const secretKept = field.secret && field.configured === "set" && (value === undefined || value === "");
+  const secretCleared = field.secret && value === null;
+  const secretDescription = secretCleared
+    ? t("form.secretCleared")
+    : field.secret && field.configured === "unreadable"
+      ? t("form.secretUnreadable")
+      : description;
+
   return (
     <Field>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input
-        id={id}
-        type={field.secret ? "password" : numeric ? "number" : "text"}
-        value={value === undefined || value === null ? "" : String(value)}
-        aria-invalid={Boolean(error)}
-        autoComplete={field.secret ? "new-password" : undefined}
-        onChange={(event) => onChange(field.path, event.target.value)}
-      />
+      <div className="flex items-center gap-1.5">
+        <Input
+          id={id}
+          type={field.secret ? "password" : numeric ? "number" : "text"}
+          value={value === undefined || value === null ? "" : String(value)}
+          placeholder={secretKept ? t("form.secretConfigured") : undefined}
+          aria-invalid={Boolean(error)}
+          autoComplete={field.secret ? "new-password" : undefined}
+          onChange={(event) => onChange(field.path, event.target.value)}
+        />
+        {secretKept ? (
+          <Button type="button" variant="ghost" size="sm" onClick={() => onChange(field.path, null)}>
+            {t("form.secretClear")}
+          </Button>
+        ) : null}
+      </div>
 
-      { error ? <FieldErrorMessage>{error}</FieldErrorMessage> : description ? <FieldDescription>{description}</FieldDescription> : null}
+      { error ? <FieldErrorMessage>{error}</FieldErrorMessage> : secretDescription ? <FieldDescription>{secretDescription}</FieldDescription> : null}
     </Field>
   );
 }
 
-export function SchemaForm({ schema, values, errors, onChange, idPrefix }: Omit<ControlProps, "field"> & { schema?: JsonSchema }) {
+export function SchemaForm({ fields, values, errors, onChange, idPrefix }: Omit<ControlProps, "field"> & { fields: FormField[] }) {
   const { t } = useI18n();
-  const fields = fieldsFromSchema(schema);
   if (fields.length === 0) {
     return <p className="text-xs text-muted-foreground">{t("form.noFields")}</p>;
   }

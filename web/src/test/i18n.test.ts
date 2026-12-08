@@ -28,6 +28,10 @@ test("every key resolves to a non-empty string in both languages", () => {
     "plugins.permissions",
     "settings.probeToken",
     "form.secretHint",
+    "form.secretConfigured",
+    "form.secretClear",
+    "form.secretCleared",
+    "form.secretUnreadable",
   ] as const;
   for (const key of keys) {
     expect(translate("en", key).length).toBeGreaterThan(0);

@@ -138,19 +138,54 @@ test("builds a nested config, coercing numbers and dropping empty numerics", () 
     extra: '{"a":1}',
     mystery: "",
   });
+  // A blank secret is left out so the API keeps what is stored.
   expect(config).toEqual({
     url: "https://example.test",
-    token: "",
     retries: 4,
     secure: false,
     mode: "fast",
     hosts: ["a.example", "b.example"],
     tags: [{ key: "x" }],
-    auth: { user: "ops", pass: "" },
+    auth: { user: "ops" },
     extra: { a: 1 },
   });
   expect(config).not.toHaveProperty("ratio");
   expect(config).not.toHaveProperty("mystery");
+  expect(config).not.toHaveProperty("token");
+});
+
+test("marks writeOnly fields as secret and reports the stored state", () => {
+  const fields = fieldsFromSchema(schema, { token: "set", "auth.pass": "unreadable" });
+  const byPath = new Map(fields.map((field) => [field.path, field]));
+  expect(byPath.get("token")?.configured).toBe("set");
+  const auth = byPath.get("auth");
+  expect(auth?.fields?.find((field) => field.path === "auth.pass")?.configured).toBe("unreadable");
+
+  const writeOnly = fieldsFromSchema({ type: "object", properties: { pass: { type: "string", writeOnly: true } } });
+  expect(writeOnly[0]?.secret).toBe(true);
+});
+
+test("a stored secret satisfies a required field until it is cleared", () => {
+  const fields = fieldsFromSchema(schema, { token: "set", "auth.pass": "set" });
+  expect(validateFields(fields, { url: "https://example.test", token: "", "auth.user": "ops", "auth.pass": "" })).toEqual({});
+  expect(validateFields(fields, { url: "https://example.test", token: null, "auth.user": "ops", "auth.pass": "" })).toEqual({
+    token: "required",
+  });
+});
+
+test("an unreadable secret has to be entered again", () => {
+  const fields = fieldsFromSchema(schema, { token: "unreadable" });
+  expect(validateFields(fields, { url: "https://example.test", token: "", "auth.user": "ops" })).toEqual({ token: "required" });
+});
+
+test("builds a config that replaces, clears or keeps each secret", () => {
+  const fields = fieldsFromSchema(schema, { token: "set", "auth.pass": "set" });
+  const config = buildConfig(fields, { url: "https://example.test", token: "fresh", "auth.user": "ops", "auth.pass": null });
+  expect(config).toEqual({
+    url: "https://example.test",
+    token: "fresh",
+    auth: { user: "ops", pass: null },
+  });
 });
 
 test("does not let a schema property named __proto__ reach the prototype chain", () => {

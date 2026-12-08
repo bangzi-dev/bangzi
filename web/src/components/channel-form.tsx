@@ -70,7 +70,7 @@ export function ChannelForm({
   );
 
   const schema = type === "plugin" ? (pluginDetail.data?.configSchema ?? pluginDetail.data?.manifest.configSchema) : undefined;
-  const fields = useMemo(() => fieldsFromSchema(schema), [schema]);
+  const fields = useMemo(() => fieldsFromSchema(schema, channel?.secrets), [schema, channel?.secrets]);
 
   useEffect(() => {
     setPluginValues(valuesFromConfig(fields, channel?.config));
@@ -262,7 +262,7 @@ export function ChannelForm({
                   <>
                     <h4 className="text-xs font-medium">{t("channels.pluginConfig")}</h4>
                     <SchemaForm
-                      schema={schema}
+                      fields={fields}
                       values={pluginValues}
                       errors={pluginErrors}
                       idPrefix="channel-config"

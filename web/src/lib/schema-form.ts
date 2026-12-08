@@ -13,11 +13,16 @@ export type FormField = {
   enum?: Array<string | number>;
   default?: unknown;
   secret: boolean;
+  /** Whether a value is already stored for a secret, and whether it can be read. */
+  configured?: "set" | "unreadable";
   itemType?: FieldType;
   fields?: FormField[];
 };
 
 export type FormValues = Record<string, unknown>;
+
+/** The state the API reports for each stored secret path. */
+export type SecretStates = Record<string, "set" | "unreadable">;
 
 export type JsonSchema = Record<string, unknown>;
 
@@ -61,7 +66,7 @@ function fieldType(schema: JsonSchema): FieldType {
   return "json";
 }
 
-function toField(name: string, path: string, raw: unknown, required: boolean): FormField {
+function toField(name: string, path: string, raw: unknown, required: boolean, secrets: SecretStates): FormField {
   const schema = isRecord(raw) ? raw : {};
   const type = fieldType(schema);
   const field: FormField = {
@@ -70,8 +75,9 @@ function toField(name: string, path: string, raw: unknown, required: boolean): F
     type,
     title: typeof schema.title === "string" && schema.title.length > 0 ? schema.title : humanize(name),
     required,
-    secret: schema.format === "password",
+    secret: schema.format === "password" || schema.writeOnly === true,
   };
+  if (field.secret && secrets[path]) field.configured = secrets[path];
   if (typeof schema.description === "string" && schema.description.length > 0) field.description = schema.description;
   if (Array.isArray(schema.enum)) {
     const options = schema.enum.filter((value): value is string | number => typeof value === "string" || typeof value === "number");
@@ -83,17 +89,17 @@ function toField(name: string, path: string, raw: unknown, required: boolean): F
     const properties = isRecord(schema.properties) ? schema.properties : {};
     const nested = Array.isArray(schema.required) ? schema.required.filter((value): value is string => typeof value === "string") : [];
     field.fields = Object.entries(properties).map(([childName, childSchema]) =>
-      toField(childName, `${path}.${childName}`, childSchema, nested.includes(childName)),
+      toField(childName, `${path}.${childName}`, childSchema, nested.includes(childName), secrets),
     );
   }
   return field;
 }
 
-export function fieldsFromSchema(schema: JsonSchema | undefined): FormField[] {
+export function fieldsFromSchema(schema: JsonSchema | undefined, secrets: SecretStates = {}): FormField[] {
   if (!schema || !isRecord(schema.properties)) return [];
   const properties = schema.properties;
   const required = Array.isArray(schema.required) ? schema.required.filter((value): value is string => typeof value === "string") : [];
-  return Object.entries(properties).map(([name, raw]) => toField(name, name, raw, required.includes(name)));
+  return Object.entries(properties).map(([name, raw]) => toField(name, name, raw, required.includes(name), secrets));
 }
 
 function isEmpty(value: unknown): boolean {
@@ -144,6 +150,10 @@ export function valuesFromConfig(fields: FormField[], config: Record<string, unk
 
 function validateField(field: FormField, value: unknown): FieldError | undefined {
   if (field.type === "object") return undefined;
+  // A blank secret keeps what is stored, so it only fails when nothing is
+  // stored or when the stored value can no longer be read.
+  if (field.secret && isEmpty(value) && value !== null && field.configured === "set") return undefined;
+  if (field.secret && isEmpty(value) && value !== null && field.configured === "unreadable") return "required";
   if (field.required && isEmpty(value)) return "required";
   if (isEmpty(value)) return undefined;
   if (field.type === "number" || field.type === "integer") {
@@ -201,6 +211,14 @@ export function buildConfig(fields: FormField[], values: FormValues): Record<str
     if (field.type === "object") {
       const nested = buildConfig(field.fields ?? [], values);
       if (Object.keys(nested).length > 0) assign(root, field.name, nested);
+      continue;
+    }
+    if (field.secret) {
+      // Absent keeps the stored secret and null clears it, which is exactly
+      // what the API reads from the submitted document.
+      const raw = values[field.path];
+      if (raw === null) assign(root, field.name, null);
+      else if (typeof raw === "string" && raw !== "") assign(root, field.name, raw);
       continue;
     }
     const value = coerce(field, values[field.path]);

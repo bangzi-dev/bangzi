@@ -104,7 +104,7 @@ export function MonitorForm({
     return pluginDetail.data?.configSchema ?? pluginDetail.data?.manifest.configSchema;
   }, [kind, t, pluginDetail.data]);
 
-  const fields = useMemo(() => fieldsFromSchema(schema), [schema]);
+  const fields = useMemo(() => fieldsFromSchema(schema, monitor?.secrets), [schema, monitor?.secrets]);
 
   useEffect(() => {
     setConfigValues(valuesFromConfig(fields, monitor?.config));
@@ -282,7 +282,7 @@ export function MonitorForm({
               <div className="space-y-2">
                 <h4 className="text-xs font-medium">{t("monitors.config")}</h4>
                 <SchemaForm
-                  schema={schema}
+                  fields={fields}
                   values={configValues}
                   errors={configErrors}
                   idPrefix="monitor-config"
