@@ -40,7 +40,7 @@ func TestPluginErrorsAreRedactedBeforeTheyAreStoredOrReturned(t *testing.T) {
 	if strings.Contains(record.LastError, "hunter2secret") {
 		t.Fatalf("the stored error leaks the secret: %q", record.LastError)
 	}
-	if record.FailureCount != 1 {
-		t.Fatalf("a plugin fault must still be counted: %+v", record)
+	if record.LastError == "" {
+		t.Fatal("the operator still needs the redacted reason")
 	}
 }

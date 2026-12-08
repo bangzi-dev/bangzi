@@ -59,16 +59,19 @@ func (e *VerdictError) Error() string { return e.msg }
 
 func verdictError(message string) error { return &VerdictError{msg: "plugin error: " + message} }
 
-// notMeasured marks everything except a plugin verdict as "no check happened".
-func notMeasured(err error) error {
-	if err == nil {
-		return nil
-	}
+func isVerdict(err error) bool {
 	var verdict *VerdictError
-	if errors.As(err, &verdict) {
+	return errors.As(err, &verdict)
+}
+
+// notMeasured marks everything except a plugin verdict as "no check happened".
+// The cause stays in the chain: ErrPluginDisabled and the store sentinels mean
+// something to the callers, and marking the check unmeasured must not erase them.
+func notMeasured(err error) error {
+	if err == nil || isVerdict(err) {
 		return err
 	}
-	return fmt.Errorf("%w: %v", model.ErrCheckNotPerformed, err)
+	return fmt.Errorf("%w: %w", model.ErrCheckNotPerformed, err)
 }
 
 // pluginIDPattern mirrors the manifest id rule so a stored id can never be used to escape the plugins directory.
@@ -319,7 +322,14 @@ func (m *Manager) run(ctx context.Context, pluginID string, kind model.PluginKin
 
 	value, err := m.invoke(ctx, pluginID, dir, man, fn, args, netAllowed, cfg, redactor)
 	if err != nil {
-		return nil, m.fail(pluginID, redactError(redactor, err))
+		redacted := redactError(redactor, err)
+		if isVerdict(err) {
+			// The plugin did its job and reported a target that is unreachable
+			// or refusing us. Fusing it off for an outage it did not cause
+			// would silence every monitor that shares it.
+			return nil, m.report(pluginID, redacted)
+		}
+		return nil, m.fail(pluginID, redacted)
 	}
 	m.succeed(pluginID)
 	return value, nil

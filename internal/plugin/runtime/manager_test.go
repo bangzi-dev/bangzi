@@ -184,8 +184,8 @@ module.exports = { notify: function () { throw new Error("boom from plugin"); } 
 	}
 
 	record, _ := f.st.GetPlugin(context.Background(), "bad-notifier")
-	if record.FailureCount != 1 || record.LastError == "" {
-		t.Fatalf("failure accounting: %+v", record)
+	if record.FailureCount != 0 || record.LastError == "" {
+		t.Fatalf("a destination refusing us is not a plugin fault: %+v", record)
 	}
 }
 
@@ -249,30 +249,58 @@ module.exports = {
 	}
 }
 
-func TestFailuresDisablePlugin(t *testing.T) {
+// A plugin the host cannot run at all is the case the fuse exists for.
+func TestBrokenPluginInstallTripsTheFuse(t *testing.T) {
 	f := newFixture(t)
-	f.install(t, "flaky", model.PluginNotifier, notifierManifest("flaky", []string{"allowed.test"}, 5000), `
-module.exports = { notify: function () { throw new Error("always down"); } };`)
+	dir := f.install(t, "broken", model.PluginCheck, checkManifest("broken", 5000, `{"type": "object"}`),
+		`module.exports = { check: function () { return "not an outcome"; } };`)
+	if err := os.Remove(filepath.Join(dir, "index.js")); err != nil {
+		t.Fatalf("remove entry: %v", err)
+	}
 
 	for i := 1; i <= MaxConsecutiveFailures; i++ {
-		if err := f.m.Notify(context.Background(), "flaky", testEvent(), json.RawMessage(`{}`)); err == nil {
-			t.Fatalf("call %d must fail", i)
+		_, err := f.m.Check(context.Background(), "broken", "127.0.0.1:9", json.RawMessage(`{}`))
+		if !errors.Is(err, model.ErrCheckNotPerformed) {
+			t.Fatalf("call %d must fail as an unmeasured check, got %v", i, err)
 		}
-		record, _ := f.st.GetPlugin(context.Background(), "flaky")
+		record, _ := f.st.GetPlugin(context.Background(), "broken")
 		if record.FailureCount != i {
-			t.Fatalf("after %d failures the count is %d", i, record.FailureCount)
+			t.Fatalf("after %d faults the count is %d", i, record.FailureCount)
 		}
 	}
 
-	record, _ := f.st.GetPlugin(context.Background(), "flaky")
+	record, _ := f.st.GetPlugin(context.Background(), "broken")
 	if record.Enabled {
-		t.Fatalf("the plugin must be disabled after %d failures: %+v", MaxConsecutiveFailures, record)
+		t.Fatalf("the plugin must be disabled after %d faults: %+v", MaxConsecutiveFailures, record)
 	}
-	if !strings.Contains(record.LastError, "always down") {
-		t.Fatalf("last error = %q", record.LastError)
-	}
-	if err := f.m.Notify(context.Background(), "flaky", testEvent(), json.RawMessage(`{}`)); !errors.Is(err, ErrPluginDisabled) {
+	if _, err := f.m.Check(context.Background(), "broken", "127.0.0.1:9", json.RawMessage(`{}`)); !errors.Is(err, ErrPluginDisabled) {
 		t.Fatalf("a disabled plugin must not run, got %v", err)
+	}
+}
+
+// A plugin that reports an unreachable target did its job. Fusing it off would
+// take every monitor sharing it down with it, and leave them down after the
+// service recovers.
+func TestTargetOutageDoesNotTripTheFuse(t *testing.T) {
+	f := newFixture(t)
+	f.install(t, "outage", model.PluginCheck, checkManifest("outage", 5000, `{"type": "object"}`),
+		`module.exports = { check: function () { throw new Error("connection refused"); } };`)
+
+	for i := 0; i <= MaxConsecutiveFailures; i++ {
+		if _, err := f.m.Check(context.Background(), "outage", "127.0.0.1:9", json.RawMessage(`{}`)); err == nil {
+			t.Fatal("a plugin that reports the target unreachable must fail the check")
+		}
+	}
+
+	record, err := f.st.GetPlugin(context.Background(), "outage")
+	if err != nil {
+		t.Fatalf("GetPlugin: %v", err)
+	}
+	if !record.Enabled || record.FailureCount != 0 {
+		t.Fatalf("an outage is not the plugin's fault: %+v", record)
+	}
+	if !strings.Contains(record.LastError, "connection refused") {
+		t.Errorf("last error = %q, want the reason the operator has to see", record.LastError)
 	}
 }
 
