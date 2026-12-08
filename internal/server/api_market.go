@@ -1,9 +1,28 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"strings"
+
+	"github.com/bangzi-dev/bangzi/internal/plugin/market"
 )
+
+// writeMarketError reports a market failure, keeping the classification a
+// typed index error carries. The bare {"error": ...} envelope is all a browser
+// can act on otherwise, and it turns two candidate URLs into a wall of text.
+func writeMarketError(w http.ResponseWriter, status int, err error) {
+	var indexErr *market.IndexError
+	if !errors.As(err, &indexErr) {
+		writeError(w, status, err.Error())
+		return
+	}
+	writeJSON(w, status, map[string]any{
+		"error":    err.Error(),
+		"code":     string(indexErr.Code),
+		"attempts": indexErr.Attempts,
+	})
+}
 
 func (s *Server) handleBrowseMarket(w http.ResponseWriter, r *http.Request) {
 	service, ok := requireService(w, s.deps.Market, "the plugin market")
@@ -12,7 +31,7 @@ func (s *Server) handleBrowseMarket(w http.ResponseWriter, r *http.Request) {
 	}
 	view, err := service.Browse(r.Context())
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeMarketError(w, http.StatusBadGateway, err)
 		return
 	}
 	if view.Plugins == nil {
@@ -41,7 +60,7 @@ func (s *Server) handleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 
 	result, err := service.Install(r.Context(), body.ID, body.Version)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeMarketError(w, http.StatusBadGateway, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, result)
@@ -66,7 +85,7 @@ func (s *Server) handleUpgradePlugin(w http.ResponseWriter, r *http.Request) {
 
 	result, err := service.Upgrade(r.Context(), body.ID)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeMarketError(w, http.StatusBadGateway, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -91,7 +110,7 @@ func (s *Server) handleRollbackPlugin(w http.ResponseWriter, r *http.Request) {
 
 	result, err := service.Rollback(r.Context(), body.ID)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeMarketError(w, http.StatusBadGateway, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)

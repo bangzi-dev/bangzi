@@ -1,6 +1,7 @@
 import { Download, ExternalLink, RotateCcw, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Chip } from "@/components/chip";
+import { MarketError } from "@/components/market-error";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { Panel } from "@/components/panel";
 import {
@@ -22,6 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import type { TranslationKey } from "@/lib/i18n";
+import { classifyMarketError, describeMarketFailure } from "@/lib/market-error";
 import type { MarketEntry, PluginInfo } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
@@ -31,6 +33,21 @@ import { DANGER_ACTION } from "@/lib/styles";
 
 const KINDS = ["notifier", "check", "theme"] as const;
 const ALL_KINDS = "all";
+
+type Translate = (key: TranslationKey, params?: Record<string, string | number>) => string;
+
+// A market failure carries the addresses the server tried, which is noise in a
+// toast; the grouped sentence says what to do next instead. Anything without
+// that classification — a rejected manifest, a disabled toggle — keeps its own
+// message.
+function reportFailure(t: Translate, cause: unknown) {
+  const failure = classifyMarketError(cause);
+  if (failure.attempts.length === 0) {
+    toast.error(errorMessage(cause));
+    return;
+  }
+  toast.error(t("plugins.marketError.title"), { description: describeMarketFailure(t, failure) });
+}
 
 function kindLabel(t: (key: TranslationKey) => string, kind: string): string {
   return (KINDS as readonly string[]).includes(kind) ? t(`plugins.kind.${kind}` as TranslationKey) : kind;
@@ -80,7 +97,7 @@ function DetailDialog({
       onChanged();
       detail.reload();
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      reportFailure(t, cause);
     } finally {
       setBusy(false);
     }
@@ -226,7 +243,7 @@ export function PluginsPage() {
       setInstalling(null);
       reloadAll();
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      reportFailure(t, cause);
     } finally {
       setBusy(false);
     }
@@ -239,7 +256,7 @@ export function PluginsPage() {
       toast(t("plugins.upgraded"));
       reloadAll();
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      reportFailure(t, cause);
     } finally {
       setBusy(false);
     }
@@ -396,9 +413,9 @@ export function PluginsPage() {
             </Select>
           </div>
 
-          {market.error ? <ErrorBlock error={market.error} onRetry={market.reload} /> : null}
+          {market.error ? <MarketError error={market.error} onRetry={market.reload} /> : null}
           {market.loading && !market.data ? <LoadingBlock rows={4} /> : null}
-          {market.data ? (
+          {!market.error && market.data ? (
             entries.length === 0 ? (
               <EmptyBlock message={t("plugins.noMarket")} />
             ) : (

@@ -5,7 +5,6 @@ package market
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -59,47 +58,61 @@ func NewIndexClient(httpClient *http.Client, urls ...string) *IndexClient {
 // URLs reports the addresses the client will try.
 func (c *IndexClient) URLs() []string { return append([]string(nil), c.urls...) }
 
-// Fetch downloads and parses the index.
+// Fetch downloads and parses the index. On failure it returns an *IndexError
+// carrying a per-address reason, which is what lets the UI tell a wrong index
+// URL apart from a server with no network.
 func (c *IndexClient) Fetch(ctx context.Context) (Index, error) {
 	if len(c.urls) == 0 {
-		return Index{}, fmt.Errorf("no plugin index URL is configured")
+		return Index{}, &IndexError{Code: ReasonNotConfigured}
 	}
 
-	var failures []string
+	var attempts []IndexAttempt
+	var details []string
+	var primary error
 	for _, url := range c.urls {
-		index, err := c.fetchOne(ctx, url)
-		if err == nil {
+		index, failure := c.fetchOne(ctx, url)
+		if failure == nil {
 			return index, nil
 		}
-		failures = append(failures, fmt.Sprintf("%s: %v", url, err))
+		attempts = append(attempts, failure.attempt(url))
+		details = append(details, url+": "+failure.Error())
+		if primary == nil {
+			primary = failure
+		}
 	}
-	return Index{}, fmt.Errorf("could not load the plugin index (%s)", strings.Join(failures, "; "))
+
+	return Index{}, &IndexError{
+		Code:     attempts[0].Reason,
+		Attempts: attempts,
+		detail:   strings.Join(details, "; "),
+		err:      primary,
+	}
 }
 
-func (c *IndexClient) fetchOne(ctx context.Context, url string) (Index, error) {
+func (c *IndexClient) fetchOne(ctx context.Context, url string) (Index, *fetchError) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return Index{}, err
+		return Index{}, &fetchError{reason: ReasonRequest, err: err}
 	}
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return Index{}, err
+		return Index{}, &fetchError{reason: classifyTransport(ctx, err), err: err}
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return Index{}, fmt.Errorf("status %d", resp.StatusCode)
+		return Index{}, &fetchError{reason: reasonForStatus(resp.StatusCode), status: resp.StatusCode}
 	}
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxIndexBytes))
 	if err != nil {
-		return Index{}, err
+		return Index{}, &fetchError{reason: ReasonRead, err: err}
 	}
 
 	var index Index
 	if err := json.Unmarshal(payload, &index); err != nil {
-		return Index{}, fmt.Errorf("parse index: %w", err)
+		return Index{}, &fetchError{reason: ReasonParse, err: err}
 	}
 	return index, nil
 }

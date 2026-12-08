@@ -7,6 +7,7 @@ import type {
   Incident,
   InstallResult,
   Market,
+  MarketAttempt,
   Monitor,
   MonitorInput,
   PluginDetail,
@@ -24,13 +25,25 @@ const BASE = "/api/v1";
 // The SPA listens for this so an expired session bounces the user to the login screen from any page.
 export const UNAUTHORIZED_EVENT = "bangzi:unauthorized";
 
-class ApiError extends Error {
-  readonly status: number;
+type ApiFailure = {
+  message: string;
+  code?: string;
+  attempts?: MarketAttempt[];
+};
 
-  constructor(message: string, status: number) {
-    super(message);
+export class ApiError extends Error {
+  readonly status: number;
+  // code and attempts are the classification the market routes add to the
+  // error envelope; every other endpoint leaves them empty.
+  readonly code?: string;
+  readonly attempts?: MarketAttempt[];
+
+  constructor(failure: ApiFailure, status: number) {
+    super(failure.message);
     this.name = "ApiError";
     this.status = status;
+    this.code = failure.code;
+    this.attempts = failure.attempts;
   }
 }
 
@@ -47,17 +60,33 @@ function query(params?: Query): string {
   return encoded ? `?${encoded}` : "";
 }
 
-async function readError(response: Response): Promise<string> {
+function asAttempts(value: unknown): MarketAttempt[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const attempts = value.filter(
+    (item): item is MarketAttempt =>
+      Boolean(item) &&
+      typeof item === "object" &&
+      typeof (item as MarketAttempt).url === "string" &&
+      typeof (item as MarketAttempt).reason === "string",
+  );
+  return attempts.length > 0 ? attempts : undefined;
+}
+
+async function readFailure(response: Response): Promise<ApiFailure> {
+  const fallback: ApiFailure = { message: `HTTP ${response.status}` };
+  let body: unknown;
   try {
-    const body: unknown = await response.json();
-    if (body && typeof body === "object" && "error" in body) {
-      const message = (body as { error: unknown }).error;
-      if (typeof message === "string" && message.length > 0) return message;
-    }
+    body = await response.json();
   } catch {
     // A non-JSON error body (proxy, panic) still deserves a readable fallback.
+    return fallback;
   }
-  return `HTTP ${response.status}`;
+  if (!body || typeof body !== "object") return fallback;
+
+  const record = body as { error?: unknown; code?: unknown; attempts?: unknown };
+  const message = typeof record.error === "string" && record.error.length > 0 ? record.error : fallback.message;
+  const code = typeof record.code === "string" && record.code.length > 0 ? record.code : undefined;
+  return { message, code, attempts: asAttempts(record.attempts) };
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -65,7 +94,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body !== undefined) headers.set("Content-Type", "application/json");
   const response = await fetch(`${BASE}/${path}`, { ...init, headers, credentials: "include" });
   if (response.status === 401) window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
-  if (!response.ok) throw new ApiError(await readError(response), response.status);
+  if (!response.ok) throw new ApiError(await readFailure(response), response.status);
   if (response.status === 204) return undefined as T;
   // Endpoints such as the manual check answer 202 with no body, so an empty
   // payload must not be handed to JSON.parse.

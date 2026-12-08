@@ -141,6 +141,13 @@ export type MarketEntry = {
   updateAvailable: boolean;
 };
 
+// One address the server tried when it could not load the market index.
+export type MarketAttempt = {
+  url: string;
+  reason: string;
+  status?: number;
+};
+
 export type Market = {
   plugins: MarketEntry[];
   indexUrl: string;
