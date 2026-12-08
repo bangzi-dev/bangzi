@@ -156,6 +156,7 @@ Bare `make` lists the targets and `make -n <target>` shows what one would run.
 | `run` | `make run ADDR=127.0.0.1:8080 DATA=./data` serves in the foreground; Ctrl-C stops it. |
 | `run-bg` | `make run-bg` serves in the background, records the pid in `.bangzi.pid`, logs to `.bangzi.log`, and fails if nothing answered. `DEV_AUTOLOGIN=1` drops the login screen. |
 | `stop` | `make stop` stops the pid in `.bangzi.pid` only, so it cannot reach another instance. |
+| `stop-all` | `make stop-all` stops every `bangzi serve` on the machine, including other worktrees'. |
 | `market-index` | `make market-index URL=https://example.com/registry.json` logs in and changes the market index URL, leaving the other settings alone. |
 | `market-failures` | `make market-failures URLS="url1 url2"` prints the error envelope for each index URL; the default set covers 404, DNS and a refused port. |
 

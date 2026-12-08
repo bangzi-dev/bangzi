@@ -33,7 +33,7 @@ export ADDR API DATA BIN PID LOG COOKIE ADMIN_USER ADMIN_PASS URL URLS DEV_PASSW
 # `make run ADDR=0.0.0.0:8080 DEV_PASSWORD=` to opt out of both conveniences.
 DEV_ENV := BANGZI_DEV_PASSWORD=$(DEV_PASSWORD) BANGZI_DEV_AUTOLOGIN=$(DEV_AUTOLOGIN)
 
-.PHONY: help web embed build check ci image run run-bg stop market-index market-failures
+.PHONY: help web embed build check ci image run run-bg stop stop-all market-index market-failures
 
 help: ## List the available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9_-]+:.*## / {printf "  %-17s %s\n", $$1, $$2}' Makefile
@@ -108,6 +108,21 @@ stop: ## Stop the instance that run-bg started
 	else \
 		echo "no $(PID); nothing to stop"; \
 	fi
+
+# The bracket in the pattern keeps pgrep from matching the shell that runs this
+# recipe, whose command line contains the same text. Other worktrees keep a stale
+# .bangzi.pid after this; make stop reports "was not running" and make run-bg
+# starts over, so nothing needs cleaning up by hand.
+stop-all: ## Stop every bangzi server on this machine, pidfile or not
+	@pids=$$(pgrep -f '[b]angzi serve' 2>/dev/null); \
+	if [ -z "$$pids" ]; then echo "no bangzi server is running"; rm -f $(PID); exit 0; fi; \
+	pgrep -fl '[b]angzi serve' | sed 's/^/  stopping /'; \
+	kill $$pids 2>/dev/null; \
+	sleep 1; \
+	if pgrep -f '[b]angzi serve' >/dev/null 2>&1; then \
+		echo "still running: $$(pgrep -f '[b]angzi serve' | tr '\n' ' ')"; exit 1; \
+	fi; \
+	rm -f $(PID); echo "all stopped"
 
 # The settings endpoint never echoes the status page password back, and saving
 # it empty keeps the stored one, so read-patch-write is safe here. Values reach
