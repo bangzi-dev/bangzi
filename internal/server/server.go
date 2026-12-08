@@ -58,16 +58,20 @@ type PluginDetail struct {
 
 // MarketEntry is one plugin in the remote index.
 type MarketEntry struct {
-	ID               string `json:"id"`
-	Name             string `json:"name"`
-	Version          string `json:"version"`
-	Description      string `json:"description"`
-	Author           string `json:"author"`
-	NpmPackage       string `json:"npmPackage"`
-	Source           string `json:"source"`
-	Kind             string `json:"kind"`
-	HostApiVersion   string `json:"hostApiVersion"`
-	Homepage         string `json:"homepage,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Version        string `json:"version"`
+	Description    string `json:"description"`
+	Author         string `json:"author"`
+	NpmPackage     string `json:"npmPackage"`
+	Source         string `json:"source"`
+	Kind           string `json:"kind"`
+	HostApiVersion string `json:"hostApiVersion"`
+	Homepage       string `json:"homepage,omitempty"`
+	// IconURL is the index-relative icon resolved against the index origin, or
+	// empty. The raw index path is not passed through, so the origin rule lives
+	// in one place.
+	IconURL          string `json:"iconUrl,omitempty"`
 	InstalledVersion string `json:"installedVersion,omitempty"`
 	UpdateAvailable  bool   `json:"updateAvailable"`
 }
@@ -91,6 +95,8 @@ type PluginService interface {
 	Get(ctx context.Context, id string) (PluginDetail, error)
 	SetEnabled(ctx context.Context, id string, enabled bool) error
 	Uninstall(ctx context.Context, id string) error
+	// Icon returns the icon bytes of an installed plugin and their content type.
+	Icon(ctx context.Context, id string) ([]byte, string, error)
 }
 
 // MarketService browses and installs plugins from the configured index.
@@ -195,6 +201,7 @@ func (s *Server) routes() {
 
 	m.Handle("GET /api/v1/plugins", s.authenticated(s.handleListPlugins))
 	m.Handle("GET /api/v1/plugins/{id}", s.authenticated(s.handleGetPlugin))
+	m.Handle("GET /api/v1/plugins/{id}/icon", s.authenticated(s.handlePluginIcon))
 	m.Handle("POST /api/v1/plugins/{id}/enabled", s.authenticated(s.handleSetPluginEnabled))
 	m.Handle("DELETE /api/v1/plugins/{id}", s.authenticated(s.handleUninstallPlugin))
 
