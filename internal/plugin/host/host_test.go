@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net"
@@ -266,8 +267,8 @@ func TestCryptoHelpers(t *testing.T) {
 	if _, err := caps.SHA256("abc", "rot13"); err == nil {
 		t.Fatal("an unsupported encoding must be rejected")
 	}
-	if got := caps.Base64Encode("hello"); got != "aGVsbG8=" {
-		t.Fatalf("Base64Encode = %s", got)
+	if got, err := caps.Base64Encode("hello"); err != nil || got != "aGVsbG8=" {
+		t.Fatalf("Base64Encode = %s, %v", got, err)
 	}
 	decoded, err := caps.Base64Decode("aGVsbG8=")
 	if err != nil || decoded != "hello" {
@@ -278,11 +279,11 @@ func TestCryptoHelpers(t *testing.T) {
 	}
 	// encodeURIComponent semantics: a space is %20 and a plus is escaped, so a
 	// base64 signature survives being placed in a query string.
-	if got := caps.URLEncode("a b&c+d"); got != "a%20b%26c%2Bd" {
-		t.Fatalf("URLEncode = %s", got)
+	if got, err := caps.URLEncode("a b&c+d"); err != nil || got != "a%20b%26c%2Bd" {
+		t.Fatalf("URLEncode = %s, %v", got, err)
 	}
-	if got := caps.URLEncode("aZ0-_.!~*'()"); got != "aZ0-_.!~*'()" {
-		t.Fatalf("URLEncode must leave the unreserved set alone, got %s", got)
+	if got, err := caps.URLEncode("aZ0-_.!~*'()"); err != nil || got != "aZ0-_.!~*'()" {
+		t.Fatalf("URLEncode must leave the unreserved set alone, got %s, %v", got, err)
 	}
 }
 
@@ -340,5 +341,54 @@ func TestNetCapsTheTotalNumberOfConnects(t *testing.T) {
 	}
 	if _, err := caps.NetConnect(context.Background(), NetConnectOptions{Host: host, Port: port}); !errors.Is(err, ErrNotPermitted) {
 		t.Fatalf("a call must not open an unbounded number of connections, got %v", err)
+	}
+}
+
+// The crypto helpers take byte strings: one code unit per byte. A code unit
+// above 255 used to be cut down to its low byte, so a signature or a digest
+// was computed over something the plugin never passed.
+func TestCryptoRejectsInputThatIsNotAByteString(t *testing.T) {
+	caps := testCaps(t, []string{"allowed.test"})
+
+	if _, err := caps.SHA256("price: 5€", "hex"); err == nil {
+		t.Error("SHA256 must refuse a code unit above 255")
+	}
+	if _, err := caps.SHA1("price: 5€", "hex"); err == nil {
+		t.Error("SHA1 must refuse a code unit above 255")
+	}
+	if _, err := caps.HMACSHA256("key", "price: 5€", "hex"); err == nil {
+		t.Error("HMACSHA256 must refuse a code unit above 255")
+	}
+	if _, err := caps.HMACSHA256("k€y", "data", "hex"); err == nil {
+		t.Error("HMACSHA256 must refuse a key that is not a byte string")
+	}
+	if _, err := caps.Base64Encode("price: 5€"); err == nil {
+		t.Error("Base64Encode must refuse a code unit above 255")
+	}
+	if _, err := caps.URLEncode("price: 5€"); err == nil {
+		t.Error("URLEncode must refuse a code unit above 255")
+	}
+}
+
+// Every byte value has to survive the byte-string round trip, because that is
+// what base64decode hands back to a plugin.
+func TestByteStringRoundTripsEveryByte(t *testing.T) {
+	caps := testCaps(t, []string{"allowed.test"})
+
+	all := make([]byte, 256)
+	for i := range all {
+		all[i] = byte(i)
+	}
+	encoded := base64.StdEncoding.EncodeToString(all)
+	decoded, err := caps.Base64Decode(encoded)
+	if err != nil {
+		t.Fatalf("Base64Decode: %v", err)
+	}
+	reencoded, err := caps.Base64Encode(decoded)
+	if err != nil {
+		t.Fatalf("Base64Encode: %v", err)
+	}
+	if reencoded != encoded {
+		t.Fatalf("round trip changed the bytes: %s", reencoded)
 	}
 }

@@ -180,15 +180,19 @@ func (c *Capabilities) checkTarget(rawURL string) (*url.URL, error) {
 // byteString converts a plugin-supplied string into the bytes the host hashes.
 //
 // The plugin API defines these inputs as byte strings: one UTF-16 code unit
-// per byte, so protocol code can sign and hash arbitrary binary data. Taking
-// the low byte of every code unit is what makes base64decode output usable
-// directly.
-func byteString(s string) []byte {
+// per byte, so protocol code can sign and hash arbitrary binary data, which is
+// what makes base64decode output usable directly. A code unit above 255 has no
+// byte to stand for, so it is refused rather than cut down to its low byte:
+// a digest over bytes the plugin never passed is worse than an error.
+func byteString(s string) ([]byte, error) {
 	out := make([]byte, 0, len(s))
 	for _, r := range s {
+		if r > 0xFF {
+			return nil, fmt.Errorf("host: input is not a byte string: code unit U+%04X is above 255", r)
+		}
 		out = append(out, byte(r))
 	}
-	return out
+	return out, nil
 }
 
 // latin1String is the inverse of byteString: one code unit per byte.
@@ -215,27 +219,47 @@ func encodeDigest(sum []byte, encoding string) (string, error) {
 
 // HMACSHA256 returns the HMAC-SHA256 of data under key.
 func (c *Capabilities) HMACSHA256(key, data, encoding string) (string, error) {
-	mac := hmac.New(sha256.New, byteString(key))
-	mac.Write(byteString(data))
+	keyBytes, err := byteString(key)
+	if err != nil {
+		return "", err
+	}
+	dataBytes, err := byteString(data)
+	if err != nil {
+		return "", err
+	}
+	mac := hmac.New(sha256.New, keyBytes)
+	mac.Write(dataBytes)
 	return encodeDigest(mac.Sum(nil), encoding)
 }
 
 // SHA256 returns the SHA-256 of data.
 func (c *Capabilities) SHA256(data, encoding string) (string, error) {
-	sum := sha256.Sum256(byteString(data))
+	raw, err := byteString(data)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
 	return encodeDigest(sum[:], encoding)
 }
 
 // SHA1 returns the SHA-1 of data. It exists only for legacy protocols such as
 // MySQL native authentication.
 func (c *Capabilities) SHA1(data, encoding string) (string, error) {
-	sum := sha1.Sum(byteString(data))
+	raw, err := byteString(data)
+	if err != nil {
+		return "", err
+	}
+	sum := sha1.Sum(raw)
 	return encodeDigest(sum[:], encoding)
 }
 
 // Base64Encode encodes the bytes of a byte string with standard base64.
-func (c *Capabilities) Base64Encode(data string) string {
-	return base64.StdEncoding.EncodeToString(byteString(data))
+func (c *Capabilities) Base64Encode(data string) (string, error) {
+	raw, err := byteString(data)
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(raw), nil
 }
 
 // Base64Decode decodes standard base64 into a byte string.
@@ -251,23 +275,27 @@ func (c *Capabilities) Base64Decode(data string) (string, error) {
 }
 
 // URLEncode percent-encodes data for use in a query string.
-func (c *Capabilities) URLEncode(data string) string { return encodeURIComponent(data) }
+func (c *Capabilities) URLEncode(data string) (string, error) { return encodeURIComponent(data) }
 
 // encodeURIComponent follows the JavaScript function of the same name, which
 // is what plugin authors expect from host.crypto.urlEncode: everything except
 // the unreserved set and !~*'() is percent-encoded, and a space is %20 rather
 // than the + that form encoding would produce.
-func encodeURIComponent(data string) string {
+func encodeURIComponent(data string) (string, error) {
 	const unreserved = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()"
+	raw, err := byteString(data)
+	if err != nil {
+		return "", err
+	}
 	var out strings.Builder
-	for _, b := range byteString(data) {
+	for _, b := range raw {
 		if strings.IndexByte(unreserved, b) >= 0 {
 			out.WriteByte(b)
 			continue
 		}
 		fmt.Fprintf(&out, "%%%02X", b)
 	}
-	return out.String()
+	return out.String(), nil
 }
 
 // ConfigGet reads one configuration value of the calling plugin. A missing key yields an empty string.

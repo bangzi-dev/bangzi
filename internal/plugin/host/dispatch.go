@@ -80,7 +80,7 @@ func Dispatch(ctx context.Context, c *Capabilities, api string, args json.RawMes
 		if err != nil {
 			return nil, err
 		}
-		return c.Base64Encode(s), nil
+		return c.Base64Encode(s)
 
 	case ipc.APIBase64Decode:
 		s, err := stringArg(args, "data")
@@ -94,7 +94,7 @@ func Dispatch(ctx context.Context, c *Capabilities, api string, args json.RawMes
 		if err != nil {
 			return nil, err
 		}
-		return c.URLEncode(s), nil
+		return c.URLEncode(s)
 
 	case ipc.APIConfigGet:
 		key, err := stringArg(args, "key")
