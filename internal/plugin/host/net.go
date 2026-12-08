@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -40,7 +41,36 @@ type NetConnectOptions struct {
 	Host      string `json:"host"`
 	Port      int    `json:"port"`
 	TimeoutMs int    `json:"timeoutMs"`
-	TLS       bool   `json:"tls"`
+	// TLS upgrades before a single protocol byte is sent, which is what an
+	// implicit-TLS service wants. A protocol that negotiates TLS in band —
+	// MySQL and PostgreSQL among them — has to send its own request first and
+	// then call NetStartTLS, because the host cannot know those bytes.
+	TLS bool `json:"tls"`
+}
+
+// NetStartTLSOptions describes a host.net.starttls request for one handle.
+type NetStartTLSOptions struct {
+	// ServerName is the identity the peer certificate is checked against. It
+	// defaults to the host the connection was dialled to, which is wrong exactly
+	// when an operator monitors an address while the server presents a name.
+	ServerName string `json:"serverName"`
+	// RootPEM is a PEM bundle the chain must build to. Setting it replaces the
+	// system trust store, so a private certificate authority works without
+	// installing it on the machine that runs the monitor.
+	RootPEM string `json:"rootPem"`
+	// SkipVerify encrypts without checking the certificate, which is what a
+	// server with a self-signed certificate and no distribution channel for its
+	// CA leaves a monitor with. It is named to be uncomfortable in a manifest.
+	SkipVerify bool `json:"skipVerify"`
+	TimeoutMs  int  `json:"timeoutMs"`
+}
+
+// NetTLSInfo reports what an upgrade negotiated, so a check can say more than
+// "tls: yes" when the operator is debugging a handshake.
+type NetTLSInfo struct {
+	Version  string `json:"version"`
+	Cipher   string `json:"cipher"`
+	Verified bool   `json:"verified"`
 }
 
 // NetUDPOptions describes a single-send-single-receive UDP exchange.
@@ -91,10 +121,20 @@ func (c *Capabilities) netTargetAllowed(ctx context.Context, host string, port i
 	return nil
 }
 
+// trackedConn is one live socket plus the two facts about it that a later
+// hostcall cannot recover from the socket itself: the name a TLS handshake
+// should check the peer certificate against, and whether TLS is already
+// running on it.
+type trackedConn struct {
+	conn   net.Conn
+	host   string
+	secure bool
+}
+
 type netSession struct {
 	mu       sync.Mutex
 	deadline time.Time
-	conns    map[string]net.Conn
+	conns    map[string]*trackedConn
 	nextID   uint64
 	connects int
 	read     int
@@ -111,8 +151,8 @@ func (c *Capabilities) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
-	for id, conn := range s.conns {
-		conn.Close()
+	for id, tracked := range s.conns {
+		tracked.conn.Close()
 		delete(s.conns, id)
 	}
 }
@@ -125,7 +165,7 @@ func (c *Capabilities) net() *netSession {
 		if deadline.IsZero() {
 			deadline = time.Now().Add(MaxNetTimeoutMs * time.Millisecond)
 		}
-		c.session = &netSession{deadline: deadline, conns: map[string]net.Conn{}}
+		c.session = &netSession{deadline: deadline, conns: map[string]*trackedConn{}}
 	}
 	return c.session
 }
@@ -166,24 +206,30 @@ func (c *Capabilities) NetConnect(ctx context.Context, opts NetConnectOptions) (
 	if err != nil {
 		return "", fmt.Errorf("host: connect %s: %w", addr, err)
 	}
+	tracked := &trackedConn{conn: conn, host: opts.Host}
 	if opts.TLS {
-		// A mid-session STARTTLS upgrade is not offered: the handshake happens here and the plugin only ever sees plaintext.
+		// Implicit TLS: the handshake happens before the plugin touches the
+		// socket, which is right for a service that speaks TLS from the first
+		// byte. A protocol that negotiates TLS in band cannot be served from
+		// here, because the host does not know those request bytes; it calls
+		// NetStartTLS after writing them instead.
 		tlsConn := tls.Client(conn, &tls.Config{ServerName: opts.Host, MinVersion: tls.VersionTLS12})
 		if err := tlsConn.HandshakeContext(dialCtx); err != nil {
 			conn.Close()
 			return "", fmt.Errorf("host: tls handshake with %s: %w", addr, err)
 		}
-		conn = tlsConn
+		tracked.conn = tlsConn
+		tracked.secure = true
 	}
-	if err := conn.SetDeadline(s.deadline); err != nil {
-		conn.Close()
+	if err := tracked.conn.SetDeadline(s.deadline); err != nil {
+		tracked.conn.Close()
 		return "", fmt.Errorf("host: set deadline: %w", err)
 	}
 
 	s.connects++
 	s.nextID++
 	id := fmt.Sprintf("h%d", s.nextID)
-	s.conns[id] = conn
+	s.conns[id] = tracked
 	return id, nil
 }
 
@@ -195,7 +241,7 @@ func (c *Capabilities) NetRead(ctx context.Context, handle string, n, timeoutMs 
 		s.mu.Unlock()
 		return nil, false, ErrSessionClosed
 	}
-	conn, ok := s.conns[handle]
+	tracked, ok := s.conns[handle]
 	remaining := MaxSessionBytes - s.read
 	s.mu.Unlock()
 	if !ok {
@@ -214,11 +260,11 @@ func (c *Capabilities) NetRead(ctx context.Context, handle string, n, timeoutMs 
 		n = remaining
 	}
 
-	if err := c.applyDeadline(conn, s, timeoutMs); err != nil {
+	if err := c.applyDeadline(tracked.conn, s, timeoutMs); err != nil {
 		return nil, false, err
 	}
 	buf := make([]byte, n)
-	got, err := conn.Read(buf)
+	got, err := tracked.conn.Read(buf)
 	if got > 0 {
 		s.mu.Lock()
 		s.read += got
@@ -245,7 +291,7 @@ func (c *Capabilities) NetWrite(ctx context.Context, handle string, data []byte,
 		s.mu.Unlock()
 		return 0, ErrSessionClosed
 	}
-	conn, ok := s.conns[handle]
+	tracked, ok := s.conns[handle]
 	remaining := MaxSessionBytes - s.written
 	s.mu.Unlock()
 	if !ok {
@@ -255,10 +301,10 @@ func (c *Capabilities) NetWrite(ctx context.Context, handle string, data []byte,
 		return 0, fmt.Errorf("%w: write budget of %d bytes is exceeded", ErrNotPermitted, MaxSessionBytes)
 	}
 
-	if err := c.applyDeadline(conn, s, timeoutMs); err != nil {
+	if err := c.applyDeadline(tracked.conn, s, timeoutMs); err != nil {
 		return 0, err
 	}
-	n, err := conn.Write(data)
+	n, err := tracked.conn.Write(data)
 	s.mu.Lock()
 	s.written += n
 	s.mu.Unlock()
@@ -273,15 +319,116 @@ func (c *Capabilities) NetClose(handle string) error {
 	s := c.net()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	conn, ok := s.conns[handle]
+	tracked, ok := s.conns[handle]
 	if !ok {
 		return nil
 	}
 	delete(s.conns, handle)
-	if err := conn.Close(); err != nil {
+	if err := tracked.conn.Close(); err != nil {
 		return fmt.Errorf("host: close: %w", err)
 	}
 	return nil
+}
+
+// NetStartTLS upgrades a connection the plugin already opened, at the moment the
+// plugin asks. MySQL and PostgreSQL both negotiate TLS in band: the client
+// writes a request, the server answers with a single byte, and only then does
+// the handshake begin. Leaving that request in the plugin is what lets one
+// primitive serve both of them, and the protocols after them, without the host
+// learning any protocol at all.
+func (c *Capabilities) NetStartTLS(ctx context.Context, handle string, opts NetStartTLSOptions) (NetTLSInfo, error) {
+	s := c.net()
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return NetTLSInfo{}, ErrSessionClosed
+	}
+	tracked, ok := s.conns[handle]
+	deadline := s.deadline
+	s.mu.Unlock()
+	if !ok {
+		return NetTLSInfo{}, fmt.Errorf("host: unknown network handle %q", handle)
+	}
+	if tracked.secure {
+		return NetTLSInfo{}, fmt.Errorf("host: connection %s already carries TLS", handle)
+	}
+
+	cfg, err := c.tlsConfig(opts, tracked.host)
+	if err != nil {
+		return NetTLSInfo{}, err
+	}
+	if opts.SkipVerify {
+		// The trace an operator needs when a check says "encrypted": this
+		// monitor proved the peer can do TLS, not which peer it is.
+		c.Log("warn", fmt.Sprintf("host.net.starttls: %s upgraded without certificate verification", handle))
+	}
+	if err := c.applyDeadline(tracked.conn, s, opts.TimeoutMs); err != nil {
+		return NetTLSInfo{}, err
+	}
+	handshakeCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+
+	tlsConn := tls.Client(tracked.conn, cfg)
+	if err := tlsConn.HandshakeContext(handshakeCtx); err != nil {
+		// There is nothing to step back to: the peer switched to TLS when it
+		// agreed, so the plaintext socket is not usable again even though this
+		// side failed. Dropping the handle keeps a plugin from reading TLS
+		// records as if they were still protocol bytes.
+		tracked.conn.Close()
+		s.mu.Lock()
+		delete(s.conns, handle)
+		s.mu.Unlock()
+		return NetTLSInfo{}, fmt.Errorf("host: starttls handshake: %w", err)
+	}
+	s.mu.Lock()
+	tracked.conn = tlsConn
+	tracked.secure = true
+	s.mu.Unlock()
+
+	state := tlsConn.ConnectionState()
+	return NetTLSInfo{
+		Version:  tlsVersionName(state.Version),
+		Cipher:   tls.CipherSuiteName(state.CipherSuite),
+		Verified: len(state.VerifiedChains) > 0,
+	}, nil
+}
+
+// tlsConfig builds the client config of one upgrade. An empty server name is
+// refused rather than defaulted, because a handshake with no name to check
+// verifies nothing while still claiming to.
+func (c *Capabilities) tlsConfig(opts NetStartTLSOptions, dialledHost string) (*tls.Config, error) {
+	serverName := opts.ServerName
+	if serverName == "" {
+		serverName = dialledHost
+	}
+	if serverName == "" && !opts.SkipVerify {
+		return nil, errors.New("host: starttls needs a serverName to verify against, or skipVerify")
+	}
+	cfg := &tls.Config{ServerName: serverName, MinVersion: tls.VersionTLS12}
+	if opts.RootPEM != "" {
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM([]byte(opts.RootPEM)) {
+			return nil, errors.New("host: rootPem contains no usable certificate")
+		}
+		cfg.RootCAs = pool
+	}
+	if opts.SkipVerify {
+		cfg.InsecureSkipVerify = true
+	}
+	return cfg, nil
+}
+
+// tlsVersionName renders what the handshake negotiated, because a check message
+// that reports 0x0303 tells the operator nothing.
+func tlsVersionName(version uint16) string {
+	switch version {
+	case tls.VersionTLS12:
+		return "TLS 1.2"
+	case tls.VersionTLS13:
+		return "TLS 1.3"
+	default:
+		return fmt.Sprintf("TLS 0x%04x", version)
+	}
 }
 
 // NetUDP sends one datagram and waits for one answer.

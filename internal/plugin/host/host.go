@@ -3,13 +3,17 @@ package host
 
 import (
 	"context"
+	"crypto"
 	"crypto/hmac"
 	"crypto/md5"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -286,6 +290,79 @@ func (c *Capabilities) RandomBytes(n int, encoding string) (string, error) {
 		return "", fmt.Errorf("host: random bytes: %w", err)
 	}
 	return encodeDigest(raw, encoding)
+}
+
+// RSAEncrypt encrypts data with an RSA public key under OAEP and renders the
+// result like a digest. A monitor has to complete the handshakes its targets
+// demand — MySQL's caching_sha2_password full authentication encrypts the
+// password with a public key the server hands out mid-conversation — and a
+// plugin that carried its own RSA implementation would carry an unaudited one.
+//
+// The key is whatever PEM the peer sent: PKIX ("BEGIN PUBLIC KEY") for current
+// MySQL, PKCS1 ("BEGIN RSA PUBLIC KEY") for older servers, so both parse. The
+// hash is named by the caller rather than defaulted to the best choice,
+// because a protocol that checks SHA-1 is not a protocol that can be upgraded
+// by picking something better here.
+func (c *Capabilities) RSAEncrypt(keyPEM, data, hash, encoding string) (string, error) {
+	digest, err := oaepHash(hash)
+	if err != nil {
+		return "", err
+	}
+	key, err := parseRSAPublicKey(keyPEM)
+	if err != nil {
+		return "", err
+	}
+	raw, err := byteString(data)
+	if err != nil {
+		return "", err
+	}
+	// The label is empty because that is what the protocols using this primitive
+	// encrypt with; a non-nil label would silently produce undecryptable bytes.
+	sum, err := rsa.EncryptOAEP(digest.New(), rand.Reader, key, raw, nil)
+	if err != nil {
+		return "", fmt.Errorf("host: rsa encrypt: %w", err)
+	}
+	return encodeDigest(sum, encoding)
+}
+
+// oaepHash resolves the digest name a plugin asked for, defaulting to the one
+// that is safe when the caller has no protocol to satisfy.
+func oaepHash(name string) (crypto.Hash, error) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "", "sha256":
+		return crypto.SHA256, nil
+	case "sha1":
+		return crypto.SHA1, nil
+	default:
+		return 0, fmt.Errorf("host: unsupported rsa oaep hash %q, expected \"sha1\" or \"sha256\"", name)
+	}
+}
+
+// parseRSAPublicKey reads a PEM public key in either of the two shapes a server
+// may hand out.
+func parseRSAPublicKey(keyPEM string) (*rsa.PublicKey, error) {
+	block, _ := pem.Decode([]byte(keyPEM))
+	if block == nil {
+		return nil, errors.New("host: rsa public key contains no PEM block")
+	}
+	var parsed any
+	var err error
+	switch block.Type {
+	case "PUBLIC KEY":
+		parsed, err = x509.ParsePKIXPublicKey(block.Bytes)
+	case "RSA PUBLIC KEY":
+		parsed, err = x509.ParsePKCS1PublicKey(block.Bytes)
+	default:
+		return nil, fmt.Errorf("host: unsupported PEM type %q in rsa public key", block.Type)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("host: parse rsa public key: %w", err)
+	}
+	key, ok := parsed.(*rsa.PublicKey)
+	if !ok {
+		return nil, fmt.Errorf("host: key is a %T, not an RSA public key", parsed)
+	}
+	return key, nil
 }
 
 // Base64Encode encodes the bytes of a byte string with standard base64.

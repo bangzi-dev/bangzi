@@ -27,7 +27,8 @@ const (
 	// HostAPIVersion is the host API version this build implements. A new host
 	// API is a minor bump: every published plugin declares "^1.0.0", which stays
 	// satisfied, while a plugin that pinned an exact minor would stop loading.
-	HostAPIVersion = "1.1.0"
+	// 1.2.0 added host.net conn.startTls and host.crypto.rsaEncrypt.
+	HostAPIVersion = "1.2.0"
 	// DefaultTimeoutMs applies when a manifest omits timeoutMs.
 	DefaultTimeoutMs = 10000
 	// MaxTimeoutMs is the hard ceiling for one plugin call.

@@ -23,6 +23,7 @@ func (w *worker) hostObject(vm *goja.Runtime, man manifest.Manifest) (*goja.Obje
 			"sha1":         w.bind(vm, ipc.APISHA1),
 			"md5":          w.bind(vm, ipc.APIMD5),
 			"randomBytes":  w.bind(vm, ipc.APIRandomBytes),
+			"rsaEncrypt":   w.bind(vm, ipc.APIRSAEncrypt),
 			"base64encode": w.bind(vm, ipc.APIBase64Encode),
 			"base64decode": w.bind(vm, ipc.APIBase64Decode),
 			"urlEncode":    w.bind(vm, ipc.APIURLEncode),
@@ -160,6 +161,26 @@ func (w *worker) handleObject(vm *goja.Runtime, handle string) *goja.Object {
 			return goja.Null()
 		}
 		return vm.ToValue(*out.Data)
+	})
+
+	// startTls upgrades this same socket to TLS whenever the plugin is ready,
+	// which is how a protocol that negotiates encryption in band gets it: the
+	// plugin writes the request, the host wraps the connection, and every later
+	// read and write goes through the record layer. The handle survives.
+	obj.Set("startTls", func(call goja.FunctionCall) goja.Value {
+		args, err := withHandle(call)
+		if err != nil {
+			return throw(vm, err)
+		}
+		raw, err := w.hostcall(ipc.APINetStartTLS, args)
+		if err != nil {
+			return throw(vm, err)
+		}
+		v, err := parseJSON(vm, raw)
+		if err != nil {
+			return throw(vm, err)
+		}
+		return v
 	})
 
 	obj.Set("write", func(call goja.FunctionCall) goja.Value {

@@ -105,6 +105,25 @@ func Dispatch(ctx context.Context, c *Capabilities, api string, args json.RawMes
 		}
 		return c.RandomBytes(n, encoding)
 
+	case ipc.APIRSAEncrypt:
+		parts, err := decodeArgs(args, 2, 4)
+		if err != nil {
+			return nil, err
+		}
+		keyPEM, data, err := twoStrings(parts, "publicKey", "data")
+		if err != nil {
+			return nil, err
+		}
+		hash, err := optionalString(parts, 2, "hash")
+		if err != nil {
+			return nil, err
+		}
+		encoding, err := optionalString(parts, 3, "encoding")
+		if err != nil {
+			return nil, err
+		}
+		return c.RSAEncrypt(keyPEM, data, hash, encoding)
+
 	case ipc.APIBase64Encode:
 		s, err := stringArg(args, "data")
 		if err != nil {
@@ -220,6 +239,23 @@ func Dispatch(ctx context.Context, c *Capabilities, api string, args json.RawMes
 			return map[string]any{"data": nil, "eof": true}, nil
 		}
 		return map[string]any{"data": base64.StdEncoding.EncodeToString(data)}, nil
+
+	case ipc.APINetStartTLS:
+		parts, err := decodeArgs(args, 1, 2)
+		if err != nil {
+			return nil, err
+		}
+		var handle string
+		if err := json.Unmarshal(parts[0], &handle); err != nil {
+			return nil, fmt.Errorf("host: net.starttls handle: %w", err)
+		}
+		var opts NetStartTLSOptions
+		if len(parts) > 1 && !isNull(parts[1]) {
+			if err := json.Unmarshal(parts[1], &opts); err != nil {
+				return nil, fmt.Errorf("host: net.starttls options: %w", err)
+			}
+		}
+		return c.NetStartTLS(ctx, handle, opts)
 
 	case ipc.APINetWrite:
 		parts, err := decodeArgs(args, 2, 3)
