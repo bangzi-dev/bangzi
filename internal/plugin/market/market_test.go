@@ -451,3 +451,21 @@ func TestUninstallKeepsConfiguration(t *testing.T) {
 		t.Errorf("configuration = %q", value)
 	}
 }
+
+// The package whitelist is not theme-only: a notifier ships its own icon the
+// same way, and the console serves it from the plugin directory.
+func TestUnpackAllowsAPluginIcon(t *testing.T) {
+	files := pluginFiles("dingtalk", "1.0.0")
+	files["package/logo.svg"] = "<svg/>"
+	files["package/assets/icon.png"] = "\x89PNG"
+
+	target := filepath.Join(t.TempDir(), "out")
+	if err := Unpack(buildTarball(t, files), target); err != nil {
+		t.Fatalf("Unpack: %v", err)
+	}
+	for _, name := range []string{"logo.svg", "assets/icon.png"} {
+		if _, err := os.Stat(filepath.Join(target, name)); err != nil {
+			t.Errorf("%s was not unpacked: %v", name, err)
+		}
+	}
+}
