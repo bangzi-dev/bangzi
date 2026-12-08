@@ -177,8 +177,20 @@ func (s *Scheduler) TriggerNow(ctx context.Context, monitorID int64) error {
 	if !assignedToLocal(m) {
 		return fmt.Errorf("%w: monitor %d is not checked from the local probe", ErrNotAssignedLocally, monitorID)
 	}
-	outcome := s.execute(ctx, m)
-	return s.process(ctx, m, model.LocalProbeID, outcome, s.now().UTC())
+	return s.runLocal(ctx, m)
+}
+
+// runLocal performs one local check and records it.
+func (s *Scheduler) runLocal(ctx context.Context, m model.Monitor) error {
+	outcome, err := s.execute(ctx, m)
+	now := s.now().UTC()
+	if err != nil {
+		if recordErr := s.recordSkipped(ctx, m, model.LocalProbeID, err, now); recordErr != nil {
+			s.logger.Error("record skipped check", "monitor", m.ID, "error", recordErr)
+		}
+		return err
+	}
+	return s.process(ctx, m, model.LocalProbeID, outcome, now)
 }
 
 // ErrNotAssignedLocally is returned when a local check is requested for a
@@ -216,9 +228,8 @@ func (s *Scheduler) loop(ctx context.Context, monitorID int64) {
 			return
 		}
 
-		outcome := s.execute(ctx, m)
-		if err := s.process(ctx, m, model.LocalProbeID, outcome, s.now().UTC()); err != nil {
-			s.logger.Error("process check result", "monitor", monitorID, "error", err)
+		if err := s.runLocal(ctx, m); err != nil {
+			s.logger.Error("run check", "monitor", monitorID, "error", err)
 		}
 
 		timer.Reset(s.nextDelay(ctx, m))
@@ -238,7 +249,9 @@ func (s *Scheduler) nextDelay(ctx context.Context, m model.Monitor) time.Duratio
 	return retry
 }
 
-func (s *Scheduler) execute(ctx context.Context, m model.Monitor) model.CheckOutcome {
+// execute runs one check. A non-nil error means no measurement happened, which
+// is not the same as a failed one: the caller must leave monitor health alone.
+func (s *Scheduler) execute(ctx context.Context, m model.Monitor) (model.CheckOutcome, error) {
 	timeout := time.Duration(m.TimeoutSec) * time.Second
 	if timeout <= 0 {
 		timeout = 10 * time.Second
@@ -246,16 +259,16 @@ func (s *Scheduler) execute(ctx context.Context, m model.Monitor) model.CheckOut
 
 	switch m.Kind {
 	case model.KindPush:
-		return s.evaluatePush(ctx, m)
+		return s.evaluatePush(ctx, m), nil
 	case model.KindPlugin:
 		if s.plugins == nil {
-			return model.CheckOutcome{OK: false, Message: "check plugins are not available"}
+			return model.CheckOutcome{}, fmt.Errorf("%w: check plugins are not available", model.ErrCheckNotPerformed)
 		}
 		cfg := m.Config
 		if s.secrets != nil {
 			merged, err := s.secrets.Monitor(ctx, m)
 			if err != nil {
-				return model.CheckOutcome{OK: false, Message: err.Error()}
+				return model.CheckOutcome{}, fmt.Errorf("%w: resolve monitor secrets: %v", model.ErrCheckNotPerformed, err)
 			}
 			cfg = merged
 		}
@@ -263,13 +276,18 @@ func (s *Scheduler) execute(ctx context.Context, m model.Monitor) model.CheckOut
 		defer cancel()
 		outcome, err := s.plugins.Check(checkCtx, m.PluginID, m.Target, cfg)
 		if err != nil {
-			return model.CheckOutcome{OK: false, Message: err.Error()}
+			if errors.Is(err, model.ErrCheckNotPerformed) {
+				return model.CheckOutcome{}, err
+			}
+			// The plugin ran and reported a failure to reach or authenticate at
+			// the target, which is a verdict about the service.
+			return model.CheckOutcome{OK: false, Message: err.Error()}, nil
 		}
-		return outcome
+		return outcome, nil
 	default:
 		impl, ok := s.registry.Get(m.Kind)
 		if !ok {
-			return model.CheckOutcome{OK: false, Message: fmt.Sprintf("no checker for kind %q", m.Kind)}
+			return model.CheckOutcome{OK: false, Message: fmt.Sprintf("no checker for kind %q", m.Kind)}, nil
 		}
 		checkCtx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
@@ -286,7 +304,7 @@ func (s *Scheduler) execute(ctx context.Context, m model.Monitor) model.CheckOut
 			StatusCode: result.StatusCode,
 			Message:    result.Message,
 			Phases:     result.Phases,
-		}
+		}, nil
 	}
 }
 
@@ -327,8 +345,30 @@ func (s *Scheduler) ProcessResultAt(ctx context.Context, m model.Monitor, probeI
 	return s.process(ctx, m, probeID, outcome, at.UTC())
 }
 
-func (s *Scheduler) process(ctx context.Context, m model.Monitor, probeID string, outcome model.CheckOutcome, now time.Time) error {
+// recordSkipped notes a check that never ran. The last verdict stands — the
+// plugin host breaking says nothing about the target — but the reason is kept so
+// the monitor does not look silently stale, and no result row is written since
+// there is nothing to plot.
+func (s *Scheduler) recordSkipped(ctx context.Context, m model.Monitor, probeID string, cause error, now time.Time) error {
+	previous, err := s.store.GetMonitorState(ctx, m.ID, probeID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return fmt.Errorf("load monitor state: %w", err)
+	}
+	next := previous
+	next.MonitorID = m.ID
+	next.ProbeID = probeID
+	if next.Status == "" {
+		next.Status = model.StatusPending
+	}
+	next.LastCheckAt = &now
+	next.LastMessage = "check not performed: " + cause.Error()
+	if err := s.store.UpsertMonitorState(ctx, next); err != nil {
+		return fmt.Errorf("save monitor state: %w", err)
+	}
+	return nil
+}
 
+func (s *Scheduler) process(ctx context.Context, m model.Monitor, probeID string, outcome model.CheckOutcome, now time.Time) error {
 	result := model.CheckResult{
 		MonitorID:  m.ID,
 		ProbeID:    probeID,

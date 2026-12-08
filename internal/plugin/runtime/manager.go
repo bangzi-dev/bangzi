@@ -45,6 +45,32 @@ const (
 // ErrPluginDisabled is returned for a plugin that is installed but not enabled.
 var ErrPluginDisabled = errors.New("runtime: plugin is disabled")
 
+// VerdictError carries a failure the plugin itself reported. The plugin ran far
+// enough to answer "I could not reach or authenticate to the target", which is a
+// statement about the service, so the scheduler must still treat it as a failed
+// check.
+//
+// Every other error leaving the runtime is a harness fault — the worker never
+// started, the answer was unparseable, the call was cut off — and says nothing
+// about the target.
+type VerdictError struct{ msg string }
+
+func (e *VerdictError) Error() string { return e.msg }
+
+func verdictError(message string) error { return &VerdictError{msg: "plugin error: " + message} }
+
+// notMeasured marks everything except a plugin verdict as "no check happened".
+func notMeasured(err error) error {
+	if err == nil {
+		return nil
+	}
+	var verdict *VerdictError
+	if errors.As(err, &verdict) {
+		return err
+	}
+	return fmt.Errorf("%w: %v", model.ErrCheckNotPerformed, err)
+}
+
 // pluginIDPattern mirrors the manifest id rule so a stored id can never be used to escape the plugins directory.
 var pluginIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
@@ -179,6 +205,10 @@ func (m *Manager) Test(ctx context.Context, pluginID string, cfg json.RawMessage
 }
 
 // Check invokes a check plugin's check(ctx) and decodes its outcome.
+//
+// An error that is not a plugin verdict carries model.ErrCheckNotPerformed: the
+// plugin machinery failed, so the caller must not read the outcome as a
+// statement about the monitored service.
 func (m *Manager) Check(ctx context.Context, pluginID string, target string, cfg json.RawMessage) (model.CheckOutcome, error) {
 	value, err := m.run(ctx, pluginID, model.PluginCheck, "check", parseNetTarget(target), cfg, func(man manifest.Manifest) (map[string]any, error) {
 		if err := man.ValidateConfig(cfg); err != nil {
@@ -187,11 +217,11 @@ func (m *Manager) Check(ctx context.Context, pluginID string, target string, cfg
 		return map[string]any{"ctx": map[string]any{"target": target, "config": rawOrEmpty(cfg)}}, nil
 	})
 	if err != nil {
-		return model.CheckOutcome{}, err
+		return model.CheckOutcome{}, notMeasured(err)
 	}
 	var out model.CheckOutcome
 	if err := decodeInto(value, &out); err != nil {
-		return model.CheckOutcome{}, m.fail(pluginID, err)
+		return model.CheckOutcome{}, notMeasured(m.fail(pluginID, err))
 	}
 	return out, nil
 }
@@ -350,7 +380,7 @@ func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest
 				m.dropWorker(pluginID)
 				return nil, fmt.Errorf("runtime: unexpected error id %d", env.ID)
 			}
-			return nil, fmt.Errorf("plugin error: %s", env.Message)
+			return nil, verdictError(env.Message)
 		case ipc.TypeHostCall:
 			value, err := host.Dispatch(ctx, caps, env.API, env.Args)
 			if err != nil {

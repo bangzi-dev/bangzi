@@ -251,6 +251,10 @@ func (s *Server) handleTriggerCheck(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "this monitor is not checked from the local location")
 			return
 		}
+		if errors.Is(err, model.ErrCheckNotPerformed) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		writeStoreError(w, err, "monitor")
 		return
 	}

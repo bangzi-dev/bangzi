@@ -4,6 +4,7 @@ package model
 
 import (
 	"encoding/json"
+	"errors"
 	"time"
 )
 
@@ -224,6 +225,14 @@ type CheckOutcome struct {
 	Message    string       `json:"message,omitempty"`
 	Phases     *CheckPhases `json:"phases,omitempty"`
 }
+
+// ErrCheckNotPerformed marks a failed check that produced no verdict about the
+// target: the plugin never ran, so the outcome says nothing about the service.
+//
+// A plugin that throws *is* a verdict — it ran far enough to report that it
+// could not reach or authenticate to the target — and deliberately does not
+// carry this marker.
+var ErrCheckNotPerformed = errors.New("check not performed")
 
 // UptimeBucket is one aggregated point of a monitor's history.
 type UptimeBucket struct {
