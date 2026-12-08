@@ -39,7 +39,7 @@ func (fakePlugins) Get(_ context.Context, id string) (PluginDetail, error) {
 	}, nil
 }
 func (fakePlugins) SetEnabled(context.Context, string, bool) error { return nil }
-func (fakePlugins) Uninstall(context.Context, string) error       { return nil }
+func (fakePlugins) Uninstall(context.Context, string) error        { return nil }
 
 func newSecretTestServer(t *testing.T, key []byte) (*Server, *store.Store) {
 	t.Helper()

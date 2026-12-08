@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -223,6 +224,9 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 		return nil, fmt.Errorf("secret cipher: %w", err)
 	}
 	secretResolver := secrets.NewResolver(st, cipher)
+	if err := secrets.Migrate(ctx, st, pluginSchemas{pluginService}, cipher, logger); err != nil {
+		logger.Error("migrate plugin secrets", "error", err)
+	}
 
 	notifyOptions := notify.Defaults()
 	notifyOptions.Secrets = secretResolver
@@ -413,4 +417,16 @@ func healthcheck() int {
 		return 1
 	}
 	return 0
+}
+
+// pluginSchemas adapts the plugin service to the schema lookup the secret
+// migration needs, without the secrets package depending on the server types.
+type pluginSchemas struct{ service *app.PluginService }
+
+func (p pluginSchemas) ConfigSchema(ctx context.Context, pluginID string) (json.RawMessage, error) {
+	detail, err := p.service.Get(ctx, pluginID)
+	if err != nil {
+		return nil, err
+	}
+	return detail.ConfigSchema, nil
 }
