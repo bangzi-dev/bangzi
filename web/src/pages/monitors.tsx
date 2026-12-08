@@ -1,10 +1,9 @@
-import { Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
-import { KindTag } from "@/components/kind-tag";
+import { ChevronDown, ChevronRight, MoreHorizontal, Pause, Pencil, Play, Plus, Search, SlidersHorizontal, Target, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MonitorForm } from "@/components/monitor-form";
 import { Panel } from "@/components/panel";
-import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
-import { StatusIcon, StatusMeter } from "@/components/status-badge";
+import { EmptyBlock, ErrorBlock, LoadingBlock } from "@/components/states";
+import { StatusDot } from "@/components/status-badge";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,46 +15,82 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
-import { formatLatency, formatPercent } from "@/lib/format";
+import { formatInterval, formatUptimeDuration } from "@/lib/format";
 import { routeHref } from "@/lib/router";
 import { aggregateStatus, statusRank, type Status } from "@/lib/status";
-import type { Monitor, MonitorCard } from "@/lib/types";
+import { ROW_ACTION } from "@/lib/styles";
+import type { Monitor, MonitorCard, MonitorKind, MonitorState } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
-import { errorMessage } from "@/lib/utils";
+import { cn, errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
-import { DANGER_ACTION, ROW_ACTION } from "@/lib/styles";
 
 const POLL_MS = 20000;
 const STATUSES: Status[] = ["up", "down", "degraded", "pending"];
-const KINDS = ["http", "tcp", "icmp", "dns", "push", "plugin"] as const;
+const KINDS: MonitorKind[] = ["http", "tcp", "icmp", "dns", "push", "plugin"];
 
-type Row = { monitor: Monitor; card?: MonitorCard; status: Status };
+type Row = { monitor: Monitor; card?: MonitorCard; status: Status; upForSec?: number };
+
+// The streak is only meaningful while every location is up, and it is as long
+// as the location that came back last.
+function upForSeconds(states: MonitorState[], status: Status, now: number): number | undefined {
+  if (status !== "up" || states.length === 0) return undefined;
+  const since = states.map((state) => state.upSince);
+  if (since.some((value) => value === undefined)) return undefined;
+  const latest = Math.max(...since.map((value) => Date.parse(value as string)));
+  if (Number.isNaN(latest)) return undefined;
+  return (now - latest) / 1000;
+}
 
 export function MonitorsPage() {
-  const { t, locale } = useI18n();
-  const { data, error, loading, reloading, reload } = useAsync(() => Promise.all([api.monitors(), api.dashboard()]), [], {
+  const { t } = useI18n();
+  const { data, error, loading, reload } = useAsync(() => Promise.all([api.monitors(), api.dashboard()]), [], {
     pollMs: POLL_MS,
   });
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [kindFilter, setKindFilter] = useState("all");
+  const [view, setView] = useState<"groups" | "all">("groups");
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string | null>>(new Set());
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Monitor | undefined>(undefined);
+  const [presetKind, setPresetKind] = useState<MonitorKind | undefined>(undefined);
   const [deleting, setDeleting] = useState<Monitor | undefined>(undefined);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      event.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const rows = useMemo<Row[]>(() => {
     const cards = new Map((data?.[1].monitors ?? []).map((card) => [card.id, card]));
+    const now = Date.now();
     return (data?.[0] ?? [])
       .map((monitor) => {
         const card = cards.get(monitor.id);
-        return { monitor, card, status: aggregateStatus(card?.states ?? [], card?.uptime24h) };
+        const status = aggregateStatus(card?.states ?? [], card?.uptime24h);
+        return { monitor, card, status, upForSec: upForSeconds(card?.states ?? [], status, now) };
       })
       .sort((a, b) => statusRank(a.status) - statusRank(b.status) || a.monitor.name.localeCompare(b.monitor.name));
   }, [data]);
@@ -71,11 +106,46 @@ export function MonitorsPage() {
     });
   }, [rows, search, statusFilter, kindFilter]);
 
+  // A monitor without tags has no group, so the key is null rather than a
+  // sentinel string that a tag could collide with.
+  const groups = useMemo(() => {
+    const byGroup = new Map<string | null, Row[]>();
+    for (const row of visible) {
+      const key = row.monitor.tags[0] ?? null;
+      const bucket = byGroup.get(key);
+      if (bucket) bucket.push(row);
+      else byGroup.set(key, [row]);
+    }
+    return [...byGroup.entries()].sort(([a], [b]) => {
+      if (a === null) return 1;
+      if (b === null) return -1;
+      return a.localeCompare(b);
+    });
+  }, [visible]);
+
+  const openCreate = (kind?: MonitorKind) => {
+    setEditing(undefined);
+    setPresetKind(kind);
+    setFormOpen(true);
+  };
+
   const toggleEnabled = async (monitor: Monitor, enabled: boolean) => {
     setBusyId(monitor.id);
     try {
       await api.setMonitorEnabled(monitor.id, enabled);
       reload();
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const runCheck = async (monitor: Monitor) => {
+    setBusyId(monitor.id);
+    try {
+      await api.checkMonitor(monitor.id);
+      toast(t("monitors.checkQueued"));
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
@@ -97,160 +167,218 @@ export function MonitorsPage() {
     }
   };
 
-  return (
-    <>
-      <PageHeader
-        title={t("monitors.title")}
-        description={t("monitors.subtitle")}
-        actions={
-          <>
-            <RefreshButton onRefresh={reload} busy={reloading} />
+  const toggleGroup = (key: string | null) => {
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const renderRow = ({ monitor, status, upForSec }: Row) => {
+    const paused = !monitor.enabled;
+    const statusLabel = paused ? t("monitors.paused") : t(`status.${status}`);
+    const streak = upForSec === undefined ? undefined : formatUptimeDuration(upForSec);
+    return (
+      <div key={monitor.id} className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40">
+        <StatusDot status={status} paused={paused} />
+
+        <div className="min-w-0 flex-1">
+          <a
+            href={routeHref({ name: "monitor", id: monitor.id })}
+            className="block truncate font-medium after:absolute after:inset-0 hover:underline"
+          >
+            {monitor.name}
+          </a>
+          <p className="truncate text-xs text-muted-foreground">
+            <span className={cn(paused && "text-degraded")}>{statusLabel}</span>
+            {streak ? <span className="num"> · {streak}</span> : null}
+          </p>
+        </div>
+
+        {paused ? (
+          <span className="hidden items-center gap-1.5 text-xs text-degraded sm:inline-flex">
+            <Pause className="size-3.5" />
+            {t("monitors.paused")}
+          </span>
+        ) : null}
+
+        <span className="num hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">
+          <Target className="size-3.5" />
+          {formatInterval(monitor.intervalSec)}
+        </span>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
             <Button
-              size="sm"
-              onClick={() => {
-                setEditing(undefined);
+              variant="ghost"
+              size="icon-sm"
+              className={cn("relative z-10", ROW_ACTION)}
+              aria-label={t("monitors.rowActions")}
+              disabled={busyId === monitor.id}
+            >
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onSelect={() => {
+                setEditing(monitor);
+                setPresetKind(undefined);
                 setFormOpen(true);
               }}
             >
+              <Pencil />
+              {t("action.edit")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void toggleEnabled(monitor, !monitor.enabled)}>
+              {monitor.enabled ? <Pause /> : <Play />}
+              {monitor.enabled ? t("monitors.pause") : t("monitors.resume")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void runCheck(monitor)}>
+              <Play />
+              {t("action.checkNow")}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(monitor)}>
+              <Trash2 />
+              {t("action.delete")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    );
+  };
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold tracking-tight">{t("monitors.title")}</h1>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              ref={searchRef}
+              className="w-56 pl-8 pr-8 sm:w-64"
+              placeholder={t("monitors.searchPlaceholder")}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+              /
+            </kbd>
+          </div>
+
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" size="icon" aria-label={t("monitors.filter")}>
+                <SlidersHorizontal />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="flex flex-col gap-3">
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger className="w-full" aria-label={t("monitors.filterStatus")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{t("monitors.allStatuses")}</SelectItem>
+                  {STATUSES.map((status) => (
+                    <SelectItem key={status} value={status}>
+                      {t(`status.${status}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={kindFilter} onValueChange={setKindFilter}>
+                <SelectTrigger className="w-full" aria-label={t("monitors.filterKind")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{t("monitors.allKinds")}</SelectItem>
+                  {KINDS.map((kind) => (
+                    <SelectItem key={kind} value={kind}>
+                      {kind}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </PopoverContent>
+          </Popover>
+
+          <div className="flex items-center">
+            <Button size="default" className="rounded-r-none" onClick={() => openCreate()}>
               <Plus />
               {t("monitors.new")}
             </Button>
-          </>
-        }
-      />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="default"
+                  className="rounded-l-none border-l border-primary-foreground/20 px-2"
+                  aria-label={t("monitors.new")}
+                >
+                  <ChevronDown />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {KINDS.map((kind) => (
+                  <DropdownMenuItem key={kind} onSelect={() => openCreate(kind)}>
+                    {t("monitors.createKind", { kind })}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+      </div>
+
+      <Tabs value={view} onValueChange={(value) => setView(value as "groups" | "all")}>
+        <TabsList variant="line" className="w-full justify-start border-b border-border/60">
+          <TabsTrigger value="groups" className="flex-none">
+            {t("monitors.groups")}
+          </TabsTrigger>
+          <TabsTrigger value="all" className="flex-none">
+            {t("monitors.allMonitors")}
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       {error ? <ErrorBlock error={error} onRetry={reload} /> : null}
       {loading && !data ? <LoadingBlock rows={5} /> : null}
 
       {data ? (
-        <>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-56 flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                className="pl-8"
-                placeholder={t("monitors.searchPlaceholder")}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-40" aria-label={t("monitors.filterStatus")}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t("monitors.allStatuses")}</SelectItem>
-                {STATUSES.map((status) => (
-                  <SelectItem key={status} value={status}>
-                    {t(`status.${status}`)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={kindFilter} onValueChange={setKindFilter}>
-              <SelectTrigger className="w-36" aria-label={t("monitors.filterKind")}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t("monitors.allKinds")}</SelectItem>
-                {KINDS.map((kind) => (
-                  <SelectItem key={kind} value={kind}>
-                    {kind}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+        visible.length === 0 ? (
+          <EmptyBlock message={rows.length === 0 ? t("overview.noMonitors") : t("monitors.noMatch")} />
+        ) : view === "all" ? (
+          <Panel className="divide-y divide-border/60 py-0">{visible.map(renderRow)}</Panel>
+        ) : (
+          <div className="space-y-4">
+            {groups.map(([key, groupRows]) => {
+              const isCollapsed = collapsed.has(key);
+              const label = key ?? t("monitors.ungrouped");
+              return (
+                <Panel key={key ?? "ungrouped"} className="gap-0 py-0">
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(key)}
+                    aria-expanded={!isCollapsed}
+                    className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    <ChevronRight className={cn("size-4 transition-transform", !isCollapsed && "rotate-90")} />
+                    {label}
+                  </button>
+                  {isCollapsed ? null : <div className="divide-y divide-border/60 border-t border-border/60">{groupRows.map(renderRow)}</div>}
+                </Panel>
+              );
+            })}
           </div>
-
-          {visible.length === 0 ? (
-            <EmptyBlock message={rows.length === 0 ? t("overview.noMonitors") : t("monitors.noMatch")} />
-          ) : (
-            <Panel className="py-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-8" />
-                    <TableHead>{t("monitors.name")}</TableHead>
-                    <TableHead>{t("monitors.kind")}</TableHead>
-                    <TableHead>{t("overview.locations")}</TableHead>
-                    <TableHead className="w-40">{t("monitors.uptime")}</TableHead>
-                    <TableHead className="text-right">{t("monitors.latency")}</TableHead>
-                    <TableHead className="text-right">{t("monitors.interval")}</TableHead>
-                    <TableHead>{t("monitors.enabled")}</TableHead>
-                    <TableHead className="w-24 text-right" />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {visible.map(({ monitor, card, status }) => (
-                    <TableRow key={monitor.id}>
-                      <TableCell>
-                        <span className="inline-flex" title={t(`status.${status}`)}>
-                          <StatusIcon status={status} />
-                          <span className="sr-only">{t(`status.${status}`)}</span>
-                        </span>
-                      </TableCell>
-                      <TableCell className="max-w-64">
-                        <a href={routeHref({ name: "monitor", id: monitor.id })} className="block truncate font-medium hover:underline">
-                          {monitor.name}
-                        </a>
-                        <span className="block truncate font-mono text-xs text-muted-foreground">{monitor.target}</span>
-                      </TableCell>
-                      <TableCell>
-                        <KindTag kind={monitor.kind} />
-                      </TableCell>
-                      <TableCell className="num text-xs text-muted-foreground">{monitor.probeIds.length}</TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <div className="w-20">
-                            <StatusMeter ratio={card?.uptime24h ?? 0} status={status} />
-                          </div>
-                          <span className="num text-xs">{card ? formatPercent(card.uptime24h, 2, locale) : "—"}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="num text-right text-xs">{formatLatency(card?.avgLatency24h)}</TableCell>
-                      <TableCell className="num text-right text-xs text-muted-foreground">{monitor.intervalSec}</TableCell>
-                      <TableCell>
-                        <Switch
-                          checked={monitor.enabled}
-                          disabled={busyId === monitor.id}
-                          aria-label={t("monitors.enabled")}
-                          onCheckedChange={(checked) => void toggleEnabled(monitor, checked)}
-                        />
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon-sm" className={ROW_ACTION}
-                            aria-label={t("action.edit")}
-                            onClick={() => {
-                              setEditing(monitor);
-                              setFormOpen(true);
-                            }}
-                          >
-                            <Pencil />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm" className={DANGER_ACTION}
-                            aria-label={t("action.delete")}
-                            onClick={() => setDeleting(monitor)}
-                          >
-                            <Trash2 />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Panel>
-          )}
-        </>
+        )
       ) : null}
 
       {formOpen ? (
-        <MonitorForm open={formOpen} onOpenChange={setFormOpen} monitor={editing} onSaved={reload} />
+        <MonitorForm open={formOpen} onOpenChange={setFormOpen} monitor={editing} presetKind={presetKind} onSaved={reload} />
       ) : null}
 
       <AlertDialog open={deleting !== undefined} onOpenChange={(open) => !open && setDeleting(undefined)}>

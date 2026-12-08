@@ -35,6 +35,16 @@ export type MonitorState = {
   lastCheckAt?: string;
   lastLatencyMs?: number;
   lastMessage?: string;
+  /** When the monitor last became up at this probe; absent while it is down. */
+  upSince?: string;
+};
+
+/** The phases of one HTTP check; absent for kinds and probes that measure none. */
+export type CheckPhases = {
+  dnsMs?: number;
+  connectMs?: number;
+  tlsMs?: number;
+  transferMs?: number;
 };
 
 export type MonitorCard = Monitor & {
@@ -52,6 +62,7 @@ export type CheckResult = {
   latencyMs?: number;
   statusCode?: number;
   message?: string;
+  phases?: CheckPhases;
 };
 
 export type UptimeBucket = {
@@ -186,3 +197,31 @@ export type InstallResult = { plugin: PluginInfo; permissions: string[] };
 export type ProbeCreated = { probe: Probe; token: string };
 
 export type TimeRange = "1h" | "24h" | "7d" | "30d";
+
+export type AvailabilityKey = "today" | "7d" | "30d" | "365d" | "all";
+
+export type AvailabilityRow = {
+  key: AvailabilityKey | "custom";
+  from: string;
+  to: string;
+  total: number;
+  ok: number;
+  availability: number;
+  downtimeSec: number;
+  incidents: number;
+  longestIncidentSec?: number;
+  avgIncidentSec?: number;
+};
+
+export type Availability = {
+  generatedAt: string;
+  probeId: string;
+  rows: AvailabilityRow[];
+  custom?: AvailabilityRow;
+};
+
+export type TestAlertResult = {
+  ok: boolean;
+  message: string;
+  results?: Array<{ channelId: number; name: string; ok: boolean; message?: string }>;
+};

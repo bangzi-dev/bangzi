@@ -1,12 +1,13 @@
 import { ArrowRight } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Chip } from "@/components/chip";
-import { KindTag } from "@/components/kind-tag";
 import { Panel } from "@/components/panel";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
-import { StatusBadge, StatusIcon, StatusMeter } from "@/components/status-badge";
+import { StatusDot, StatusMeter } from "@/components/status-badge";
 import { api } from "@/lib/api";
-import { formatDuration, formatLatency, formatPercent, formatRelativeTime } from "@/lib/format";
+import { EMPTY, formatDuration, formatInterval, formatLatency, formatPercent, formatRelativeTime, formatUptimeDuration } from "@/lib/format";
 import { routeHref } from "@/lib/router";
 import { aggregateStatus, isOngoing, statusRank, type Status } from "@/lib/status";
 import type { TranslationKey } from "@/lib/i18n";
@@ -23,8 +24,11 @@ const BAR_FILL: Record<Status, string> = {
   pending: "bg-pending",
   down: "bg-down",
 };
+const ATTENTION: Status[] = ["down", "degraded", "pending"];
 
 type Counts = Record<Status, number>;
+type Filter = Status | "paused" | null;
+type Sort = "status" | "uptime" | "latency" | "name";
 
 type HeadlineKey = "overview.hero.operational" | "overview.hero.pending" | "overview.hero.down" | "overview.hero.degraded";
 
@@ -50,78 +54,135 @@ function StatusBar({ counts, total, label }: { counts: Counts; total: number; la
   );
 }
 
-function FleetHero({
+function StatCard({
+  label,
+  value,
+  status,
+  active,
+  onSelect,
+}: {
+  label: string;
+  value: number;
+  status?: Status;
+  active?: boolean;
+  onSelect?: () => void;
+}) {
+  return (
+    <Panel className={cn("relative gap-2 p-5 transition-colors", onSelect && "hover:ring-border", active && "ring-brand")}>
+      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        {status ? <StatusDot status={status} className="size-4" /> : null}
+        {label}
+      </span>
+      <span className="num text-2xl font-semibold tracking-tight">{value}</span>
+      {onSelect ? (
+        <button
+          type="button"
+          aria-pressed={active}
+          aria-label={label}
+          onClick={onSelect}
+          className="absolute inset-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
+      ) : null}
+    </Panel>
+  );
+}
+
+function StatusSummary({
   counts,
+  paused,
   total,
+  checkedTotal,
   meanUptime,
   openIncidents,
+  filter,
+  onFilter,
 }: {
   counts: Counts;
+  paused: number;
   total: number;
+  checkedTotal: number;
   meanUptime?: number;
   openIncidents: number;
+  filter: Filter;
+  onFilter: (filter: Filter) => void;
 }) {
   const { t, locale } = useI18n();
-  const headline = headlineFor(counts, total);
+  const headline = headlineFor(counts, checkedTotal);
   const alert = headline.status === "down" || headline.status === "degraded";
   const headlineText =
     headline.count === undefined
       ? t(headline.key as TranslationKey)
       : t(`${headline.key}.${headline.count === 1 ? "one" : "other"}` as TranslationKey, { count: headline.count });
 
-  const stats: Array<{ status: Status; label: string; value: number }> = [
-    { status: "up", label: t("status.up"), value: counts.up },
-    { status: "degraded", label: t("status.degraded"), value: counts.degraded },
-    { status: "down", label: t("status.down"), value: counts.down },
-    { status: "pending", label: t("status.pending"), value: counts.pending },
-  ];
+  const toggle = (next: Filter) => onFilter(filter === next ? null : next);
 
   return (
-    <Panel className="relative overflow-hidden p-6">
-      <div aria-hidden className="pointer-events-none absolute -top-32 -right-24 size-96 rounded-full bg-brand-soft/60 blur-3xl dark:bg-brand-soft/40" />
-      <div className="relative flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
-        <div className="space-y-2">
-          <p className="flex items-center gap-2 text-sm font-medium">
-            <span className="relative flex size-4 items-center justify-center">
-              {alert ? (
-                <span
-                  className={cn("absolute inset-0 rounded-full opacity-30 animate-ping", headline.status === "down" ? "bg-down" : "bg-degraded")}
-                />
-              ) : null}
-              <StatusIcon status={headline.status} />
-            </span>
-            {headlineText}
-          </p>
-          <p className="num text-4xl font-semibold tracking-tight">{formatPercent(meanUptime, 2, locale)}</p>
-          <p className="text-xs text-muted-foreground">
-            {t("overview.uptime24h")} · {t(total === 1 ? "overview.monitorCount.one" : "overview.monitorCount.other", { count: total })}
-          </p>
-        </div>
+    <section className="space-y-4">
+      <div className="space-y-1">
+        <p className="flex items-center gap-2.5 text-sm font-medium">
+          <span className="relative flex items-center justify-center">
+            {alert ? (
+              <span
+                className={cn(
+                  "absolute inset-0 rounded-full opacity-30 animate-ping",
+                  headline.status === "down" ? "bg-down" : "bg-degraded",
+                )}
+              />
+            ) : null}
+            <StatusDot status={headline.status} />
+          </span>
+          {headlineText}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {t("overview.uptime24h")} <span className="num">{formatPercent(meanUptime, 2, locale)}</span> ·{" "}
+          {t(total === 1 ? "overview.monitorCount.one" : "overview.monitorCount.other", { count: total })}
+        </p>
+      </div>
 
-        <dl className="flex flex-wrap items-end gap-x-8 gap-y-4">
-          {stats.map((stat) => (
-            <div key={stat.status} className="space-y-1">
-              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <StatusIcon status={stat.status} className="size-3" />
-                {stat.label}
-              </dt>
-              <dd className="num text-xl font-medium">{stat.value}</dd>
-            </div>
-          ))}
-          <div className="space-y-1">
-            <dt className="text-xs text-muted-foreground">{t("overview.openIncidents")}</dt>
-            <dd className="num text-xl font-medium">{openIncidents}</dd>
-          </div>
-        </dl>
+      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        <StatCard label={t("status.up")} value={counts.up} status="up" active={filter === "up"} onSelect={() => toggle("up")} />
+        <StatCard label={t("status.degraded")} value={counts.degraded} status="degraded" active={filter === "degraded"} onSelect={() => toggle("degraded")} />
+        <StatCard label={t("status.down")} value={counts.down} status="down" active={filter === "down"} onSelect={() => toggle("down")} />
+        <StatCard label={t("status.pending")} value={counts.pending} status="pending" active={filter === "pending"} onSelect={() => toggle("pending")} />
+        <StatCard label={t("monitors.paused")} value={paused} status="degraded" active={filter === "paused"} onSelect={() => toggle("paused")} />
+        <StatCard label={t("overview.openIncidents")} value={openIncidents} />
       </div>
 
       <StatusBar counts={counts} total={total} label={t("overview.byStatus")} />
-    </Panel>
+    </section>
   );
 }
 
-function MonitorTile({ card, status }: { card: MonitorCard; status: Status }) {
+function AttentionRow({ card, status, downForSec }: { card: MonitorCard; status: Status; downForSec?: number }) {
   const { t, locale } = useI18n();
+  const paused = !card.enabled;
+  const statusLabel = paused ? t("monitors.paused") : t(`status.${status}`);
+  return (
+    <div className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40">
+      <StatusDot status={status} paused={paused} />
+      <div className="min-w-0 flex-1">
+        <a
+          href={routeHref({ name: "monitor", id: card.id })}
+          className="block truncate font-medium after:absolute after:inset-0 hover:underline"
+        >
+          {card.name}
+        </a>
+        <p className="truncate text-xs text-muted-foreground">
+          <span className={cn(paused && "text-degraded")}>{statusLabel}</span>
+          {downForSec === undefined ? null : <span className="num"> · {formatUptimeDuration(downForSec)}</span>}
+        </p>
+      </div>
+      <span className="num hidden text-xs text-muted-foreground sm:inline">
+        {card.states.length === 0 ? EMPTY : formatPercent(card.uptime24h, 2, locale)}
+      </span>
+      <span className="num hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">{formatInterval(card.intervalSec)}</span>
+    </div>
+  );
+}
+
+function MonitorRow({ card, status }: { card: MonitorCard; status: Status }) {
+  const { locale } = useI18n();
+  const paused = !card.enabled;
   const lastCheck = card.states
     .map((state) => state.lastCheckAt)
     .filter((value): value is string => Boolean(value))
@@ -129,81 +190,60 @@ function MonitorTile({ card, status }: { card: MonitorCard; status: Status }) {
     .at(-1);
 
   return (
-    <Panel className="group relative gap-4 p-5 transition-colors hover:ring-border">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <a
-            href={routeHref({ name: "monitor", id: card.id })}
-            className="block truncate font-medium after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring group-hover:underline"
-          >
-            {card.name}
-          </a>
-          <p className="truncate font-mono text-xs text-muted-foreground">{card.target}</p>
-        </div>
-        <StatusBadge status={status} />
+    <div className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40">
+      <StatusDot status={status} paused={paused} />
+      <div className="min-w-0 flex-1">
+        <a
+          href={routeHref({ name: "monitor", id: card.id })}
+          className="block truncate font-medium after:absolute after:inset-0 hover:underline"
+        >
+          {card.name}
+        </a>
+        <p className="truncate font-mono text-xs text-muted-foreground">{card.target}</p>
       </div>
-
-      <div className="flex items-center gap-3">
-        <div className="flex-1">
-          <StatusMeter ratio={card.uptime24h} status={status} />
-        </div>
-        <span className="num text-xs font-medium">{formatPercent(card.uptime24h, 2, locale)}</span>
+      <div className="hidden w-24 sm:block">
+        <StatusMeter ratio={card.uptime24h} status={status} />
       </div>
-
-      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span className="flex items-center gap-2">
-          <KindTag kind={card.kind} />
-          {card.states.length > 0
-            ? t(card.states.length === 1 ? "overview.locationCount.one" : "overview.locationCount.other", {
-                count: card.states.length,
-              })
-            : null}
-        </span>
-        <span className="num">{formatLatency(card.avgLatency24h)}</span>
-      </div>
-
-      {lastCheck ? (
-        <p className="text-xs text-muted-foreground">
-          {t("overview.lastCheck")}: <span className="num">{formatRelativeTime(lastCheck, Date.now(), locale)}</span>
-        </p>
-      ) : null}
-    </Panel>
+      <span className="num w-16 text-right text-xs">
+        {card.states.length === 0 ? EMPTY : formatPercent(card.uptime24h, 2, locale)}
+      </span>
+      <span className="num hidden w-20 text-right text-xs text-muted-foreground md:inline">{formatLatency(card.avgLatency24h)}</span>
+      <span className="num hidden w-24 text-right text-xs text-muted-foreground lg:inline">{formatRelativeTime(lastCheck, Date.now(), locale)}</span>
+    </div>
   );
 }
 
-function IncidentList({ incidents, monitors }: { incidents: Incident[]; monitors: MonitorCard[] }) {
+function IncidentRow({ incident, name }: { incident: Incident; name: string }) {
   const { t, locale } = useI18n();
-  const names = new Map(monitors.map((monitor) => [monitor.id, monitor.name]));
-  if (incidents.length === 0) return <EmptyBlock className="border-0" message={t("overview.noIncidents")} />;
+  const ongoing = isOngoing(incident);
+  const endedAt = incident.resolvedAt ? Date.parse(incident.resolvedAt) : Date.now();
   return (
-    <ul className="divide-y divide-border/60">
-      {incidents.map((incident) => (
-        <li key={incident.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
-          <div className="min-w-0">
-            <a href={routeHref({ name: "monitor", id: incident.monitorId })} className="font-medium hover:underline">
-              {names.get(incident.monitorId) ?? `#${incident.monitorId}`}
-            </a>
-            <p className="truncate text-xs text-muted-foreground">
-              <span className="font-mono">{incident.probeId}</span>
-              {incident.lastError ? ` · ${incident.lastError}` : ""}
-            </p>
-          </div>
-          <div className="flex items-center gap-3 text-xs">
-            <span className="num text-muted-foreground">{formatRelativeTime(incident.startedAt, Date.now(), locale)}</span>
-            <span className="num font-medium">
-              {formatDuration(((incident.resolvedAt ? Date.parse(incident.resolvedAt) : Date.now()) - Date.parse(incident.startedAt)) / 1000, locale)}
-            </span>
-            <StatusBadge status="down" />
-          </div>
-        </li>
-      ))}
-    </ul>
+    <div className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40">
+      <StatusDot status={ongoing ? "down" : "up"} />
+      <div className="min-w-0 flex-1">
+        <a
+          href={routeHref({ name: "monitor", id: incident.monitorId })}
+          className="block truncate font-medium after:absolute after:inset-0 hover:underline"
+        >
+          {name}
+        </a>
+        <p className="truncate text-xs text-muted-foreground">
+          <span className="font-mono">{incident.probeId}</span>
+          {ongoing ? (incident.lastError ? ` · ${incident.lastError}` : "") : ` · ${t("overview.recovered")}`}
+        </p>
+      </div>
+      <span className="num hidden text-xs text-muted-foreground sm:inline">{formatRelativeTime(incident.startedAt, Date.now(), locale)}</span>
+      <span className="num w-20 text-right text-xs font-medium">{formatDuration((endedAt - Date.parse(incident.startedAt)) / 1000, locale)}</span>
+    </div>
   );
 }
 
 export function OverviewPage() {
   const { t } = useI18n();
   const { data, error, loading, reloading, reload } = useAsync(() => api.dashboard(), [], { pollMs: POLL_MS });
+  const [filter, setFilter] = useState<Filter>(null);
+  const [sort, setSort] = useState<Sort>("status");
+  const [incidentView, setIncidentView] = useState<"ongoing" | "resolved">("ongoing");
 
   const tiles = useMemo(() => {
     return (data?.monitors ?? [])
@@ -211,14 +251,47 @@ export function OverviewPage() {
       .sort((a, b) => statusRank(a.status) - statusRank(b.status) || a.card.name.localeCompare(b.card.name));
   }, [data]);
 
+  // A paused monitor is counted on its own, so the status figures describe the
+  // monitors that are actually being checked.
   const counts = useMemo(() => {
     const initial: Counts = { up: 0, down: 0, degraded: 0, pending: 0 };
-    for (const tile of tiles) initial[tile.status] += 1;
+    for (const tile of tiles) if (tile.card.enabled) initial[tile.status] += 1;
     return initial;
   }, [tiles]);
 
   const openIncidents = (data?.incidents ?? []).filter(isOngoing);
-  const meanUptime = tiles.length > 0 ? tiles.reduce((sum, tile) => sum + tile.card.uptime24h, 0) / tiles.length : undefined;
+  const monitorNames = useMemo(() => new Map((data?.monitors ?? []).map((monitor) => [monitor.id, monitor.name])), [data]);
+  const shownIncidents = (data?.incidents ?? []).filter((incident) =>
+    incidentView === "ongoing" ? isOngoing(incident) : !isOngoing(incident),
+  );
+  const pausedCount = tiles.filter((tile) => !tile.card.enabled).length;
+  const checkedTotal = tiles.length - pausedCount;
+  const checked = tiles.filter((tile) => tile.card.enabled);
+  const meanUptime = checked.length > 0 ? checked.reduce((sum, tile) => sum + tile.card.uptime24h, 0) / checked.length : undefined;
+
+  // How long each monitor has been down comes from its open incident, which is
+  // the only place the console records the start of an outage.
+  const downSince = useMemo(() => {
+    const earliest = new Map<number, string>();
+    for (const incident of openIncidents) {
+      const current = earliest.get(incident.monitorId);
+      if (!current || incident.startedAt < current) earliest.set(incident.monitorId, incident.startedAt);
+    }
+    return earliest;
+  }, [openIncidents]);
+
+  const attention = tiles.filter((tile) => !tile.card.enabled || ATTENTION.includes(tile.status));
+
+  const visibleTiles = useMemo(() => {
+    const filtered =
+      filter === null ? tiles : filter === "paused" ? tiles.filter((tile) => !tile.card.enabled) : tiles.filter((tile) => tile.status === filter);
+    if (sort === "status") return filtered;
+    return [...filtered].sort((a, b) => {
+      if (sort === "uptime") return a.card.uptime24h - b.card.uptime24h || a.card.name.localeCompare(b.card.name);
+      if (sort === "latency") return (a.card.avgLatency24h ?? Infinity) - (b.card.avgLatency24h ?? Infinity);
+      return a.card.name.localeCompare(b.card.name);
+    });
+  }, [tiles, filter, sort]);
 
   return (
     <>
@@ -233,44 +306,134 @@ export function OverviewPage() {
 
       {data ? (
         <>
-          <FleetHero counts={counts} total={tiles.length} meanUptime={meanUptime} openIncidents={openIncidents.length} />
+          <StatusSummary
+            counts={counts}
+            paused={pausedCount}
+            total={tiles.length}
+            checkedTotal={checkedTotal}
+            meanUptime={meanUptime}
+            openIncidents={openIncidents.length}
+            filter={filter}
+            onFilter={setFilter}
+          />
 
           <section className="space-y-3">
             <h2 className="flex items-center gap-2 text-sm font-semibold">
-              {t("overview.incidents")}
-              <Chip className="num">{openIncidents.length}</Chip>
+              {t("overview.attention")}
+              <Chip className="num">{attention.length}</Chip>
             </h2>
-            <Panel className="py-0">
-              <IncidentList incidents={openIncidents} monitors={data.monitors} />
-            </Panel>
+            {attention.length === 0 ? (
+              <Panel className="flex-row items-center justify-between gap-3 p-5">
+                <span className="flex items-center gap-2.5 text-sm">
+                  <StatusDot status="up" />
+                  {t("overview.hero.operational")}
+                </span>
+                <a
+                  href={routeHref({ name: "monitors" })}
+                  className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {t("overview.viewAll")}
+                  <ArrowRight className="size-3" />
+                </a>
+              </Panel>
+            ) : (
+              <Panel className="divide-y divide-border/60 py-0">
+                {attention.map((tile) => {
+                  const startedAt = downSince.get(tile.card.id);
+                  return (
+                    <AttentionRow
+                      key={tile.card.id}
+                      card={tile.card}
+                      status={tile.status}
+                      downForSec={startedAt === undefined ? undefined : (Date.now() - Date.parse(startedAt)) / 1000}
+                    />
+                  );
+                })}
+              </Panel>
+            )}
+          </section>
+
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="flex items-center gap-2 text-sm font-semibold">
+                {t("overview.incidents")}
+                <Chip className="num">{shownIncidents.length}</Chip>
+              </h2>
+              <Tabs value={incidentView} onValueChange={(value) => setIncidentView(value as "ongoing" | "resolved")}>
+                <TabsList>
+                  <TabsTrigger value="ongoing">{t("overview.ongoing")}</TabsTrigger>
+                  <TabsTrigger value="resolved">{t("overview.recentlyResolved")}</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </div>
+            {shownIncidents.length === 0 ? (
+              <EmptyBlock message={t("overview.noIncidents")} />
+            ) : (
+              <Panel className="divide-y divide-border/60 py-0">
+                {shownIncidents.map((incident) => (
+                  <IncidentRow
+                    key={incident.id}
+                    incident={incident}
+                    name={monitorNames.get(incident.monitorId) ?? `#${incident.monitorId}`}
+                  />
+                ))}
+              </Panel>
+            )}
           </section>
 
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-3">
               <h2 className="flex items-center gap-2 text-sm font-semibold">
                 {t("overview.monitors")}
-                <Chip className="num">{tiles.length}</Chip>
+                <Chip className="num">{visibleTiles.length}</Chip>
+                {filter ? (
+                  <button
+                    type="button"
+                    onClick={() => setFilter(null)}
+                    className="text-xs font-normal text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+                  >
+                    {t("overview.clearFilter")}
+                  </button>
+                ) : null}
               </h2>
-              <a
-                href={routeHref({ name: "monitors" })}
-                className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {t("overview.viewAll")}
-                <ArrowRight className="size-3" />
-              </a>
-            </div>
-            {tiles.length === 0 ? (
-              <EmptyBlock message={t("overview.noMonitors")} />
-            ) : (
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {tiles.map((tile) => (
-                  <MonitorTile key={tile.card.id} card={tile.card} status={tile.status} />
-                ))}
+              <div className="flex items-center gap-3">
+                <Select value={sort} onValueChange={(value) => setSort(value as Sort)}>
+                  <SelectTrigger size="sm" className="w-32" aria-label={t("overview.sortBy")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="status">{t("monitors.filterStatus")}</SelectItem>
+                    <SelectItem value="uptime">{t("monitors.uptime")}</SelectItem>
+                    <SelectItem value="latency">{t("monitors.latency")}</SelectItem>
+                    <SelectItem value="name">{t("monitors.name")}</SelectItem>
+                  </SelectContent>
+                </Select>
+                <a
+                  href={routeHref({ name: "monitors" })}
+                  className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {t("overview.viewAll")}
+                  <ArrowRight className="size-3" />
+                </a>
               </div>
+            </div>
+            {visibleTiles.length === 0 ? (
+              <EmptyBlock message={rowsEmpty(tiles.length, filter, t)} />
+            ) : (
+              <Panel className="divide-y divide-border/60 py-0">
+                {visibleTiles.map((tile) => (
+                  <MonitorRow key={tile.card.id} card={tile.card} status={tile.status} />
+                ))}
+              </Panel>
             )}
           </section>
         </>
       ) : null}
     </>
   );
+}
+
+function rowsEmpty(total: number, filter: Filter, t: (key: TranslationKey) => string): string {
+  if (total === 0) return t("overview.noMonitors");
+  return filter === null ? t("overview.noMonitors") : t("monitors.noMatch");
 }

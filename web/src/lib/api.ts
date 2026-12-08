@@ -1,4 +1,5 @@
 import type {
+  Availability,
   Channel,
   ChannelInput,
   ChannelTestResult,
@@ -15,6 +16,7 @@ import type {
   ProbeCreated,
   Session,
   Settings,
+  TestAlertResult,
   UptimeBucket,
   User,
 } from "./types";
@@ -100,6 +102,9 @@ export const api = {
   series: (id: number, params: { probeId?: string; from?: string; to?: string; bucketSec?: number } = {}) =>
     request<UptimeBucket[]>(`monitors/${id}/series${query(params)}`),
   monitorIncidents: (id: number, limit?: number) => request<Incident[]>(`monitors/${id}/incidents${query({ limit })}`),
+  availability: (id: number, params: { probeId?: string; from?: string; to?: string } = {}) =>
+    request<Availability>(`monitors/${id}/availability${query(params)}`),
+  testMonitorAlert: (id: number) => request<TestAlertResult>(`monitors/${id}/test-alert`, { method: "POST" }),
 
   channels: () => request<Channel[]>("channels"),
   createChannel: (input: ChannelInput) => request<Channel>("channels", { method: "POST", ...json(input) }),
