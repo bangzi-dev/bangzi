@@ -46,6 +46,15 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// tLogWriter routes a worker's stderr into the test log. Discarding it turns
+// every worker crash into an opaque "connection closed".
+type tLogWriter struct{ t *testing.T }
+
+func (w tLogWriter) Write(p []byte) (int, error) {
+	w.t.Log(strings.TrimRight(string(p), "\n"))
+	return len(p), nil
+}
+
 type fixture struct {
 	m   *Manager
 	st  *store.Store
@@ -74,7 +83,7 @@ func newFixtureWithBin(t *testing.T, bin string) *fixture {
 	t.Cleanup(func() { handle.Close() })
 
 	st := store.New(handle)
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.NewTextHandler(tLogWriter{t}, nil))
 	m, err := NewManager(cfg, st, logger)
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)

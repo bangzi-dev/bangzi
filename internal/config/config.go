@@ -33,7 +33,10 @@ type Config struct {
 	// SecretKey encrypts plugin credentials at rest; empty means a key file is
 	// generated into the data directory on first start.
 	SecretKey string
-	// MaxWorkerMemoryMB caps the address space of each plugin worker process.
+	// MaxWorkerMemoryMB is the heap budget each plugin worker enforces on
+	// itself. It is soft: the worker interrupts a plugin that overshoots it, but
+	// nothing stops a process from holding more. The container's own memory limit
+	// is the hard ceiling.
 	MaxWorkerMemoryMB int
 	// WorkerBin overrides the executable used to spawn plugin workers.
 	// Empty means re-exec the current executable with `plugin-worker`.

@@ -15,6 +15,11 @@ services:
       # Everything Bangzi persists lives in this one directory: the SQLite
       # database, installed plugins and themes. Backing it up is a file copy.
       - ./data:/data
+    # BANGZI_WORKER_MEMORY_MB steers each worker's own collector, which is a
+    # budget and not a ceiling. The container is what actually bounds the process
+    # tree, plugins included; uncomment to set it.
+    # mem_limit: 512m
+    #
     # The image runs as uid/gid 65532. If the container cannot write to ./data,
     # create it first with: mkdir -p data && chown -R 65532:65532 data
     #

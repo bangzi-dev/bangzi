@@ -74,7 +74,7 @@ the web UI and stored in SQLite.
 | `BANGZI_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `BANGZI_LOG_FORMAT` | `text` | `text` or `json` |
 | `BANGZI_COOKIE_SECURE` | `false` | Set to `true` when served over HTTPS |
-| `BANGZI_WORKER_MEMORY_MB` | `256` | Memory cap for each plugin worker |
+| `BANGZI_WORKER_MEMORY_MB` | `256` | Heap budget per plugin worker; soft, pair it with a container memory limit |
 | `BANGZI_SECRET_KEY` | generated | 32-byte key (base64 or hex) that encrypts plugin secrets |
 | `BANGZI_DEV_PASSWORD` | unset | Development password; loopback listener only |
 | `BANGZI_DEV_USER` | `admin` | Account `BANGZI_DEV_PASSWORD` applies to |

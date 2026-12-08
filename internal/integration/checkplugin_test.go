@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -64,8 +63,17 @@ func testWorkerBinary(t *testing.T) string {
 	return workerBinary
 }
 
-func testLogger() *slog.Logger {
-	return slog.New(slog.NewTextHandler(io.Discard, nil))
+// tLogWriter keeps a worker's stderr in the test output; discarding it hides the
+// fatal error behind an opaque "connection closed".
+type tLogWriter struct{ t *testing.T }
+
+func (w tLogWriter) Write(p []byte) (int, error) {
+	w.t.Log(strings.TrimRight(string(p), "\n"))
+	return len(p), nil
+}
+
+func testLogger(t *testing.T) *slog.Logger {
+	return slog.New(slog.NewTextHandler(tLogWriter{t}, nil))
 }
 
 // pluginsRepo resolves the official plugin monorepo, or reports why it is
@@ -136,7 +144,7 @@ func newEnv(t *testing.T, pluginIDs ...string) *env {
 		}
 	}
 
-	manager, err := runtime.NewManager(cfg, st, testLogger())
+	manager, err := runtime.NewManager(cfg, st, testLogger(t))
 	if err != nil {
 		t.Fatalf("start runtime: %v", err)
 	}

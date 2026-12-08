@@ -45,6 +45,7 @@ type worker struct {
 // Run serves the worker protocol until stdin closes or the host asks to shut down.
 func Run(stdin io.Reader, stdout io.Writer) error {
 	w := &worker{conn: ipc.NewConn(stdin, stdout), guard: startMemoryGuard()}
+	defer w.guard.stop()
 
 	for {
 		env, err := w.conn.Recv()
