@@ -30,6 +30,10 @@ type IndexEntry struct {
 	// Icon is a path relative to the index file itself, such as
 	// "packages/bark/logo.svg", so a mirror of the index keeps working.
 	Icon string `json:"icon,omitempty"`
+	// I18n is the plugin's localized labels, kept as the bytes the index carried.
+	// Nothing in the host reads it: the market page needs the table for a plugin
+	// nobody has installed yet, so there is no manifest to forward it from.
+	I18n json.RawMessage `json:"i18n,omitempty"`
 }
 
 // Index is the plugin catalogue.

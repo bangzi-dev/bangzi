@@ -18,6 +18,7 @@ import {
   type FieldError,
   type FormValues,
 } from "@/lib/schema-form";
+import { localizeSchema } from "@/lib/plugin-i18n";
 import type { Monitor, MonitorInput, MonitorKind } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
@@ -74,7 +75,7 @@ export function MonitorForm({
   presetKind?: MonitorKind;
   onSaved: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [name, setName] = useState(monitor?.name ?? "");
   const [kind, setKind] = useState<MonitorKind>(monitor?.kind ?? presetKind ?? "http");
   const [pluginId, setPluginId] = useState(monitor?.pluginId ?? NO_PLUGIN);
@@ -104,8 +105,12 @@ export function MonitorForm({
 
   const schema = useMemo(() => {
     if (kind !== "plugin") return monitorConfigSchema(kind, t);
-    return pluginDetail.data?.configSchema ?? pluginDetail.data?.manifest.configSchema;
-  }, [kind, t, pluginDetail.data]);
+    return localizeSchema(
+      pluginDetail.data?.configSchema ?? pluginDetail.data?.manifest.configSchema,
+      pluginDetail.data?.manifest.i18n,
+      locale,
+    );
+  }, [kind, t, locale, pluginDetail.data]);
 
   const fields = useMemo(() => fieldsFromSchema(schema, monitor?.secrets), [schema, monitor?.secrets]);
 

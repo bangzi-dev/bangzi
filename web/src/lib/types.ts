@@ -115,6 +115,17 @@ export type PluginInfo = {
   updatedAt: string;
 };
 
+// A plugin's optional localized labels, keyed by locale tag. The English is the
+// root fields rather than an `en` entry, so a locale only ever overrides what its
+// author translated and anything it omits falls back to that.
+export type PluginI18n = {
+  [locale: string]: {
+    name?: string;
+    description?: string;
+    config?: Record<string, { title?: string; description?: string }>;
+  };
+};
+
 export type Manifest = {
   id: string;
   name: string;
@@ -129,6 +140,7 @@ export type Manifest = {
   permissions: { network: string[] };
   configSchema?: Record<string, unknown>;
   timeoutMs?: number;
+  i18n?: PluginI18n;
 };
 
 export type PluginDetail = PluginInfo & {
@@ -149,6 +161,9 @@ export type MarketEntry = {
   kind: string;
   hostApiVersion: string;
   homepage?: string;
+  // The index's table for a plugin nobody has installed yet, so there is no
+  // manifest to read it from.
+  i18n?: PluginI18n;
   iconUrl?: string;
   installedVersion?: string;
   updateAvailable: boolean;

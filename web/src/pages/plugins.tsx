@@ -25,6 +25,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import type { TranslationKey } from "@/lib/i18n";
 import { classifyMarketError, describeMarketFailure } from "@/lib/market-error";
+import { localizeDocument, pickLocalized } from "@/lib/plugin-i18n";
 import type { MarketEntry, PluginInfo } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
@@ -86,7 +87,7 @@ function DetailDialog({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [busy, setBusy] = useState(false);
   const detail = useAsync(() => (pluginId ? api.plugin(pluginId) : Promise.resolve(undefined)), [pluginId]);
 
@@ -110,6 +111,12 @@ function DetailDialog({
   // Waiting for the version keeps the URL identical to the one the row already
   // loaded, so opening the dialog reuses the cached image instead of refetching.
   const iconSrc = detail.data && pluginId ? api.pluginIconURL(pluginId, detail.data.version) : entry?.iconUrl;
+  // One resolution for the whole dialog, from whichever copy of the labels is in
+  // hand: the manifest once the detail arrives, the index entry until then.
+  const source = manifest ?? entry;
+  const localized = useMemo(() => (source ? localizeDocument(source, locale) : undefined), [source, locale]);
+  const name = localized?.name ?? pluginId;
+  const description = localized?.description;
 
   return (
     // The parent only mounts this dialog once something is selected, and a
@@ -119,9 +126,9 @@ function DetailDialog({
         <DialogHeader>
           <div className="flex items-center gap-3">
             <PluginIcon kind={detail.data?.kind ?? entry?.kind ?? ""} src={iconSrc} size="lg" />
-            <DialogTitle>{manifest?.name ?? entry?.name ?? pluginId}</DialogTitle>
+            <DialogTitle>{name}</DialogTitle>
           </div>
-          <DialogDescription>{manifest?.description ?? entry?.description}</DialogDescription>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3 overflow-y-auto px-4 py-3 text-xs">
           {detail.error ? <ErrorBlock error={detail.error} onRetry={detail.reload} /> : null}
@@ -215,7 +222,7 @@ function DetailDialog({
 }
 
 export function PluginsPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const installed = useAsync(() => api.plugins(), []);
   const market = useAsync(() => api.market(), []);
   const [search, setSearch] = useState("");
@@ -226,14 +233,23 @@ export function PluginsPage() {
   const [uninstalling, setUninstalling] = useState<PluginInfo | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // A row shows the reader's language and stays findable under the English the
+  // index was written in.
   const entries = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return (market.data?.plugins ?? []).filter((entry) => {
-      if (kind !== ALL_KINDS && entry.kind !== kind) return false;
-      if (needle === "") return true;
-      return `${entry.name} ${entry.id} ${entry.description} ${entry.author}`.toLowerCase().includes(needle);
-    });
-  }, [market.data, search, kind]);
+    return (market.data?.plugins ?? [])
+      .map((entry) => {
+        const localized = pickLocalized(entry.i18n, locale);
+        return { entry, name: localized.name ?? entry.name, description: localized.description ?? entry.description };
+      })
+      .filter(({ entry, name, description }) => {
+        if (kind !== ALL_KINDS && entry.kind !== kind) return false;
+        if (needle === "") return true;
+        return `${name} ${entry.name} ${entry.id} ${description} ${entry.author}`.toLowerCase().includes(needle);
+      });
+  }, [market.data, search, kind, locale]);
+
+  const entryName = (entry: MarketEntry | null) => (entry ? (pickLocalized(entry.i18n, locale).name ?? entry.name) : "");
 
   const reloadAll = () => {
     installed.reload();
@@ -443,7 +459,7 @@ export function PluginsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {entries.map((entry) => (
+                    {entries.map(({ entry, name, description }) => (
                       <TableRow key={entry.id}>
                         <TableCell className="max-w-80">
                           <div className="flex items-center gap-2">
@@ -456,10 +472,10 @@ export function PluginsPage() {
                                 setDetailId(entry.installedVersion ? entry.id : null);
                               }}
                             >
-                              {entry.name}
+                              {name}
                             </button>
                           </div>
-                          <span className="block truncate text-xs text-muted-foreground">{entry.description}</span>
+                          <span className="block truncate text-xs text-muted-foreground">{description}</span>
                         </TableCell>
                         <TableCell className="text-xs">{kindLabel(t, entry.kind)}</TableCell>
                         <TableCell className="text-xs">
@@ -533,7 +549,7 @@ export function PluginsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("plugins.installTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("plugins.installConfirm", { name: installing?.name ?? "", version: installing?.version ?? "" })}
+              {t("plugins.installConfirm", { name: entryName(installing), version: installing?.version ?? "" })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

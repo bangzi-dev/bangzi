@@ -68,6 +68,10 @@ type MarketEntry struct {
 	Kind           string `json:"kind"`
 	HostApiVersion string `json:"hostApiVersion"`
 	Homepage       string `json:"homepage,omitempty"`
+	// I18n is the index's localized label table, forwarded untouched for the console
+	// to resolve. An installed plugin is localized from its manifest instead, which
+	// is why this one rides on the market entry rather than on PluginView.
+	I18n json.RawMessage `json:"i18n,omitempty"`
 	// IconURL is the index-relative icon resolved against the index origin, or
 	// empty. The raw index path is not passed through, so the origin rule lives
 	// in one place.

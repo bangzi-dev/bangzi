@@ -18,6 +18,7 @@ import {
   type FieldError,
   type FormValues,
 } from "@/lib/schema-form";
+import { localizeSchema } from "@/lib/plugin-i18n";
 import type { Channel, ChannelInput, ChannelType } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
@@ -47,7 +48,7 @@ export function ChannelForm({
   channel?: Channel;
   onSaved: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [name, setName] = useState(channel?.name ?? "");
   const [type, setType] = useState<ChannelType>(channel?.type ?? "webhook");
   const [pluginId, setPluginId] = useState(channel?.pluginId ?? NO_PLUGIN);
@@ -70,7 +71,12 @@ export function ChannelForm({
   );
 
   const schema = type === "plugin" ? (pluginDetail.data?.configSchema ?? pluginDetail.data?.manifest.configSchema) : undefined;
-  const fields = useMemo(() => fieldsFromSchema(schema, channel?.secrets), [schema, channel?.secrets]);
+  // The plugin's own table localizes the form labels; the path that did not
+  // change is why an untranslated plugin renders exactly as before.
+  const fields = useMemo(
+    () => fieldsFromSchema(localizeSchema(schema, pluginDetail.data?.manifest.i18n, locale), channel?.secrets),
+    [schema, pluginDetail.data, locale, channel?.secrets],
+  );
 
   useEffect(() => {
     setPluginValues(valuesFromConfig(fields, channel?.config));

@@ -197,6 +197,43 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+func TestLoadIgnoresOnlyDocumentedKeys(t *testing.T) {
+	dir := t.TempDir()
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, FileName), []byte(body), 0o600); err != nil {
+			t.Fatalf("write manifest: %v", err)
+		}
+	}
+
+	// A display-only table on a plugin this host predates still loads, with every
+	// field the host knows parsed as usual.
+	write(`{"id":"old","name":"Old","version":"1.0.0","hostApiVersion":"^1.0.0","kind":"notifier",
+		"entry":"index.js","permissions":{"network":["api.example.com"]},
+		"configSchema":{"type":"object","properties":{"token":{"type":"string"}}},
+		"i18n":{"zh":{"name":"旧插件","config":{"token":{"title":"令牌"}}}}}`)
+	m, err := Load(dir)
+	if err != nil {
+		t.Fatalf("i18n must be tolerated: %v", err)
+	}
+	if m.ID != "old" || m.Name != "Old" || len(m.Permissions.Network) != 1 || len(m.ConfigSchema) == 0 {
+		t.Fatalf("the rest of the manifest was not parsed: %+v", m)
+	}
+
+	// Tolerance is key-by-key, not a blanket allowance: a typo that would silently
+	// drop a permission has to fail the load even beside an i18n table.
+	write(`{"id":"old","kind":"notifier","i18n":{"zh":{"name":"x"}},"permissions":{"netwek":["api.example.com"]}}`)
+	if _, err := Load(dir); err == nil {
+		t.Fatal("a typo nested in permissions must be rejected")
+	}
+
+	// Only i18n is ignorable.
+	write(`{"id":"old","kind":"notifier","i18n":{"zh":{}},"translations":{"zh":{}}}`)
+	if _, err := Load(dir); err == nil {
+		t.Fatal("an unknown field beside i18n must be rejected")
+	}
+}
+
 func TestValidateRejectsMalformedHostEntry(t *testing.T) {
 	for _, entry := range []string{"https://oapi.dingtalk.com", "oapi.dingtalk.com:443", "a/b", "*.*.example.com", " "} {
 		m := notifier()

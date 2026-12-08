@@ -73,6 +73,72 @@ type FieldError struct {
 
 func (e FieldError) Error() string { return e.Field + ": " + e.Problem }
 
+// ignorableFields lists the manifest keys the contract defines as display metadata.
+// A host that does not implement one can skip it and still run the plugin exactly as
+// its author meant, so such a key is tolerated instead of refused.
+//
+// That is also the rule for adding to it: a key belongs here only when its absence
+// has a defined fallback. Anything that changes what a plugin may do — a permission,
+// an entry, a timeout, a capability — has to be parsed by the struct or fail the
+// load, because ignoring one would install a plugin that does not mean what it says.
+//
+// i18n is the first member: the console reads the table out of the manifest bytes it
+// already receives, so the host neither models it nor validates it, and a build that
+// predates the field shows the English root fields instead of refusing the plugin.
+var ignorableFields = map[string]struct{}{
+	"i18n": {},
+}
+
+// decode parses manifest bytes, refusing every field the host does not know except
+// those ignorableFields declares safe to skip.
+//
+// The strictness is deliberate — an unknown field is nearly always a typo that would
+// otherwise silently disable a permission or a timeout — and it is kept by removing
+// the ignorable keys and decoding what remains, rather than by loosening the decoder.
+// That way a typo nested inside permissions still fails the load.
+func decode(raw []byte) (Manifest, error) {
+	body := raw
+	if doc := topLevel(raw); hasIgnorable(doc) {
+		kept := make(map[string]json.RawMessage, len(doc))
+		for key, value := range doc {
+			if _, skip := ignorableFields[key]; !skip {
+				kept[key] = value
+			}
+		}
+		var err error
+		if body, err = json.Marshal(kept); err != nil {
+			return Manifest{}, fmt.Errorf("manifest: %s: %w", FileName, err)
+		}
+	}
+
+	var m Manifest
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&m); err != nil {
+		return Manifest{}, fmt.Errorf("manifest: parse %s: %w", FileName, err)
+	}
+	return m, nil
+}
+
+// topLevel reports the keys of a JSON object, or nil for anything that is not one, so
+// the struct decoder stays the one that says what the file actually is.
+func topLevel(raw []byte) map[string]json.RawMessage {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil
+	}
+	return doc
+}
+
+func hasIgnorable(doc map[string]json.RawMessage) bool {
+	for key := range doc {
+		if _, ok := ignorableFields[key]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 // ValidID reports whether id can be used as a plugin directory name. Callers
 // that build a path from an id that came from outside the host need this
 // before they touch the filesystem.
@@ -95,14 +161,7 @@ func Load(dir string) (Manifest, error) {
 		return Manifest{}, fmt.Errorf("manifest: %s exceeds %d bytes", FileName, MaxSizeBytes)
 	}
 
-	var m Manifest
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	// An unknown field is nearly always a typo that would otherwise silently disable a permission or a timeout.
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&m); err != nil {
-		return Manifest{}, fmt.Errorf("manifest: parse %s: %w", FileName, err)
-	}
-	return m, nil
+	return decode(raw)
 }
 
 // Validate reports every field that violates the manifest contract.
