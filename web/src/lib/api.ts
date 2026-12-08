@@ -109,6 +109,9 @@ export const api = {
 
   plugins: () => request<PluginInfo[]>("plugins"),
   plugin: (id: string) => request<PluginDetail>(`plugins/${encodeURIComponent(id)}`),
+  // An <img> src, not a fetch: the route is same-origin so the session cookie rides along.
+  pluginIconURL: (id: string, version?: string) =>
+    `${BASE}/plugins/${encodeURIComponent(id)}/icon${query({ v: version })}`,
   setPluginEnabled: (id: string, enabled: boolean) =>
     request<PluginInfo>(`plugins/${encodeURIComponent(id)}/enabled`, { method: "POST", ...json({ enabled }) }),
   uninstallPlugin: (id: string) => request<void>(`plugins/${encodeURIComponent(id)}`, { method: "DELETE" }),
