@@ -5,12 +5,14 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // echoListener accepts connections and echoes everything back.
@@ -390,5 +392,41 @@ func TestByteStringRoundTripsEveryByte(t *testing.T) {
 	}
 	if reencoded != encoded {
 		t.Fatalf("round trip changed the bytes: %s", reencoded)
+	}
+}
+
+// captureHandler keeps the message exactly as the plugin sent it, which the
+// text handler would otherwise escape.
+type captureHandler struct{ messages []string }
+
+func (h *captureHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *captureHandler) Handle(_ context.Context, record slog.Record) error {
+	h.messages = append(h.messages, record.Message)
+	return nil
+}
+
+func (h *captureHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+
+func (h *captureHandler) WithGroup(string) slog.Handler { return h }
+
+// A cut at a byte offset can land inside a rune, which would put invalid
+// UTF-8 into the log.
+func TestLogTruncationKeepsTheTextValidUTF8(t *testing.T) {
+	handler := &captureHandler{}
+	caps := testCaps(t, nil)
+	caps.Logger = slog.New(handler)
+
+	caps.Log("info", strings.Repeat("日", MaxLogMessageBytes))
+
+	if len(handler.messages) != 1 {
+		t.Fatalf("messages = %d, want 1", len(handler.messages))
+	}
+	logged := handler.messages[0]
+	if !utf8.ValidString(logged) {
+		t.Fatal("a truncated log message must stay valid UTF-8")
+	}
+	if want := strings.Repeat("日", MaxLogMessageBytes/3); logged != want {
+		t.Fatalf("logged %d bytes, want the %d-byte prefix", len(logged), len(want))
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
 	"github.com/bangzi-dev/bangzi/internal/store"
@@ -358,9 +359,7 @@ func (c *Capabilities) Log(level, message string) {
 	if c.Logger == nil {
 		return
 	}
-	if len(message) > MaxLogMessageBytes {
-		message = message[:MaxLogMessageBytes]
-	}
+	message = truncate(message, MaxLogMessageBytes)
 	attr := slog.String("plugin", c.PluginID)
 	switch level {
 	case "warn":
@@ -370,6 +369,18 @@ func (c *Capabilities) Log(level, message string) {
 	default:
 		c.Logger.Info(message, attr)
 	}
+}
+
+// truncate shortens s to at most max bytes without cutting a rune in half,
+// which would leave invalid UTF-8 in the log.
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	for max > 0 && !utf8.RuneStart(s[max]) {
+		max--
+	}
+	return s[:max]
 }
 
 // Now returns the current host time in Unix milliseconds.

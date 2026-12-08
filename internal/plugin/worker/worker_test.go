@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bangzi-dev/bangzi/internal/plugin/ipc"
 	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
@@ -304,5 +305,28 @@ func TestWorkerRejectsUnknownFunction(t *testing.T) {
 
 	if _, err := h.call("notify", nil, noReply); err == nil || !strings.Contains(err.Error(), "does not export") {
 		t.Fatalf("unknown function must fail, got %v", err)
+	}
+}
+
+func TestTruncateKeepsRunesIntact(t *testing.T) {
+	cases := []struct {
+		in   string
+		max  int
+		want string
+	}{
+		{"short", 10, "short"},
+		{"éé", 3, "é"},
+		{"日本語", 4, "日"},
+		{"日本語", 9, "日本語"},
+		{"abc", 0, ""},
+	}
+	for _, tc := range cases {
+		got := truncate(tc.in, tc.max)
+		if got != tc.want {
+			t.Errorf("truncate(%q, %d) = %q, want %q", tc.in, tc.max, got, tc.want)
+		}
+		if !utf8.ValidString(got) {
+			t.Errorf("truncate(%q, %d) produced invalid UTF-8", tc.in, tc.max)
+		}
 	}
 }

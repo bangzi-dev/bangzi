@@ -9,6 +9,7 @@ import (
 	"os"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dop251/goja"
 
@@ -274,9 +275,14 @@ func describe(err error) string {
 	return err.Error()
 }
 
+// truncate shortens s to at most max bytes without cutting a rune in half,
+// which would leave invalid UTF-8 in a log line or a stored error.
 func truncate(s string, max int) string {
 	if len(s) <= max {
 		return s
+	}
+	for max > 0 && !utf8.RuneStart(s[max]) {
+		max--
 	}
 	return s[:max]
 }
