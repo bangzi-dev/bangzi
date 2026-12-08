@@ -251,3 +251,59 @@ func min(a, b int) int {
 	}
 	return b
 }
+
+// /status/logo hands out bytes a plugin chose to whoever asks, so an SVG that
+// carries a script must not be able to run in the site's origin. The <img> on the
+// page is harmless by itself; this covers opening the URL directly.
+func TestThemeLogoBlocksScriptExecution(t *testing.T) {
+	_, st, themesDir, handler := newRenderer(t)
+	writeTheme(t, themesDir, "theme-script", ":root{--bg:#000}", "", "<svg><script>alert(1)</script></svg>")
+	if err := st.SetSetting(context.Background(), "active_theme", "theme-script"); err != nil {
+		t.Fatalf("set theme: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/status/logo", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if got := rec.Header().Get("Content-Security-Policy"); !strings.Contains(got, "default-src 'none'") {
+		t.Errorf("content security policy = %q, want script execution blocked", got)
+	}
+	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("nosniff = %q", got)
+	}
+}
+
+// A theme that names its icon in the manifest keeps its own layout; the root
+// logo.<ext> convention is the fallback for the ones written before the field.
+func TestLoadThemeLogoPrefersTheDeclaredIcon(t *testing.T) {
+	themes := t.TempDir()
+	dir := filepath.Join(themes, "midnight")
+	if err := os.MkdirAll(filepath.Join(dir, "assets"), 0o750); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	for name, content := range map[string]string{
+		"manifest.json":   `{"id":"midnight","name":"Midnight","version":"1.0.0","hostApiVersion":"^1.0.0","kind":"theme","icon":"assets/icon.svg"}`,
+		"theme.css":       ":root{--bg:#000}",
+		"logo.svg":        "<svg>root</svg>",
+		"assets/icon.svg": "<svg>declared</svg>",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o640); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+
+	payload, contentType, err := LoadThemeLogo(themes, "midnight")
+	if err != nil {
+		t.Fatalf("LoadThemeLogo: %v", err)
+	}
+	if string(payload) != "<svg>declared</svg>" {
+		t.Errorf("payload = %q, want the declared icon ahead of the root logo", payload)
+	}
+	if contentType != "image/svg+xml" {
+		t.Errorf("content type = %q", contentType)
+	}
+}
