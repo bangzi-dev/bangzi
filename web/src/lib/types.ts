@@ -124,6 +124,7 @@ export type Manifest = {
   description: string;
   author?: string;
   homepage?: string;
+  icon?: string;
   entry?: string;
   permissions: { network: string[] };
   configSchema?: Record<string, unknown>;
@@ -148,6 +149,7 @@ export type MarketEntry = {
   kind: string;
   hostApiVersion: string;
   homepage?: string;
+  iconUrl?: string;
   installedVersion?: string;
   updateAvailable: boolean;
 };

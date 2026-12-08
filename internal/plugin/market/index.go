@@ -8,8 +8,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"path"
 	"strings"
 	"time"
+
+	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
 )
 
 // IndexEntry is one plugin in registry.json.
@@ -24,6 +28,9 @@ type IndexEntry struct {
 	Kind           string `json:"kind"`
 	HostAPIVersion string `json:"hostApiVersion"`
 	Homepage       string `json:"homepage,omitempty"`
+	// Icon is a path relative to the index file itself, such as
+	// "packages/bark/logo.svg", so a mirror of the index keeps working.
+	Icon string `json:"icon,omitempty"`
 }
 
 // Index is the plugin catalogue.
@@ -116,3 +123,36 @@ func (i Index) Find(id string) (IndexEntry, bool) {
 
 // maxIndexBytes bounds how much of an index response is read.
 const maxIndexBytes = 4 << 20
+
+// IconURL resolves an index-relative icon against the origin the index was
+// fetched from, and returns "" when it cannot. The caller hands the result to
+// the browser, so the check is what keeps a hostile index from pointing the
+// console at an arbitrary host or at a path the browser would not read as an
+// image. An icon may only come from the same scheme, host and port as the index
+// the operator configured, which already chooses what gets installed.
+func IconURL(indexURL, icon string) string {
+	// An absent icon is valid in a manifest but means there is no URL to build.
+	if icon == "" {
+		return ""
+	}
+	if err := manifest.ValidateIconPath(icon); err != nil {
+		return ""
+	}
+	base, err := url.Parse(indexURL)
+	if err != nil || base.Scheme == "" || base.Host == "" || base.User != nil {
+		return ""
+	}
+	dir, _ := path.Split(base.Path)
+	resolved := *base
+	// The leading slash keeps the joined path absolute whatever the index path was.
+	resolved.Path = path.Join("/", dir, icon)
+	out := resolved.String()
+
+	// Checked again as untrusted output, so no joining rule can be bypassed by
+	// what url.String decides to escape.
+	again, err := url.Parse(out)
+	if err != nil || again.Scheme != base.Scheme || again.Host != base.Host || again.User != nil {
+		return ""
+	}
+	return out
+}

@@ -10,6 +10,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
 )
 
 // Limits applied when unpacking an artifact.
@@ -35,8 +37,9 @@ var allowedFiles = map[string]struct{}{
 // logo, images and its status page template override.
 var allowedPrefixes = []string{"assets/", "templates/"}
 
-// allowedLogoExtensions permits a theme logo at the package root.
-var allowedLogoExtensions = []string{".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif"}
+// allowedLogoExtensions permits an image at the package root, which is where a
+// plugin keeps the icon the console shows.
+var allowedLogoExtensions = manifest.LogoExtensions
 
 // Unpack extracts an npm tarball into target, which must not already exist.
 //

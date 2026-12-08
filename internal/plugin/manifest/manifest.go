@@ -52,10 +52,14 @@ type Manifest struct {
 	Description    string           `json:"description,omitempty"`
 	Author         string           `json:"author,omitempty"`
 	Homepage       string           `json:"homepage,omitempty"`
-	Entry          string           `json:"entry,omitempty"`
-	Permissions    Permissions      `json:"permissions"`
-	ConfigSchema   json.RawMessage  `json:"configSchema,omitempty"`
-	TimeoutMs      int              `json:"timeoutMs,omitempty"`
+	// Icon is a package-relative path to the plugin's icon, e.g. "logo.svg".
+	// A plugin that omits it and ships a root logo.<ext> is still shown with that
+	// logo, which is why the theme packages need no manifest change.
+	Icon         string          `json:"icon,omitempty"`
+	Entry        string          `json:"entry,omitempty"`
+	Permissions  Permissions     `json:"permissions"`
+	ConfigSchema json.RawMessage `json:"configSchema,omitempty"`
+	TimeoutMs    int             `json:"timeoutMs,omitempty"`
 }
 
 // FieldError is one validation problem, addressed by its manifest field.
@@ -172,6 +176,10 @@ func (m Manifest) Validate() error {
 		add("timeoutMs", "must not be negative")
 	case m.TimeoutMs > MaxTimeoutMs:
 		add("timeoutMs", fmt.Sprintf("%d exceeds the hard cap of %d", m.TimeoutMs, MaxTimeoutMs))
+	}
+
+	if err := ValidateIconPath(m.Icon); err != nil {
+		add("icon", err.Error())
 	}
 
 	if len(errs) > 0 {
