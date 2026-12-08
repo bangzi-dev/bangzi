@@ -12,13 +12,19 @@ RUN bun run build
 FROM golang:1.27 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN go mod download
+# On a persistent builder these mounts outlive one build, so repeated `make
+# image` and `make ci` runs stop re-fetching modules and re-compiling the
+# dependency graph. A GitHub-hosted job starts an empty buildx builder, so there
+# the type=gha layer cache is what pays.
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 COPY --from=web /src/web/dist ./internal/server/webui/dist
 ARG VERSION=dev
 ARG COMMIT=
 ARG DATE=
-RUN CGO_ENABLED=0 go build -trimpath \
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath \
       -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" \
       -o /out/bangzi ./cmd/bangzi
 RUN mkdir -p /out/data && touch /out/data/.keep
