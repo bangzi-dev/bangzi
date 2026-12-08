@@ -276,21 +276,26 @@ func (m *Manager) run(ctx context.Context, pluginID string, kind model.PluginKin
 		return nil, m.report(pluginID, fmt.Errorf("manifest id %q does not match plugin %q", man.ID, pluginID))
 	}
 
+	// A plugin error can echo the configuration it was given, so everything
+	// that leaves this call is masked before it is stored or returned.
+	redactor := secrets.NewRedactor()
+	redactor.Add(secrets.ConfigValues(man.ConfigSchema, cfg)...)
+
 	args, err := build(man)
 	if err != nil {
-		return nil, m.report(pluginID, err)
+		return nil, m.report(pluginID, redactError(redactor, err))
 	}
 
-	value, err := m.invoke(ctx, pluginID, dir, man, fn, args, netAllowed, cfg)
+	value, err := m.invoke(ctx, pluginID, dir, man, fn, args, netAllowed, cfg, redactor)
 	if err != nil {
-		return nil, m.fail(pluginID, err)
+		return nil, m.fail(pluginID, redactError(redactor, err))
 	}
 	m.succeed(pluginID)
 	return value, nil
 }
 
 // invoke sends one call to the plugin worker and services its hostcalls.
-func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest.Manifest, fn string, args map[string]any, netAllowed netTarget, cfg json.RawMessage) (json.RawMessage, error) {
+func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest.Manifest, fn string, args map[string]any, netAllowed netTarget, cfg json.RawMessage, redactor *secrets.Redactor) (json.RawMessage, error) {
 	proc, err := m.worker(ctx, pluginID, dir, man)
 	if err != nil {
 		return nil, err
@@ -299,8 +304,6 @@ func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest
 	// The worker outlives the call, so its redactor keeps every secret it has
 	// ever seen; the per-call logger only needs the secrets of this config.
 	proc.redactor.Add(secrets.ConfigValues(man.ConfigSchema, cfg)...)
-	redactor := secrets.NewRedactor()
-	redactor.Add(secrets.ConfigValues(man.ConfigSchema, cfg)...)
 
 	caps := &host.Capabilities{
 		PluginID:       pluginID,
@@ -630,6 +633,28 @@ func parseNetTarget(target string) netTarget {
 		return netTarget{host: host}
 	}
 	return netTarget{host: host, port: port}
+}
+
+// redactedError replaces the message while keeping the original reachable, so
+// errors.Is still works for callers that look for a sentinel.
+type redactedError struct {
+	err  error
+	text string
+}
+
+func (e *redactedError) Error() string { return e.text }
+
+func (e *redactedError) Unwrap() error { return e.err }
+
+func redactError(redactor *secrets.Redactor, err error) error {
+	if err == nil {
+		return nil
+	}
+	text := redactor.String(err.Error())
+	if text == err.Error() {
+		return err
+	}
+	return &redactedError{err: err, text: text}
 }
 
 func truncate(s string, max int) string {
