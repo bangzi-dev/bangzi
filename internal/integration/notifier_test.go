@@ -270,7 +270,7 @@ func TestEveryNotifierProducesARequest(t *testing.T) {
 		{"serverchan", `{"sendKey":"SCT123"}`, "sctapi.ftqq.com", "/SCT123.send", `{"code":0,"message":"ok"}`},
 		{"bark", `{"deviceKey":"abc"}`, "api.day.app", "/push", `{"code":200,"message":"success"}`},
 		{"telegram", `{"botToken":"123:ABC","chatId":"42"}`, "api.telegram.org", "/bot123:ABC/sendMessage", `{"ok":true}`},
-		{"email", `{"apiKey":"re_123","from":"a@example.com","to":"b@example.com"}`, "api.resend.com", "/emails", `{"id":"abc"}`},
+		{"resend", `{"apiKey":"re_123","from":"a@example.com","to":"b@example.com"}`, "api.resend.com", "/emails", `{"id":"abc"}`},
 	}
 
 	for _, tc := range cases {
