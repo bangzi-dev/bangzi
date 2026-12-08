@@ -13,6 +13,9 @@
 .env
 .env.*
 !.env.example
+.bangzi.pid
+.bangzi.log
+.bangzi.cookie
 
 # Editor / OS
 .DS_Store
