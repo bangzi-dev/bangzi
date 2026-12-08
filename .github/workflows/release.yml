@@ -1,0 +1,73 @@
+name: Release
+
+# GoReleaser does the whole publish: cross-compiled binaries, archives, the
+# GitHub release, and the multi-arch images plus their manifests on ghcr.
+#
+# A tag push does not trigger ci.yml, so this workflow assumes nothing beyond
+# the tag itself. Cut tags from a commit whose main run went green.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+# No cancel-in-progress: a run that got halfway through pushing images and
+# files is worse to reason about than two runs, and the second one is the only
+# way to retry anyway.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write # read the tag history and create the release
+  packages: write # push to ghcr.io
+  id-token: write # artifact attestations
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    # The arm64 image stages run under QEMU, which is the slow part of this job
+    # by a wide margin. A native arm64 runner (with goreleaser's --partial flow
+    # to merge the two halves) is what to reach for if this stops fitting.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # GoReleaser builds the changelog from the previous tag, and a shallow
+          # clone has none of it.
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          cache: true
+      # Unlike the Dockerfile, GoReleaser has no frontend stage, and the embed
+      # cannot tell the difference: a fresh checkout holds only dist/.gitkeep,
+      # `all:dist` is satisfied by it, the build succeeds, and every request on
+      # the released binary answers 404. So the SPA is built into the embed
+      # directory here. The generated files are gitignored, which keeps the
+      # working tree clean enough for GoReleaser's git check.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install web dependencies
+        run: cd web && bun install --frozen-lockfile
+      - name: Build the SPA into the embed directory
+        run: make embed
+      # .goreleaser.yaml pins --platform=linux/arm64 for two of its four image
+      # builds, and an amd64 runner only gets there through binfmt.
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      # The builds go out through buildx with use: buildx, so the builder needs
+      # the credentials before GoReleaser runs; GITHUB_TOKEN is what is allowed
+      # to write the package here.
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
