@@ -24,6 +24,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/bangzi-dev/bangzi/internal/app"
+	"github.com/bangzi-dev/bangzi/internal/auth"
 	"github.com/bangzi-dev/bangzi/internal/backup"
 	"github.com/bangzi-dev/bangzi/internal/checker"
 	"github.com/bangzi-dev/bangzi/internal/config"
@@ -252,6 +253,13 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 		plugins:    manager,
 	}
 
+	devAutoLogin, err := devLogin(ctx, st, cfg, logger)
+	if err != nil {
+		cancel()
+		handle.Close()
+		return nil, err
+	}
+
 	deps := server.Dependencies{
 		Config:        cfg,
 		Store:         st,
@@ -268,6 +276,7 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 		Version:       version,
 		ApplyRestore:  h.applyRestore,
 		StatusPage:    statuspage.New(st, cfg.ThemesDir(), logger).Handler(),
+		DevAutoLogin:  devAutoLogin,
 	}
 	if ui, err := webui.Handler(); err == nil {
 		deps.WebUI = ui
@@ -292,6 +301,66 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 		IdleTimeout:  120 * time.Second,
 	}
 	return h, nil
+}
+
+// devFallbackPassword seeds the development account when autologin needs one but
+// no password was supplied. It is printed at start-up, and a developer who cares
+// sets BANGZI_DEV_PASSWORD instead.
+const devFallbackPassword = "bangzi-dev"
+
+// devLogin prepares the development account behind BANGZI_DEV_PASSWORD and
+// BANGZI_DEV_AUTOLOGIN, both of which config only accepts on a loopback
+// listener. It returns the id to answer anonymous requests as, or 0.
+func devLogin(ctx context.Context, st *store.Store, cfg config.Config, logger *slog.Logger) (int64, error) {
+	if !cfg.DevAuthEnabled() {
+		return 0, nil
+	}
+
+	user, err := st.GetUserByUsername(ctx, cfg.DevUser)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return 0, fmt.Errorf("load development account: %w", err)
+	}
+	found := err == nil
+
+	// An existing account keeps its password unless a dev password was given; a
+	// missing one is created, because autologin has to answer as somebody.
+	password := cfg.DevPassword
+	generated := false
+	if password == "" && !found {
+		password = devFallbackPassword
+		generated = true
+	}
+	if password != "" {
+		hash, err := auth.HashPassword(password)
+		if err != nil {
+			return 0, fmt.Errorf("hash development password: %w", err)
+		}
+		if found {
+			if err := st.UpdateUserPassword(ctx, user.ID, hash); err != nil {
+				return 0, fmt.Errorf("set development password: %w", err)
+			}
+		} else if user.ID, err = st.CreateUser(ctx, cfg.DevUser, hash); err != nil {
+			return 0, fmt.Errorf("create development account: %w", err)
+		}
+	}
+
+	// Loud on purpose: these flags put an administrator behind whatever port is
+	// listening, and autologin takes the password out of the picture entirely.
+	if cfg.DevAutologin {
+		logger.Warn("development autologin is on: requests reach the API as this administrator without a password, and signing out has no effect",
+			"username", cfg.DevUser, "addr", cfg.HTTPAddr)
+	} else {
+		logger.Warn("development password is set", "username", cfg.DevUser, "addr", cfg.HTTPAddr)
+	}
+	if generated {
+		// Picked here, so nobody knows it yet and it has to be printed.
+		logger.Warn("created the development account with this password",
+			"username", cfg.DevUser, "password", password)
+	}
+	if cfg.DevAutologin {
+		return user.ID, nil
+	}
+	return 0, nil
 }
 
 // probeLabeller turns a probe id into the location shown next to a result.

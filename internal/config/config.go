@@ -6,11 +6,16 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 )
+
+// minDevPasswordLen mirrors the password rule the setup and change-password
+// handlers apply, so a seeded development account can be changed in the UI.
+const minDevPasswordLen = 8
 
 // Config holds process-level configuration.
 type Config struct {
@@ -36,6 +41,15 @@ type Config struct {
 	// CookieSecure marks the session cookie Secure. Enable it when the host is
 	// served over HTTPS, which is the normal case behind a reverse proxy.
 	CookieSecure bool
+	// DevPassword seeds or resets this password for the development account so a
+	// developer does not have to remember one per worktree. Empty leaves the
+	// stored passwords alone.
+	DevPassword string
+	// DevUser is the account DevPassword and DevAutologin refer to.
+	DevUser string
+	// DevAutologin answers requests that carry no session as the development
+	// account, so the browser opens straight into the dashboard.
+	DevAutologin bool
 }
 
 // Defaults returns a Config populated with the documented defaults.
@@ -46,6 +60,7 @@ func Defaults() Config {
 		LogLevel:          "info",
 		LogFormat:         "text",
 		MaxWorkerMemoryMB: 256,
+		DevUser:           "admin",
 	}
 }
 
@@ -60,6 +75,12 @@ func Load() (Config, error) {
 	c.SecretKey = env("BANGZI_SECRET_KEY", "")
 	c.WorkerBin = env("BANGZI_WORKER_BIN", "")
 	c.CookieSecure = envBool("BANGZI_COOKIE_SECURE", false)
+	c.DevPassword = env("BANGZI_DEV_PASSWORD", "")
+	c.DevUser = env("BANGZI_DEV_USER", c.DevUser)
+	c.DevAutologin = envBool("BANGZI_DEV_AUTOLOGIN", false)
+	if err := c.validateDevAuth(); err != nil {
+		return c, err
+	}
 
 	if raw := env("BANGZI_WORKER_MEMORY_MB", ""); raw != "" {
 		mb, err := strconv.Atoi(raw)
@@ -75,6 +96,52 @@ func Load() (Config, error) {
 	}
 	c.DataDir = abs
 	return c, nil
+}
+
+// DevAuthEnabled reports whether either development login convenience is on.
+func (c Config) DevAuthEnabled() bool {
+	return c.DevPassword != "" || c.DevAutologin
+}
+
+// LoopbackListener reports whether the listen address can only be reached from
+// this machine. A bare ":8080" or "0.0.0.0:8080" binds every interface, so it
+// is not loopback.
+func (c Config) LoopbackListener() bool {
+	host, _, err := net.SplitHostPort(c.HTTPAddr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	if host == "" {
+		return false // a bare ":8080" binds every interface
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// validateDevAuth keeps the development login conveniences off a listener other
+// machines can reach. The password is the weaker of the two: it hands whoever
+// can connect a working administrator account.
+func (c Config) validateDevAuth() error {
+	if !c.DevAuthEnabled() {
+		return nil
+	}
+	if !c.LoopbackListener() {
+		return fmt.Errorf(
+			"BANGZI_DEV_PASSWORD and BANGZI_DEV_AUTOLOGIN need a loopback BANGZI_HTTP_ADDR, got %q; "+
+				"use 127.0.0.1:<port> so the development login cannot be reached from the network",
+			c.HTTPAddr,
+		)
+	}
+	if len(c.DevPassword) > 0 && len(c.DevPassword) < minDevPasswordLen {
+		return fmt.Errorf("BANGZI_DEV_PASSWORD must be at least %d characters", minDevPasswordLen)
+	}
+	if c.DevUser == "" {
+		return fmt.Errorf("BANGZI_DEV_USER must not be empty")
+	}
+	return nil
 }
 
 // DBPath is the SQLite database file inside the data directory.

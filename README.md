@@ -76,6 +76,26 @@ the web UI and stored in SQLite.
 | `BANGZI_COOKIE_SECURE` | `false` | Set to `true` when served over HTTPS |
 | `BANGZI_WORKER_MEMORY_MB` | `256` | Memory cap for each plugin worker |
 | `BANGZI_SECRET_KEY` | generated | 32-byte key (base64 or hex) that encrypts plugin secrets |
+| `BANGZI_DEV_PASSWORD` | unset | Development password; loopback listener only |
+| `BANGZI_DEV_USER` | `admin` | Account `BANGZI_DEV_PASSWORD` applies to |
+| `BANGZI_DEV_AUTOLOGIN` | `false` | Serve every request as the development account; loopback only |
+
+### Local development login
+
+Each worktree gets its own database, so each one used to need its own account —
+`make run` / `make run-bg` instead apply a fixed development password of
+`bangzi-dev` to the `admin` account, resetting it on every start. `make
+market-index` and `make market-failures` use it too, so they need no arguments
+against a `make`-started server.
+
+For no password at all, start with `make run-bg DEV_AUTOLOGIN=1`: requests
+without a session are served as the development account, so the browser opens
+straight into the dashboard and **Sign out** does nothing.
+
+Both are local-only. The host refuses to start with either one unless
+`BANGZI_HTTP_ADDR` names a loopback address — `127.0.0.1:8080` is accepted,
+`:8080` and `0.0.0.0:8080` are not. Bind a reachable address with
+`make run ADDR=0.0.0.0:8080 DEV_PASSWORD=`, and the setup screen stays in charge.
 
 ## Secrets
 
@@ -134,14 +154,15 @@ Bare `make` lists the targets and `make -n <target>` shows what one would run.
 | `ci` | `make ci` runs what CI runs: `check` with `-race`, `go build ./...`, `build`, then the container smoke test. `make ci IMAGE=0` skips the docker step. |
 | `image` | `make image` builds `bangzi:ci` and repeats CI's healthcheck against it. Needs access to the base image registries. |
 | `run` | `make run ADDR=127.0.0.1:8080 DATA=./data` serves in the foreground; Ctrl-C stops it. |
-| `run-bg` | `make run-bg` serves in the background, records the pid in `.bangzi.pid`, logs to `.bangzi.log`, and fails if nothing answered. |
+| `run-bg` | `make run-bg` serves in the background, records the pid in `.bangzi.pid`, logs to `.bangzi.log`, and fails if nothing answered. `DEV_AUTOLOGIN=1` drops the login screen. |
 | `stop` | `make stop` stops the pid in `.bangzi.pid` only, so it cannot reach another instance. |
-| `market-index` | `make market-index URL=https://example.com/registry.json ADMIN_PASS=…` logs in and changes the market index URL, leaving the other settings alone. |
-| `market-failures` | `make market-failures ADMIN_PASS=… URLS="url1 url2"` prints the error envelope for each index URL; the default set covers 404, DNS and a refused port. |
+| `market-index` | `make market-index URL=https://example.com/registry.json` logs in and changes the market index URL, leaving the other settings alone. |
+| `market-failures` | `make market-failures URLS="url1 url2"` prints the error envelope for each index URL; the default set covers 404, DNS and a refused port. |
 
 Overridable variables: `ADDR` (`127.0.0.1:8080`), `DATA` (`./data`), `BIN`
-(`bangzi`), `PID`, `LOG`, `COOKIE` (the `.bangzi.*` scratch files), `ADMIN_USER`,
-`ADMIN_PASS`, `URL`, `URLS`, `IMAGE`, `GO_TEST_FLAGS`.
+(`bangzi`), `PID`, `LOG`, `COOKIE` (the `.bangzi.*` scratch files), `DEV_PASSWORD`
+(`bangzi-dev`), `DEV_AUTOLOGIN` (`0`), `ADMIN_USER` (`admin`), `ADMIN_PASS` (the
+`DEV_PASSWORD`), `URL`, `URLS`, `IMAGE`, `GO_TEST_FLAGS`.
 
 The frontend build output has to be copied into `internal/server/webui/dist`
 before the Go build so the binary can embed it; `make build` keeps that order

@@ -139,6 +139,10 @@ type Dependencies struct {
 	ApplyRestore func(ctx context.Context, archive io.Reader) error
 	// Version is the build version recorded in backup archives.
 	Version string
+	// DevAutoLogin is the administrator id an anonymous request is answered as,
+	// which is how the development listener skips the login screen. Zero disables
+	// it, and config refuses the flag on an address other machines can reach.
+	DevAutoLogin int64
 }
 
 // Server owns the HTTP routing table.
@@ -242,7 +246,15 @@ func (s *Server) authenticated(next http.HandlerFunc) http.Handler {
 }
 
 func (s *Server) currentUserID(ctx context.Context) int64 {
-	return s.deps.Sessions.GetInt64(ctx, sessionUserIDKey)
+	if id := s.deps.Sessions.GetInt64(ctx, sessionUserIDKey); id != 0 {
+		return id
+	}
+	// The development listener has no login screen to get past, so an anonymous
+	// request is the local administrator.
+	if s.deps.DevAutoLogin != 0 {
+		return s.deps.DevAutoLogin
+	}
+	return 0
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

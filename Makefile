@@ -11,7 +11,14 @@ PID        ?= .bangzi.pid
 LOG        ?= .bangzi.log
 COOKIE     ?= .bangzi.cookie
 ADMIN_USER ?= admin
-ADMIN_PASS ?=
+# Every worktree gets the same development password, so testing one does not
+# mean remembering which account was set up in which checkout. The host refuses
+# these variables unless ADDR is a loopback host; devFallbackPassword in
+# cmd/bangzi/main.go is the same string, so an autologin-only server that had to
+# create its account still answers to this password.
+DEV_PASSWORD ?= bangzi-dev
+DEV_AUTOLOGIN ?= 0
+ADMIN_PASS ?= $(DEV_PASSWORD)
 URL        ?=
 IMAGE      ?= 1
 GO_TEST_FLAGS ?= -count=1
@@ -19,7 +26,12 @@ URLS       ?= https://cdn.jsdelivr.net/gh/bangzi-dev/plugins@main/registry.json 
 
 API := http://$(ADDR)
 
-export ADDR API DATA BIN PID LOG COOKIE ADMIN_USER ADMIN_PASS URL URLS
+export ADDR API DATA BIN PID LOG COOKIE ADMIN_USER ADMIN_PASS URL URLS DEV_PASSWORD DEV_AUTOLOGIN
+
+# Bound to a loopback address by default, which is what lets the development
+# password through the host's check. Bind elsewhere with
+# `make run ADDR=0.0.0.0:8080 DEV_PASSWORD=` to opt out of both conveniences.
+DEV_ENV := BANGZI_DEV_PASSWORD=$(DEV_PASSWORD) BANGZI_DEV_AUTOLOGIN=$(DEV_AUTOLOGIN)
 
 .PHONY: help web embed build check ci image run run-bg stop market-index market-failures
 
@@ -70,19 +82,23 @@ image: ## Build the container image and run the healthcheck against it
 	if [ $$ok -eq 1 ]; then echo "image is healthy"; else echo "image did not become healthy"; exit 1; fi
 
 run: build ## Run in the foreground; Ctrl-C stops it
-	@BANGZI_HTTP_ADDR=$(ADDR) BANGZI_DATA_DIR=$(DATA) ./$(BIN) serve
+	@BANGZI_HTTP_ADDR=$(ADDR) BANGZI_DATA_DIR=$(DATA) $(DEV_ENV) ./$(BIN) serve
 
 run-bg: build ## Run in the background and record the pid, so stop cannot hit another instance
 	@if [ -s $(PID) ] && kill -0 "$$(cat $(PID))" 2>/dev/null; then \
 		echo "already running (pid $$(cat $(PID))); make stop first"; exit 1; \
 	fi
-	@nohup env BANGZI_HTTP_ADDR=$(ADDR) BANGZI_DATA_DIR=$(DATA) ./$(BIN) serve > $(LOG) 2>&1 & \
+	@nohup env BANGZI_HTTP_ADDR=$(ADDR) BANGZI_DATA_DIR=$(DATA) $(DEV_ENV) ./$(BIN) serve > $(LOG) 2>&1 & \
 		echo $$! > $(PID); \
 		sleep 1; \
 		if ! curl -fsS -o /dev/null $(API)/api/v1/auth/session; then \
 			echo "nothing answered on $(API); last log lines:"; tail -5 $(LOG); exit 1; \
 		fi; \
-		echo "$(API)  pid $$(cat $(PID))  log $(LOG)"
+		if [ "$(DEV_AUTOLOGIN)" = "1" ]; then \
+			echo "$(API)  pid $$(cat $(PID))  log $(LOG)  login $(ADMIN_USER) (no password needed)"; \
+		else \
+			echo "$(API)  pid $$(cat $(PID))  log $(LOG)  login $(ADMIN_USER)/$(DEV_PASSWORD)"; \
+		fi
 
 stop: ## Stop the instance that run-bg started
 	@if [ -s $(PID) ]; then \
@@ -95,20 +111,25 @@ stop: ## Stop the instance that run-bg started
 
 # The settings endpoint never echoes the status page password back, and saving
 # it empty keeps the stored one, so read-patch-write is safe here. Values reach
-# jq and curl through the environment, never through make's own expansion.
-market-index: ## Point the market at one index URL: make market-index URL=... ADMIN_PASS=...
+# jq and curl through the environment, never through make's own expansion. A
+# DEV_AUTOLOGIN server needs no session cookie, so it skips the login call.
+market-index: ## Point the market at one index URL: make market-index URL=...
 	@test -n "$$URL" || { echo "URL=... is required"; exit 1; }
-	@test -n "$$ADMIN_PASS" || { echo "ADMIN_PASS=... is required"; exit 1; }
-	@jq -n --arg u "$$ADMIN_USER" --arg p "$$ADMIN_PASS" '{username:$$u,password:$$p}' \
-		| curl -fsS -c $(COOKIE) -X POST $(API)/api/v1/auth/login -H 'Content-Type: application/json' -d @- -o /dev/null
+	@test -n "$$ADMIN_PASS" || [ "$(DEV_AUTOLOGIN)" = "1" ] || { echo "ADMIN_PASS=... is required unless DEV_AUTOLOGIN=1"; exit 1; }
+	@if [ "$(DEV_AUTOLOGIN)" = "1" ]; then echo "DEV_AUTOLOGIN=1: no login needed"; else \
+		jq -n --arg u "$$ADMIN_USER" --arg p "$$ADMIN_PASS" '{username:$$u,password:$$p}' \
+			| curl -fsS -c $(COOKIE) -X POST $(API)/api/v1/auth/login -H 'Content-Type: application/json' -d @- -o /dev/null; \
+	fi
 	@curl -fsS -b $(COOKIE) $(API)/api/v1/settings | jq --arg u "$$URL" '.indexUrl = $$u' \
 		| curl -fsS -b $(COOKIE) -X PUT $(API)/api/v1/settings -H 'Content-Type: application/json' -d @- \
 		| jq -r '"indexUrl = \(.indexUrl)"'
 
-market-failures: ## Print the error envelope for each URL: make market-failures ADMIN_PASS=...
-	@test -n "$$ADMIN_PASS" || { echo "ADMIN_PASS=... is required"; exit 1; }
-	@jq -n --arg u "$$ADMIN_USER" --arg p "$$ADMIN_PASS" '{username:$$u,password:$$p}' \
-		| curl -fsS -c $(COOKIE) -X POST $(API)/api/v1/auth/login -H 'Content-Type: application/json' -d @- -o /dev/null
+market-failures: ## Print the error envelope for each URL: make market-failures
+	@test -n "$$ADMIN_PASS" || [ "$(DEV_AUTOLOGIN)" = "1" ] || { echo "ADMIN_PASS=... is required unless DEV_AUTOLOGIN=1"; exit 1; }
+	@if [ "$(DEV_AUTOLOGIN)" = "1" ]; then echo "DEV_AUTOLOGIN=1: no login needed"; else \
+		jq -n --arg u "$$ADMIN_USER" --arg p "$$ADMIN_PASS" '{username:$$u,password:$$p}' \
+			| curl -fsS -c $(COOKIE) -X POST $(API)/api/v1/auth/login -H 'Content-Type: application/json' -d @- -o /dev/null; \
+	fi
 	@body=$$(mktemp); \
 	for u in $$URLS; do \
 		curl -fsS -b $(COOKIE) $(API)/api/v1/settings | jq --arg u "$$u" '.indexUrl = $$u' \
