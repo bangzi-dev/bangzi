@@ -21,6 +21,8 @@ func (w *worker) hostObject(vm *goja.Runtime, man manifest.Manifest) (*goja.Obje
 			"hmacSha256":   w.bind(vm, ipc.APIHMACSHA256),
 			"sha256":       w.bind(vm, ipc.APISHA256),
 			"sha1":         w.bind(vm, ipc.APISHA1),
+			"md5":          w.bind(vm, ipc.APIMD5),
+			"randomBytes":  w.bind(vm, ipc.APIRandomBytes),
 			"base64encode": w.bind(vm, ipc.APIBase64Encode),
 			"base64decode": w.bind(vm, ipc.APIBase64Decode),
 			"urlEncode":    w.bind(vm, ipc.APIURLEncode),

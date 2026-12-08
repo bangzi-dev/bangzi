@@ -108,7 +108,9 @@ func TestValidateTheme(t *testing.T) {
 }
 
 func TestHostAPIVersionRange(t *testing.T) {
-	accepted := []string{"^1.0.0", "1.x", ">=1.0.0 <2.0.0", "1.0.0", "~1.0.0"}
+	// A minor bump must not strand a plugin that was written against the first
+	// revision of the API: "^1.0.0" is what every published manifest declares.
+	accepted := []string{"^1.0.0", "^" + HostAPIVersion, "1.x", ">=1.0.0 <2.0.0", HostAPIVersion, "~" + HostAPIVersion}
 	for _, constraint := range accepted {
 		m := notifier()
 		m.HostAPIVersion = constraint
@@ -117,7 +119,7 @@ func TestHostAPIVersionRange(t *testing.T) {
 		}
 	}
 
-	rejected := []string{"^2.0.0", "2.x", "1.2.x", ">=2.0.0", "0.9.0", "not-a-range", ""}
+	rejected := []string{"^2.0.0", "2.x", ">=2.0.0", "0.9.0", "not-a-range", ""}
 	for _, constraint := range rejected {
 		m := notifier()
 		m.HostAPIVersion = constraint

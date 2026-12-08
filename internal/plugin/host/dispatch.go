@@ -75,6 +75,36 @@ func Dispatch(ctx context.Context, c *Capabilities, api string, args json.RawMes
 		}
 		return c.SHA1(data, encoding)
 
+	case ipc.APIMD5:
+		parts, err := decodeArgs(args, 1, 2)
+		if err != nil {
+			return nil, err
+		}
+		data, err := stringAt(parts, 0, "data")
+		if err != nil {
+			return nil, err
+		}
+		encoding, err := optionalString(parts, 1, "encoding")
+		if err != nil {
+			return nil, err
+		}
+		return c.MD5(data, encoding)
+
+	case ipc.APIRandomBytes:
+		parts, err := decodeArgs(args, 1, 2)
+		if err != nil {
+			return nil, err
+		}
+		var n int
+		if err := json.Unmarshal(parts[0], &n); err != nil {
+			return nil, fmt.Errorf("host: random length must be a number: %w", err)
+		}
+		encoding, err := optionalString(parts, 1, "encoding")
+		if err != nil {
+			return nil, err
+		}
+		return c.RandomBytes(n, encoding)
+
 	case ipc.APIBase64Encode:
 		s, err := stringArg(args, "data")
 		if err != nil {

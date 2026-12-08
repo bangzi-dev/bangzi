@@ -24,8 +24,10 @@ const (
 	FileName = "manifest.json"
 	// EntryFile is the only entry point a plugin may declare, so no plugin-controlled path is ever resolved.
 	EntryFile = "index.js"
-	// HostAPIVersion is the host API version this build implements.
-	HostAPIVersion = "1.0.0"
+	// HostAPIVersion is the host API version this build implements. A new host
+	// API is a minor bump: every published plugin declares "^1.0.0", which stays
+	// satisfied, while a plugin that pinned an exact minor would stop loading.
+	HostAPIVersion = "1.1.0"
 	// DefaultTimeoutMs applies when a manifest omits timeoutMs.
 	DefaultTimeoutMs = 10000
 	// MaxTimeoutMs is the hard ceiling for one plugin call.

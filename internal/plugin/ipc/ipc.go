@@ -38,6 +38,8 @@ const (
 	APIHMACSHA256   = "crypto.hmacsha256"
 	APISHA256       = "crypto.sha256"
 	APISHA1         = "crypto.sha1"
+	APIMD5          = "crypto.md5"
+	APIRandomBytes  = "crypto.randombytes"
 	APIBase64Encode = "crypto.base64encode"
 	APIBase64Decode = "crypto.base64decode"
 	APIURLEncode    = "crypto.urlencode"

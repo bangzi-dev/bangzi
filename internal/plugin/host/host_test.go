@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
@@ -251,6 +252,13 @@ func TestCryptoHelpers(t *testing.T) {
 	if err != nil || hexSHA1 != "a9993e364706816aba3e25717850c26c9cd0d89d" {
 		t.Fatalf("SHA1 hex = %s, %v", hexSHA1, err)
 	}
+	hexMD5, err := caps.MD5("abc", "hex")
+	if err != nil || hexMD5 != "900150983cd24fb0d6963f7d28e17f72" {
+		t.Fatalf("MD5 hex = %s, %v", hexMD5, err)
+	}
+	if got, err := caps.MD5("", "hex"); err != nil || got != "d41d8cd98f00b204e9800998ecf8427e" {
+		t.Fatalf("MD5 of the empty string = %s, %v", got, err)
+	}
 	hexMAC, err := caps.HMACSHA256("key", "The quick brown fox jumps over the lazy dog", "hex")
 	if err != nil || hexMAC != "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8" {
 		t.Fatalf("HMACSHA256 hex = %s, %v", hexMAC, err)
@@ -286,6 +294,61 @@ func TestCryptoHelpers(t *testing.T) {
 	}
 	if got, err := caps.URLEncode("aZ0-_.!~*'()"); err != nil || got != "aZ0-_.!~*'()" {
 		t.Fatalf("URLEncode must leave the unreserved set alone, got %s, %v", got, err)
+	}
+}
+
+// A sandboxed plugin has no entropy of its own, so the host supplies it. The
+// output contract matters: a nonce built from these bytes goes straight into a
+// protocol field, so the default rendering must stay printable and free of the
+// comma and colon that RFC 5802 forbids in a SCRAM nonce.
+func TestRandomBytes(t *testing.T) {
+	caps := testCaps(t, nil)
+
+	for _, n := range []int{-1, 0, MaxRandomBytes + 1} {
+		if _, err := caps.RandomBytes(n, "hex"); err == nil {
+			t.Errorf("RandomBytes(%d) must be refused", n)
+		}
+	}
+	if _, err := caps.RandomBytes(16, "rot13"); err == nil {
+		t.Error("an unsupported encoding must be rejected")
+	}
+
+	if got, err := caps.RandomBytes(MaxRandomBytes, "base64"); err != nil {
+		t.Fatalf("the cap itself must be reachable: %v", err)
+	} else if raw, derr := base64.StdEncoding.DecodeString(got); derr != nil || len(raw) != MaxRandomBytes {
+		t.Fatalf("RandomBytes(%d) decoded to %d bytes: %v", MaxRandomBytes, len(raw), derr)
+	}
+
+	hexOut, err := caps.RandomBytes(24, "hex")
+	if err != nil {
+		t.Fatalf("RandomBytes: %v", err)
+	}
+	if raw, herr := hex.DecodeString(hexOut); herr != nil || len(raw) != 24 {
+		t.Fatalf("hex output = %q decodes to %d bytes: %v", hexOut, len(raw), herr)
+	}
+	// Base64 is the default, as it is for every other digest.
+	if b64, err := caps.RandomBytes(24, ""); err != nil {
+		t.Fatalf("RandomBytes default encoding: %v", err)
+	} else if raw, derr := base64.StdEncoding.DecodeString(b64); derr != nil || len(raw) != 24 {
+		t.Fatalf("base64 output = %q decodes to %d bytes: %v", b64, len(raw), derr)
+	}
+
+	const base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="
+	seen := make(map[string]bool, 64)
+	for i := 0; i < 64; i++ {
+		nonce, err := caps.RandomBytes(16, "base64")
+		if err != nil {
+			t.Fatalf("RandomBytes: %v", err)
+		}
+		if seen[nonce] {
+			t.Fatal("two calls returned the same bytes")
+		}
+		seen[nonce] = true
+		for _, r := range nonce {
+			if strings.IndexByte(base64Alphabet, byte(r)) < 0 {
+				t.Fatalf("nonce %q cannot be embedded in a protocol field", nonce)
+			}
+		}
 	}
 }
 
@@ -357,6 +420,9 @@ func TestCryptoRejectsInputThatIsNotAByteString(t *testing.T) {
 	}
 	if _, err := caps.SHA1("price: 5€", "hex"); err == nil {
 		t.Error("SHA1 must refuse a code unit above 255")
+	}
+	if _, err := caps.MD5("price: 5€", "hex"); err == nil {
+		t.Error("MD5 must refuse a code unit above 255")
 	}
 	if _, err := caps.HMACSHA256("key", "price: 5€", "hex"); err == nil {
 		t.Error("HMACSHA256 must refuse a code unit above 255")

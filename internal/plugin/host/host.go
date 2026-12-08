@@ -4,6 +4,8 @@ package host
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/md5"
+	"crypto/rand"
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/base64"
@@ -32,6 +34,10 @@ const (
 	MaxLogMessageBytes = 8 << 10
 	// MaxKVValueBytes bounds one stored KV value.
 	MaxKVValueBytes = 1 << 20
+	// MaxRandomBytes bounds one crypto.randomBytes call. Every protocol nonce,
+	// salt or key wants far less; the cap is there so a broken plugin cannot ask
+	// the host for a gigabyte.
+	MaxRandomBytes = 1024
 )
 
 // ErrNotPermitted is wrapped by every denial caused by a missing permission.
@@ -252,6 +258,34 @@ func (c *Capabilities) SHA1(data, encoding string) (string, error) {
 	}
 	sum := sha1.Sum(raw)
 	return encodeDigest(sum[:], encoding)
+}
+
+// MD5 returns the MD5 of data, for legacy protocols such as PostgreSQL's md5
+// password authentication. It is broken as a hash and must never be used to
+// sign anything; it is exposed so that a plugin talks to a reviewed
+// implementation instead of carrying its own.
+func (c *Capabilities) MD5(data, encoding string) (string, error) {
+	raw, err := byteString(data)
+	if err != nil {
+		return "", err
+	}
+	sum := md5.Sum(raw)
+	return encodeDigest(sum[:], encoding)
+}
+
+// RandomBytes returns n bytes from the host's randomness source, rendered like a
+// digest. A plugin sandbox has no entropy of its own, and Math.random is neither
+// unpredictable nor seeded per process, so a nonce or salt assembled from it is
+// not one.
+func (c *Capabilities) RandomBytes(n int, encoding string) (string, error) {
+	if n <= 0 || n > MaxRandomBytes {
+		return "", fmt.Errorf("host: random length must be between 1 and %d bytes, got %d", MaxRandomBytes, n)
+	}
+	raw := make([]byte, n)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("host: random bytes: %w", err)
+	}
+	return encodeDigest(raw, encoding)
 }
 
 // Base64Encode encodes the bytes of a byte string with standard base64.
