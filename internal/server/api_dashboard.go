@@ -16,7 +16,9 @@ type monitorCard struct {
 }
 
 type dashboardResponse struct {
-	Monitors  []monitorCard    `json:"monitors"`
+	Monitors []monitorCard `json:"monitors"`
+	// Incidents are the most recent ones, open or resolved, so the overview can
+	// show what just recovered as well as what is still down.
 	Incidents []model.Incident `json:"incidents"`
 }
 
@@ -40,7 +42,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err, "uptime")
 		return
 	}
-	incidents, err := s.deps.Store.ListOpenIncidents(ctx)
+	incidents, err := s.deps.Store.ListRecentIncidents(ctx, 50)
 	if err != nil {
 		writeStoreError(w, err, "incidents")
 		return

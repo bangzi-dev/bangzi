@@ -2,6 +2,7 @@ import { Download, ExternalLink, RotateCcw, Search, Trash2 } from "lucide-react"
 import { useMemo, useState } from "react";
 import { Chip } from "@/components/chip";
 import { MarketError } from "@/components/market-error";
+import { PluginIcon } from "@/components/plugin-icon";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { Panel } from "@/components/panel";
 import {
@@ -106,12 +107,20 @@ function DetailDialog({
   const manifest = detail.data?.manifest;
   const permissions = detail.data?.permissions.network ?? [];
   const versions = detail.data?.installedVersions ?? [];
+  // Waiting for the version keeps the URL identical to the one the row already
+  // loaded, so opening the dialog reuses the cached image instead of refetching.
+  const iconSrc = detail.data && pluginId ? api.pluginIconURL(pluginId, detail.data.version) : entry?.iconUrl;
 
   return (
-    <Dialog open={pluginId !== null} onOpenChange={(open) => !open && onClose()}>
+    // The parent only mounts this dialog once something is selected, and a
+    // market entry that is not installed yet has no pluginId to compare against.
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{manifest?.name ?? entry?.name ?? pluginId}</DialogTitle>
+          <div className="flex items-center gap-3">
+            <PluginIcon kind={detail.data?.kind ?? entry?.kind ?? ""} src={iconSrc} size="lg" />
+            <DialogTitle>{manifest?.name ?? entry?.name ?? pluginId}</DialogTitle>
+          </div>
           <DialogDescription>{manifest?.description ?? entry?.description}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3 overflow-y-auto px-4 py-3 text-xs">
@@ -328,16 +337,19 @@ export function PluginsPage() {
                     {plugins.map((plugin) => (
                       <TableRow key={plugin.id}>
                         <TableCell>
-                          <button
-                            type="button"
-                            className="cursor-pointer font-mono text-xs hover:underline"
-                            onClick={() => {
-                              setDetailEntry(null);
-                              setDetailId(plugin.id);
-                            }}
-                          >
-                            {plugin.id}
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <PluginIcon size="sm" kind={plugin.kind} src={api.pluginIconURL(plugin.id, plugin.version)} />
+                            <button
+                              type="button"
+                              className="cursor-pointer font-mono text-xs hover:underline"
+                              onClick={() => {
+                                setDetailEntry(null);
+                                setDetailId(plugin.id);
+                              }}
+                            >
+                              {plugin.id}
+                            </button>
+                          </div>
                           {plugin.lastError ? (
                             <span className="block max-w-64 truncate text-xs text-down">{plugin.lastError}</span>
                           ) : null}
@@ -434,16 +446,19 @@ export function PluginsPage() {
                     {entries.map((entry) => (
                       <TableRow key={entry.id}>
                         <TableCell className="max-w-80">
-                          <button
-                            type="button"
-                            className="cursor-pointer text-left font-medium hover:underline"
-                            onClick={() => {
-                              setDetailEntry(entry);
-                              setDetailId(entry.installedVersion ? entry.id : null);
-                            }}
-                          >
-                            {entry.name}
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <PluginIcon size="sm" kind={entry.kind} src={entry.iconUrl} />
+                            <button
+                              type="button"
+                              className="cursor-pointer text-left font-medium hover:underline"
+                              onClick={() => {
+                                setDetailEntry(entry);
+                                setDetailId(entry.installedVersion ? entry.id : null);
+                              }}
+                            >
+                              {entry.name}
+                            </button>
+                          </div>
                           <span className="block truncate text-xs text-muted-foreground">{entry.description}</span>
                         </TableCell>
                         <TableCell className="text-xs">{kindLabel(t, entry.kind)}</TableCell>

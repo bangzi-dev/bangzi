@@ -172,6 +172,14 @@ func (i *Installer) Install(ctx context.Context, id, version string) (Installed,
 		os.RemoveAll(staged)
 		return Installed{}, err
 	}
+	// A manifest may point at an icon the tarball left out, which would otherwise
+	// show up much later as a plugin that refuses to display.
+	if man.Icon != "" {
+		if _, _, err := manifest.IconFile(staged, man.Icon); err != nil {
+			os.RemoveAll(staged)
+			return Installed{}, fmt.Errorf("manifest icon: %w", err)
+		}
+	}
 
 	if man.Kind != model.PluginTheme && i.trial != nil {
 		if err := i.trial.TrialRun(ctx, staged); err != nil {

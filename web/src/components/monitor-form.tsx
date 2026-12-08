@@ -64,16 +64,19 @@ export function MonitorForm({
   open,
   onOpenChange,
   monitor,
+  presetKind,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   monitor?: Monitor;
+  /** Pre-selects the type when creating a monitor; ignored when editing. */
+  presetKind?: MonitorKind;
   onSaved: () => void;
 }) {
   const { t } = useI18n();
   const [name, setName] = useState(monitor?.name ?? "");
-  const [kind, setKind] = useState<MonitorKind>(monitor?.kind ?? "http");
+  const [kind, setKind] = useState<MonitorKind>(monitor?.kind ?? presetKind ?? "http");
   const [pluginId, setPluginId] = useState(monitor?.pluginId ?? NO_PLUGIN);
   const [target, setTarget] = useState(monitor?.target ?? "");
   const [intervalSec, setIntervalSec] = useState(String(monitor?.intervalSec ?? 60));

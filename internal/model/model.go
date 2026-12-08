@@ -63,18 +63,31 @@ type MonitorState struct {
 	LastCheckAt         *time.Time    `json:"lastCheckAt,omitempty"`
 	LastLatencyMs       *int64        `json:"lastLatencyMs,omitempty"`
 	LastMessage         string        `json:"lastMessage,omitempty"`
+	// UpSince is when the monitor last became up at this probe, nil while it is down.
+	UpSince *time.Time `json:"upSince,omitempty"`
+}
+
+// CheckPhases splits an HTTP check into its phases. Every field is optional:
+// a plain HTTP request has no TLS phase, and non-HTTP kinds, plugin checks and
+// probes that predate the breakdown report none at all.
+type CheckPhases struct {
+	DNSMs      *int64 `json:"dnsMs,omitempty"`
+	ConnectMs  *int64 `json:"connectMs,omitempty"`
+	TLSMs      *int64 `json:"tlsMs,omitempty"`
+	TransferMs *int64 `json:"transferMs,omitempty"`
 }
 
 // CheckResult is one recorded check execution.
 type CheckResult struct {
-	ID         int64     `json:"id"`
-	MonitorID  int64     `json:"monitorId"`
-	ProbeID    string    `json:"probeId"`
-	At         time.Time `json:"at"`
-	OK         bool      `json:"ok"`
-	LatencyMs  *int64    `json:"latencyMs,omitempty"`
-	StatusCode *int      `json:"statusCode,omitempty"`
-	Message    string    `json:"message,omitempty"`
+	ID         int64        `json:"id"`
+	MonitorID  int64        `json:"monitorId"`
+	ProbeID    string       `json:"probeId"`
+	At         time.Time    `json:"at"`
+	OK         bool         `json:"ok"`
+	LatencyMs  *int64       `json:"latencyMs,omitempty"`
+	StatusCode *int         `json:"statusCode,omitempty"`
+	Message    string       `json:"message,omitempty"`
+	Phases     *CheckPhases `json:"phases,omitempty"`
 }
 
 // Incident is a period during which a monitor was down at one probe.
@@ -205,10 +218,11 @@ type EventIncident struct {
 
 // CheckOutcome is the result of executing one check.
 type CheckOutcome struct {
-	OK         bool   `json:"ok"`
-	LatencyMs  int64  `json:"latencyMs"`
-	StatusCode *int   `json:"statusCode,omitempty"`
-	Message    string `json:"message,omitempty"`
+	OK         bool         `json:"ok"`
+	LatencyMs  int64        `json:"latencyMs"`
+	StatusCode *int         `json:"statusCode,omitempty"`
+	Message    string       `json:"message,omitempty"`
+	Phases     *CheckPhases `json:"phases,omitempty"`
 }
 
 // UptimeBucket is one aggregated point of a monitor's history.

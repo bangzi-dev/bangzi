@@ -151,6 +151,12 @@ func (r *Renderer) handleThemeLogo(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// The logo is bytes a plugin chose. Served as an SVG this route is reachable
+	// without a session, and a browser that opens it directly treats it as an
+	// active document, so script execution has to be blocked here rather than in
+	// the page that embeds it.
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Write(payload)
 }

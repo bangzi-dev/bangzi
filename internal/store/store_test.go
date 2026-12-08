@@ -263,3 +263,168 @@ func TestRetentionPruning(t *testing.T) {
 		t.Errorf("expected 1 pruned row, got %d", removed)
 	}
 }
+
+func TestCheckResultPhasesRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+
+	monitorID, err := s.CreateMonitor(ctx, model.Monitor{
+		Name: "m", Kind: model.KindHTTP, Target: "https://example.com",
+		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateMonitor: %v", err)
+	}
+
+	at := time.Now().UTC().Truncate(time.Second)
+	dns, connect, handshake, transfer := int64(4), int64(11), int64(70), int64(1000)
+	if err := s.InsertCheckResult(ctx, model.CheckResult{
+		MonitorID: monitorID, ProbeID: model.LocalProbeID, At: at, OK: true,
+		Phases: &model.CheckPhases{DNSMs: &dns, ConnectMs: &connect, TLSMs: &handshake, TransferMs: &transfer},
+	}); err != nil {
+		t.Fatalf("InsertCheckResult: %v", err)
+	}
+	if err := s.InsertCheckResult(ctx, model.CheckResult{
+		MonitorID: monitorID, ProbeID: model.LocalProbeID, At: at.Add(time.Minute), OK: true,
+	}); err != nil {
+		t.Fatalf("InsertCheckResult without phases: %v", err)
+	}
+
+	results, err := s.ListCheckResults(ctx, monitorID, model.LocalProbeID, at.Add(-time.Minute), at.Add(time.Hour), 10)
+	if err != nil {
+		t.Fatalf("ListCheckResults: %v", err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("expected 2 results, got %d", len(results))
+	}
+	if results[0].Phases != nil {
+		t.Errorf("a result without phases must stay without them: %+v", results[0].Phases)
+	}
+	phases := results[1].Phases
+	if phases == nil || phases.DNSMs == nil || *phases.DNSMs != dns ||
+		phases.ConnectMs == nil || *phases.ConnectMs != connect ||
+		phases.TLSMs == nil || *phases.TLSMs != handshake ||
+		phases.TransferMs == nil || *phases.TransferMs != transfer {
+		t.Errorf("unexpected phases: %+v", phases)
+	}
+}
+
+func TestAvailabilityWindowClipping(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+
+	monitorID, err := s.CreateMonitor(ctx, model.Monitor{
+		Name: "m", Kind: model.KindHTTP, Target: "https://example.com",
+		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateMonitor: %v", err)
+	}
+
+	to := time.Now().UTC().Truncate(time.Second)
+	from := to.Add(-time.Hour)
+	for i := 0; i < 4; i++ {
+		if err := s.InsertCheckResult(ctx, model.CheckResult{
+			MonitorID: monitorID, ProbeID: model.LocalProbeID,
+			At: from.Add(time.Duration(i) * 10 * time.Minute), OK: i != 1,
+		}); err != nil {
+			t.Fatalf("InsertCheckResult: %v", err)
+		}
+	}
+
+	// One incident inside the window, one that started before it, one still open.
+	open := func(startedAt time.Time, resolvedAt *time.Time) {
+		t.Helper()
+		id, err := s.CreateIncident(ctx, model.Incident{
+			MonitorID: monitorID, ProbeID: model.LocalProbeID, StartedAt: startedAt,
+		})
+		if err != nil {
+			t.Fatalf("CreateIncident: %v", err)
+		}
+		if resolvedAt != nil {
+			if err := s.ResolveIncident(ctx, id, *resolvedAt); err != nil {
+				t.Fatalf("ResolveIncident: %v", err)
+			}
+		}
+	}
+	resolvedInside := from.Add(12 * time.Minute)
+	open(from.Add(10*time.Minute), &resolvedInside)
+	resolvedEarlier := from.Add(5 * time.Minute)
+	open(from.Add(-5*time.Minute), &resolvedEarlier)
+	open(to.Add(-3*time.Minute), nil)
+
+	point, err := s.AvailabilityForMonitor(ctx, monitorID, model.LocalProbeID, from, to)
+	if err != nil {
+		t.Fatalf("AvailabilityForMonitor: %v", err)
+	}
+	if point.Total != 4 || point.OK != 3 {
+		t.Errorf("unexpected availability: %+v", point)
+	}
+
+	incidents, err := s.ListIncidentsInWindow(ctx, monitorID, model.LocalProbeID, from, to)
+	if err != nil {
+		t.Fatalf("ListIncidentsInWindow: %v", err)
+	}
+	if len(incidents) != 3 {
+		t.Fatalf("expected 3 incidents overlapping the window, got %d", len(incidents))
+	}
+
+	stats := SummarizeIncidents(incidents, from, to)
+	// 2 min inside + 5 min clipped from the earlier incident + 3 min still open.
+	if stats.Count != 3 || stats.DowntimeSec != 600 {
+		t.Errorf("unexpected stats: %+v", stats)
+	}
+	if stats.LongestSec == nil || *stats.LongestSec != 300 {
+		t.Errorf("unexpected longest incident: %v", stats.LongestSec)
+	}
+	if stats.AvgSec == nil || *stats.AvgSec != 200 {
+		t.Errorf("unexpected average incident: %v", stats.AvgSec)
+	}
+
+	if empty := SummarizeIncidents(nil, from, to); empty.Count != 0 || empty.LongestSec != nil || empty.AvgSec != nil {
+		t.Errorf("an empty window must report no incident figures: %+v", empty)
+	}
+}
+
+func TestMonitorStateUpSince(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+
+	monitorID, err := s.CreateMonitor(ctx, model.Monitor{
+		Name: "m", Kind: model.KindHTTP, Target: "https://example.com",
+		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateMonitor: %v", err)
+	}
+
+	upSince := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	if err := s.UpsertMonitorState(ctx, model.MonitorState{
+		MonitorID: monitorID, ProbeID: model.LocalProbeID, Status: model.StatusUp, UpSince: &upSince,
+	}); err != nil {
+		t.Fatalf("UpsertMonitorState: %v", err)
+	}
+	state, err := s.GetMonitorState(ctx, monitorID, model.LocalProbeID)
+	if err != nil {
+		t.Fatalf("GetMonitorState: %v", err)
+	}
+	if state.UpSince == nil || !state.UpSince.Equal(upSince) {
+		t.Errorf("unexpected up since: %v", state.UpSince)
+	}
+
+	if err := s.UpsertMonitorState(ctx, model.MonitorState{
+		MonitorID: monitorID, ProbeID: model.LocalProbeID, Status: model.StatusDown,
+	}); err != nil {
+		t.Fatalf("UpsertMonitorState: %v", err)
+	}
+	state, err = s.GetMonitorState(ctx, monitorID, model.LocalProbeID)
+	if err != nil {
+		t.Fatalf("GetMonitorState: %v", err)
+	}
+	if state.UpSince != nil {
+		t.Errorf("a down monitor must not report an up-since: %v", state.UpSince)
+	}
+}

@@ -285,6 +285,7 @@ func (s *Scheduler) execute(ctx context.Context, m model.Monitor) model.CheckOut
 			LatencyMs:  result.LatencyMs,
 			StatusCode: result.StatusCode,
 			Message:    result.Message,
+			Phases:     result.Phases,
 		}
 	}
 }
@@ -335,6 +336,7 @@ func (s *Scheduler) process(ctx context.Context, m model.Monitor, probeID string
 		OK:         outcome.OK,
 		StatusCode: outcome.StatusCode,
 		Message:    outcome.Message,
+		Phases:     outcome.Phases,
 	}
 	// A sub-millisecond check is still a measurement, so the value is kept
 	// rather than dropped for being zero.
@@ -373,6 +375,22 @@ func (s *Scheduler) process(ctx context.Context, m model.Monitor, probeID string
 		if next.ConsecutiveFailures >= retries {
 			next.Status = model.StatusDown
 		}
+	}
+
+	// UpSince anchors "currently up for": it moves only when the status does,
+	// so a run of failing checks that has not yet tripped the retry threshold
+	// keeps the streak it already had.
+	switch next.Status {
+	case model.StatusUp:
+		if previous.Status == model.StatusUp && previous.UpSince != nil {
+			next.UpSince = previous.UpSince
+		} else {
+			next.UpSince = &now
+		}
+	case model.StatusDown:
+		next.UpSince = nil
+	default:
+		next.UpSince = previous.UpSince
 	}
 
 	if err := s.store.UpsertMonitorState(ctx, next); err != nil {

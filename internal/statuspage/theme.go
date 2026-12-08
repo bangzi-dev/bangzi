@@ -1,11 +1,13 @@
 package statuspage
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
+
+	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
 )
 
 var themeIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -71,27 +73,18 @@ func LoadThemeLogo(base, id string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	for _, ext := range []string{".svg", ".png", ".webp", ".jpg", ".jpeg", ".gif"} {
-		payload, err := os.ReadFile(filepath.Join(dir, "logo"+ext))
-		if err != nil {
-			continue
+	// A theme that declares manifest.icon keeps that path; falling back to the
+	// root probe when the manifest cannot be read keeps the logo route up.
+	declared := ""
+	if man, err := manifest.Load(dir); err == nil {
+		declared = man.Icon
+	}
+	payload, contentType, err := manifest.IconFile(dir, declared)
+	if err != nil {
+		if errors.Is(err, manifest.ErrNoIcon) {
+			return nil, "", fmt.Errorf("theme %q has no logo", id)
 		}
-		return payload, logoContentType(ext), nil
+		return nil, "", fmt.Errorf("theme %q logo: %w", id, err)
 	}
-	return nil, "", fmt.Errorf("theme %q has no logo", id)
-}
-
-func logoContentType(ext string) string {
-	switch strings.ToLower(ext) {
-	case ".svg":
-		return "image/svg+xml"
-	case ".png":
-		return "image/png"
-	case ".webp":
-		return "image/webp"
-	case ".gif":
-		return "image/gif"
-	default:
-		return "image/jpeg"
-	}
+	return payload, contentType, nil
 }

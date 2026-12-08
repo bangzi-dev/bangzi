@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -25,9 +26,23 @@ const checkSchema = `{
 	}
 }`
 
-type fakePlugins struct{}
+// fakePlugins answers the plugin endpoints without a runtime. icon and iconErr
+// let a test drive the icon route in either direction.
+type fakePlugins struct {
+	icon    []byte
+	iconErr error
+}
 
 func (fakePlugins) List(context.Context) ([]PluginView, error) { return nil, nil }
+func (f fakePlugins) Icon(context.Context, string) ([]byte, string, error) {
+	if f.iconErr != nil {
+		return nil, "", f.iconErr
+	}
+	if f.icon == nil {
+		return nil, "", errors.New("plugin has no icon")
+	}
+	return f.icon, "image/svg+xml", nil
+}
 func (fakePlugins) Get(_ context.Context, id string) (PluginDetail, error) {
 	kind := string(model.PluginCheck)
 	if id == "dingtalk" {

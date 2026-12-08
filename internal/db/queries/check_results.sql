@@ -1,6 +1,7 @@
 -- name: InsertCheckResult :exec
-INSERT INTO check_results (monitor_id, probe_id, ts, ok, latency_ms, status_code, message)
-VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO check_results (monitor_id, probe_id, ts, ok, latency_ms, status_code, message,
+                           dns_ms, connect_ms, tls_ms, transfer_ms)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListCheckResults :many
 SELECT * FROM check_results
@@ -37,6 +38,17 @@ SELECT monitor_id, probe_id,
 FROM check_results
 WHERE monitor_id = ? AND probe_id = ? AND ts >= ? AND ts < ?
 GROUP BY monitor_id, probe_id;
+
+-- name: AvailabilityForMonitor :one
+SELECT COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count
+FROM check_results
+WHERE monitor_id = ? AND probe_id = ? AND ts >= ? AND ts < ?;
+
+-- name: MinCheckResultTsForMonitor :one
+SELECT CAST(COALESCE(MIN(ts), '') AS TEXT) AS min_ts
+FROM check_results
+WHERE monitor_id = ? AND probe_id = ?;
 
 -- name: LatencySeries :many
 -- Bucket start is floor(unix_seconds / bucket_sec); callers multiply back when

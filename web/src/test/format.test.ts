@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { EMPTY, formatDuration, formatLatency, formatPercent, formatRelativeTime } from "@/lib/format";
+import { EMPTY, formatDuration, formatInterval, formatLatency, formatPercent, formatRelativeTime, formatUptimeDuration } from "@/lib/format";
 
 test("formats latency with a unit that keeps columns narrow", () => {
   expect(formatLatency(0.4)).toBe("<1 ms");
@@ -31,4 +31,20 @@ test("formats relative time against a fixed clock", () => {
   expect(formatRelativeTime("2024-05-04T12:00:00Z", now, "en-US")).toBe("2 days ago");
   expect(formatRelativeTime(undefined, now)).toBe(EMPTY);
   expect(formatRelativeTime("not-a-date", now)).toBe(EMPTY);
+});
+
+test("formats an uptime streak as up to four abbreviated units", () => {
+  const fiveMonths = 5 * 2592000 + 23 * 86400 + 11 * 3600 + 40 * 60;
+  expect(formatUptimeDuration(fiveMonths)).toBe("5mo 23d 11h 40m");
+  expect(formatUptimeDuration(3600)).toBe("1h");
+  expect(formatUptimeDuration(59)).toBe("59s");
+  expect(formatUptimeDuration(0)).toBe("0s");
+  expect(formatUptimeDuration(-1)).toBe(EMPTY);
+});
+
+test("formats a check interval with at most two units", () => {
+  expect(formatInterval(1800)).toBe("30m");
+  expect(formatInterval(90)).toBe("1m 30s");
+  expect(formatInterval(86400)).toBe("1d");
+  expect(formatInterval(0)).toBe(EMPTY);
 });

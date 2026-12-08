@@ -174,6 +174,25 @@ func (s *PluginService) Get(ctx context.Context, id string) (server.PluginDetail
 	return detail, nil
 }
 
+// Icon returns the icon bytes of an installed plugin and the content type to
+// serve them as. The icon is never stored: it is derived from the plugin
+// directory, the same way its name and description are.
+func (s *PluginService) Icon(ctx context.Context, id string) ([]byte, string, error) {
+	if !manifest.ValidID(id) {
+		return nil, "", fmt.Errorf("invalid plugin id %q", id)
+	}
+	record, err := s.store.GetPlugin(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	dir := s.installDir(record.Kind, id)
+	man, err := manifest.Load(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	return manifest.IconFile(dir, man.Icon)
+}
+
 // SetEnabled toggles a plugin.
 func (s *PluginService) SetEnabled(ctx context.Context, id string, enabled bool) error {
 	if _, err := s.store.GetPlugin(ctx, id); err != nil {
@@ -218,6 +237,7 @@ func (s *PluginService) Browse(ctx context.Context) (server.MarketView, error) {
 			Kind:             entry.Kind,
 			HostApiVersion:   entry.HostAPIVersion,
 			Homepage:         entry.Homepage,
+			IconURL:          market.IconURL(result.IndexURL, entry.Icon),
 			InstalledVersion: entry.InstalledVersion,
 			UpdateAvailable:  entry.UpdateAvailable,
 		})

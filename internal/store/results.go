@@ -17,7 +17,7 @@ func (s *Store) InsertCheckResult(ctx context.Context, r model.CheckResult) erro
 	if r.ProbeID == "" {
 		r.ProbeID = model.LocalProbeID
 	}
-	return s.queries.InsertCheckResult(ctx, dbgen.InsertCheckResultParams{
+	params := dbgen.InsertCheckResultParams{
 		MonitorID:  r.MonitorID,
 		ProbeID:    r.ProbeID,
 		Ts:         fmtTime(r.At),
@@ -25,7 +25,14 @@ func (s *Store) InsertCheckResult(ctx context.Context, r model.CheckResult) erro
 		LatencyMs:  r.LatencyMs,
 		StatusCode: intPtrToInt64(r.StatusCode),
 		Message:    r.Message,
-	})
+	}
+	if r.Phases != nil {
+		params.DnsMs = r.Phases.DNSMs
+		params.ConnectMs = r.Phases.ConnectMs
+		params.TlsMs = r.Phases.TLSMs
+		params.TransferMs = r.Phases.TransferMs
+	}
+	return s.queries.InsertCheckResult(ctx, params)
 }
 
 // ListCheckResults returns the newest results for one monitor at one probe.
@@ -123,6 +130,34 @@ func (s *Store) UptimeSummaryForMonitor(ctx context.Context, monitorID int64, pr
 	}, nil
 }
 
+// AvailabilityForMonitor counts the checks of one monitor at one probe in
+// [from, to). An empty window is not an error: it reports zero checks.
+func (s *Store) AvailabilityForMonitor(ctx context.Context, monitorID int64, probeID string, from, to time.Time) (UptimePoint, error) {
+	row, err := s.queries.AvailabilityForMonitor(ctx, dbgen.AvailabilityForMonitorParams{
+		MonitorID: monitorID,
+		ProbeID:   probeID,
+		Ts:        fmtTime(from),
+		Ts_2:      fmtTime(to),
+	})
+	if err != nil {
+		return UptimePoint{}, fmt.Errorf("availability for monitor: %w", err)
+	}
+	return UptimePoint{MonitorID: monitorID, ProbeID: probeID, Total: int(row.Total), OK: int(row.OkCount)}, nil
+}
+
+// FirstCheckResultAt returns when the oldest stored result of one monitor at
+// one probe was recorded, or the zero time when there is none.
+func (s *Store) FirstCheckResultAt(ctx context.Context, monitorID int64, probeID string) (time.Time, error) {
+	raw, err := s.queries.MinCheckResultTsForMonitor(ctx, dbgen.MinCheckResultTsForMonitorParams{
+		MonitorID: monitorID,
+		ProbeID:   probeID,
+	})
+	if err != nil {
+		return time.Time{}, fmt.Errorf("first check result: %w", err)
+	}
+	return parseTime(raw), nil
+}
+
 // LatencySeries returns availability and latency aggregated into fixed buckets.
 func (s *Store) LatencySeries(ctx context.Context, monitorID int64, probeID string, from, to time.Time, bucketSec int64) ([]model.UptimeBucket, error) {
 	if bucketSec <= 0 {
@@ -194,6 +229,7 @@ func (s *Store) UpsertMonitorState(ctx context.Context, st model.MonitorState) e
 		LastCheckAt:         fmtTimePtr(st.LastCheckAt),
 		LastLatencyMs:       st.LastLatencyMs,
 		LastMessage:         st.LastMessage,
+		UpSince:             fmtTimePtr(st.UpSince),
 	})
 }
 
@@ -236,7 +272,7 @@ func (s *Store) ListMonitorStatesForMonitor(ctx context.Context, monitorID int64
 }
 
 func checkResultFromRow(row dbgen.CheckResult) model.CheckResult {
-	return model.CheckResult{
+	out := model.CheckResult{
 		ID:         row.ID,
 		MonitorID:  row.MonitorID,
 		ProbeID:    row.ProbeID,
@@ -246,6 +282,15 @@ func checkResultFromRow(row dbgen.CheckResult) model.CheckResult {
 		StatusCode: intPtr(row.StatusCode),
 		Message:    row.Message,
 	}
+	if row.DnsMs != nil || row.ConnectMs != nil || row.TlsMs != nil || row.TransferMs != nil {
+		out.Phases = &model.CheckPhases{
+			DNSMs:      row.DnsMs,
+			ConnectMs:  row.ConnectMs,
+			TLSMs:      row.TlsMs,
+			TransferMs: row.TransferMs,
+		}
+	}
+	return out
 }
 
 func monitorStateFromRow(row dbgen.MonitorState) model.MonitorState {
@@ -257,5 +302,6 @@ func monitorStateFromRow(row dbgen.MonitorState) model.MonitorState {
 		LastCheckAt:         parseTimePtr(row.LastCheckAt),
 		LastLatencyMs:       row.LastLatencyMs,
 		LastMessage:         row.LastMessage,
+		UpSince:             parseTimePtr(row.UpSince),
 	}
 }

@@ -8,10 +8,12 @@ package probe
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/bangzi-dev/bangzi/internal/model"
 )
 
 // ProtocolVersion is the version this build speaks.
-const ProtocolVersion = 1
+const ProtocolVersion = 2
 
 // MinSupportedProtocolVersion is the oldest probe protocol the server accepts.
 // Accepting one generation back lets an operator upgrade the server before
@@ -72,12 +74,13 @@ type ConfigResponse struct {
 
 // Result is one check outcome reported by a probe.
 type Result struct {
-	MonitorID  int64     `json:"monitorId"`
-	At         time.Time `json:"at"`
-	OK         bool      `json:"ok"`
-	LatencyMs  int64     `json:"latencyMs"`
-	StatusCode *int      `json:"statusCode,omitempty"`
-	Message    string    `json:"message,omitempty"`
+	MonitorID  int64              `json:"monitorId"`
+	At         time.Time          `json:"at"`
+	OK         bool               `json:"ok"`
+	LatencyMs  int64              `json:"latencyMs"`
+	StatusCode *int               `json:"statusCode,omitempty"`
+	Message    string             `json:"message,omitempty"`
+	Phases     *model.CheckPhases `json:"phases,omitempty"`
 }
 
 // ResultsRequest is a batch of outcomes, including any buffered while the

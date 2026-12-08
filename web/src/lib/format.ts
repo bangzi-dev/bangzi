@@ -76,3 +76,44 @@ export function formatDuration(totalSeconds: number, locale?: string): string {
   const zero = new Intl.NumberFormat(locale, { style: "unit", unit: "second", unitDisplay: "short" }).format(0);
   return parts.length > 0 ? parts.join(" ") : zero;
 }
+
+// How long something has been up reads as a countdown of units rather than a
+// localized duration, so the abbreviations are fixed instead of Intl's.
+const UPTIME_UNITS: ReadonlyArray<[string, number]> = [
+  ["y", 31536000],
+  ["mo", 2592000],
+  ["d", 86400],
+  ["h", 3600],
+  ["m", 60],
+  ["s", 1],
+];
+
+/** Formats a streak as up to four units, for example "5mo 23d 11h 40m". */
+export function formatUptimeDuration(totalSeconds: number): string {
+  if (!Number.isFinite(totalSeconds) || totalSeconds < 0) return EMPTY;
+  let remaining = Math.floor(totalSeconds);
+  const parts: string[] = [];
+  for (const [suffix, size] of UPTIME_UNITS) {
+    const value = Math.floor(remaining / size);
+    if (value === 0) continue;
+    remaining -= value * size;
+    parts.push(`${value}${suffix}`);
+    if (parts.length === 4) break;
+  }
+  return parts.length > 0 ? parts.join(" ") : "0s";
+}
+
+/** Formats a check interval the way the monitor rows show it, for example "30m". */
+export function formatInterval(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return EMPTY;
+  const parts: string[] = [];
+  let remaining = Math.floor(seconds);
+  for (const [suffix, size] of UPTIME_UNITS) {
+    const value = Math.floor(remaining / size);
+    if (value === 0) continue;
+    remaining -= value * size;
+    parts.push(`${value}${suffix}`);
+    if (parts.length === 2) break;
+  }
+  return parts.length > 0 ? parts.join(" ") : "0s";
+}

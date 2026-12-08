@@ -23,6 +23,33 @@ export function StatusIcon({ status, className }: { status: Status; className?: 
   return <Icon className={cn("size-4 shrink-0", ICON_COLORS[status], className)} aria-hidden />;
 }
 
+const DOT_RING: Record<Status, string> = {
+  up: "bg-up-soft",
+  down: "bg-down-soft",
+  degraded: "bg-degraded-soft",
+  pending: "bg-pending-soft",
+};
+const DOT_FILL: Record<Status, string> = {
+  up: "bg-up",
+  down: "bg-down",
+  degraded: "bg-degraded",
+  pending: "bg-pending",
+};
+
+/** The status as a dot inside a soft halo, the way monitor rows and headers show it. */
+export function StatusDot({ status, paused, className }: { status: Status; paused?: boolean; className?: string }) {
+  const { t } = useI18n();
+  // A paused monitor keeps its last known status, so the dot has to say
+  // "paused" on its own; amber is the colour the console already uses for it.
+  const tone: Status = paused ? "degraded" : status;
+  return (
+    <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-full", DOT_RING[tone], className)}>
+      <span className={cn("size-2.5 rounded-full", DOT_FILL[tone])} />
+      <span className="sr-only">{paused ? t("monitors.paused") : t(`status.${status}`)}</span>
+    </span>
+  );
+}
+
 const BADGE_STYLES: Record<Status, string> = {
   up: "bg-up-soft text-up ring-up/25",
   down: "bg-down-soft text-down ring-down/25",

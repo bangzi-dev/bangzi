@@ -1,4 +1,5 @@
 import type {
+  Availability,
   Channel,
   ChannelInput,
   ChannelTestResult,
@@ -16,6 +17,7 @@ import type {
   ProbeCreated,
   Session,
   Settings,
+  TestAlertResult,
   UptimeBucket,
   User,
 } from "./types";
@@ -129,6 +131,9 @@ export const api = {
   series: (id: number, params: { probeId?: string; from?: string; to?: string; bucketSec?: number } = {}) =>
     request<UptimeBucket[]>(`monitors/${id}/series${query(params)}`),
   monitorIncidents: (id: number, limit?: number) => request<Incident[]>(`monitors/${id}/incidents${query({ limit })}`),
+  availability: (id: number, params: { probeId?: string; from?: string; to?: string } = {}) =>
+    request<Availability>(`monitors/${id}/availability${query(params)}`),
+  testMonitorAlert: (id: number) => request<TestAlertResult>(`monitors/${id}/test-alert`, { method: "POST" }),
 
   channels: () => request<Channel[]>("channels"),
   createChannel: (input: ChannelInput) => request<Channel>("channels", { method: "POST", ...json(input) }),
@@ -138,6 +143,9 @@ export const api = {
 
   plugins: () => request<PluginInfo[]>("plugins"),
   plugin: (id: string) => request<PluginDetail>(`plugins/${encodeURIComponent(id)}`),
+  // An <img> src, not a fetch: the route is same-origin so the session cookie rides along.
+  pluginIconURL: (id: string, version?: string) =>
+    `${BASE}/plugins/${encodeURIComponent(id)}/icon${query({ v: version })}`,
   setPluginEnabled: (id: string, enabled: boolean) =>
     request<PluginInfo>(`plugins/${encodeURIComponent(id)}/enabled`, { method: "POST", ...json({ enabled }) }),
   uninstallPlugin: (id: string) => request<void>(`plugins/${encodeURIComponent(id)}`, { method: "DELETE" }),

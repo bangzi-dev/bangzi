@@ -13,6 +13,10 @@ type CheckResult struct {
 	LatencyMs  *int64 `json:"latency_ms"`
 	StatusCode *int64 `json:"status_code"`
 	Message    string `json:"message"`
+	DnsMs      *int64 `json:"dns_ms"`
+	ConnectMs  *int64 `json:"connect_ms"`
+	TlsMs      *int64 `json:"tls_ms"`
+	TransferMs *int64 `json:"transfer_ms"`
 }
 
 type ConfigSecret struct {
@@ -61,6 +65,7 @@ type MonitorState struct {
 	LastCheckAt         *string `json:"last_check_at"`
 	LastLatencyMs       *int64  `json:"last_latency_ms"`
 	LastMessage         string  `json:"last_message"`
+	UpSince             *string `json:"up_since"`
 }
 
 type NotificationChannel struct {

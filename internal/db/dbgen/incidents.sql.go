@@ -118,6 +118,58 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 	return items, nil
 }
 
+const listIncidentsInWindow = `-- name: ListIncidentsInWindow :many
+SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error FROM incidents
+WHERE monitor_id = ? AND probe_id = ?
+  AND started_at < ? AND (resolved_at IS NULL OR resolved_at > ?)
+ORDER BY started_at DESC
+`
+
+type ListIncidentsInWindowParams struct {
+	MonitorID  int64   `json:"monitor_id"`
+	ProbeID    string  `json:"probe_id"`
+	StartedAt  string  `json:"started_at"`
+	ResolvedAt *string `json:"resolved_at"`
+}
+
+// Every incident that overlaps [from, to); the caller clamps the durations,
+// because an incident may start before the window or still be open.
+func (q *Queries) ListIncidentsInWindow(ctx context.Context, arg ListIncidentsInWindowParams) ([]Incident, error) {
+	rows, err := q.db.QueryContext(ctx, listIncidentsInWindow,
+		arg.MonitorID,
+		arg.ProbeID,
+		arg.StartedAt,
+		arg.ResolvedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Incident{}
+	for rows.Next() {
+		var i Incident
+		if err := rows.Scan(
+			&i.ID,
+			&i.MonitorID,
+			&i.ProbeID,
+			&i.StartedAt,
+			&i.ResolvedAt,
+			&i.ConsecutiveFailures,
+			&i.LastError,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenIncidents = `-- name: ListOpenIncidents :many
 SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error FROM incidents WHERE resolved_at IS NULL ORDER BY started_at DESC
 `
