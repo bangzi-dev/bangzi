@@ -21,12 +21,18 @@ ARG DATE=
 RUN CGO_ENABLED=0 go build -trimpath \
       -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" \
       -o /out/bangzi ./cmd/bangzi
+RUN mkdir -p /out/data && touch /out/data/.keep
 
 # distroless static carries ca-certificates and tzdata, which the TLS and
 # timezone handling need, and nothing else.
 FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /
 COPY --from=build /out/bangzi /bangzi
+# /data has to belong to the image user. A bare `docker run` gets an anonymous
+# volume initialized from this directory, so a missing or root-owned /data would
+# leave the server unable to create its database. A bind mount still needs the
+# host directory chowned, as docker-compose.yml says.
+COPY --from=build --chown=65532:65532 --link /out/data /data
 ENV BANGZI_DATA_DIR=/data \
     BANGZI_HTTP_ADDR=:8080
 VOLUME ["/data"]
