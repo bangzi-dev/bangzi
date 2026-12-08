@@ -9,7 +9,7 @@ import (
 
 // monitorCard is a monitor plus the derived figures the overview needs.
 type monitorCard struct {
-	model.Monitor
+	monitorView
 	States        []model.MonitorState `json:"states"`
 	Uptime24h     float64              `json:"uptime24h"`
 	AvgLatency24h *float64             `json:"avgLatency24h,omitempty"`
@@ -71,8 +71,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	cards := make([]monitorCard, 0, len(monitors))
 	for _, m := range monitors {
 		card := monitorCard{
-			Monitor: m,
-			States:  statesByMonitor[m.ID],
+			monitorView: s.monitorView(ctx, m),
+			States:      statesByMonitor[m.ID],
 		}
 		if card.States == nil {
 			card.States = []model.MonitorState{}

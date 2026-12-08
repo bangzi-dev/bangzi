@@ -12,6 +12,7 @@ import (
 
 	"github.com/bangzi-dev/bangzi/internal/model"
 	"github.com/bangzi-dev/bangzi/internal/scheduler"
+	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
 // monitorInput is the writable part of a monitor.
@@ -63,7 +64,11 @@ func (s *Server) handleListMonitors(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err, "monitors")
 		return
 	}
-	writeJSON(w, http.StatusOK, monitors)
+	out := make([]monitorView, 0, len(monitors))
+	for _, m := range monitors {
+		out = append(out, s.monitorView(r.Context(), m))
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleGetMonitor(w http.ResponseWriter, r *http.Request) {
@@ -77,7 +82,7 @@ func (s *Server) handleGetMonitor(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err, "monitor")
 		return
 	}
-	writeJSON(w, http.StatusOK, monitor)
+	writeJSON(w, http.StatusOK, s.monitorView(r.Context(), monitor))
 }
 
 func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
@@ -90,13 +95,30 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 	if monitor.Kind == model.KindPush && monitor.Target == "" {
 		monitor.Target = newPushToken()
 	}
+
+	public, write, err := splitSecrets(monitor.Config, s.secretPaths(r.Context(), monitor.PluginID))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	full, err := s.fullConfig(r.Context(), store.SecretOwnerMonitor, 0, public, write)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	monitor.Config = full
 	if err := s.validateMonitor(r, monitor); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	monitor.Config = public
 
 	id, err := s.deps.Store.CreateMonitor(r.Context(), monitor)
 	if err != nil {
+		writeStoreError(w, err, "monitor")
+		return
+	}
+	if err := s.applySecrets(r.Context(), store.SecretOwnerMonitor, id, write); err != nil {
 		writeStoreError(w, err, "monitor")
 		return
 	}
@@ -106,7 +128,7 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.reloadScheduler(r)
-	writeJSON(w, http.StatusCreated, created)
+	writeJSON(w, http.StatusCreated, s.monitorView(r.Context(), created))
 }
 
 func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
@@ -134,12 +156,29 @@ func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 	if monitor.Kind == model.KindPush && monitor.Target == "" {
 		monitor.Target = existing.Target
 	}
+
+	public, write, err := splitSecrets(monitor.Config, s.secretPaths(r.Context(), monitor.PluginID))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	full, err := s.fullConfig(r.Context(), store.SecretOwnerMonitor, id, public, write)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	monitor.Config = full
 	if err := s.validateMonitor(r, monitor); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	monitor.Config = public
 
 	if err := s.deps.Store.UpdateMonitor(r.Context(), monitor); err != nil {
+		writeStoreError(w, err, "monitor")
+		return
+	}
+	if err := s.applySecrets(r.Context(), store.SecretOwnerMonitor, id, write); err != nil {
 		writeStoreError(w, err, "monitor")
 		return
 	}
@@ -149,7 +188,7 @@ func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.reloadScheduler(r)
-	writeJSON(w, http.StatusOK, updated)
+	writeJSON(w, http.StatusOK, s.monitorView(r.Context(), updated))
 }
 
 func (s *Server) handleSetMonitorEnabled(w http.ResponseWriter, r *http.Request) {
@@ -175,7 +214,7 @@ func (s *Server) handleSetMonitorEnabled(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.reloadScheduler(r)
-	writeJSON(w, http.StatusOK, monitor)
+	writeJSON(w, http.StatusOK, s.monitorView(r.Context(), monitor))
 }
 
 func (s *Server) handleDeleteMonitor(w http.ResponseWriter, r *http.Request) {
@@ -277,6 +316,19 @@ func (s *Server) validateMonitor(r *http.Request, m model.Monitor) error {
 	case model.KindPlugin:
 		if m.PluginID == "" {
 			return fmt.Errorf("pluginId is required for plugin checks")
+		}
+		if s.deps.Plugins == nil {
+			return fmt.Errorf("plugin checks are not available in this build")
+		}
+		detail, err := s.deps.Plugins.Get(r.Context(), m.PluginID)
+		if err != nil {
+			return fmt.Errorf("plugin %q is not installed", m.PluginID)
+		}
+		if detail.Kind != string(model.PluginCheck) {
+			return fmt.Errorf("plugin %q is not a check plugin", m.PluginID)
+		}
+		if err := validateAgainstSchema(detail.ConfigSchema, m.Config); err != nil {
+			return err
 		}
 	default:
 		return fmt.Errorf("unknown monitor kind %q", m.Kind)

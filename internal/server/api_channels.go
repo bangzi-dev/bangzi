@@ -8,6 +8,7 @@ import (
 
 	"github.com/bangzi-dev/bangzi/internal/model"
 	"github.com/bangzi-dev/bangzi/internal/notify"
+	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
 type channelInput struct {
@@ -24,14 +25,14 @@ func (s *Server) handleListChannels(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err, "channels")
 		return
 	}
-	out := make([]model.NotificationChannel, 0, len(channels))
+	out := make([]channelView, 0, len(channels))
 	for _, ch := range channels {
 		// A plugin whose directory was removed must not leave a channel behind
 		// that fails on every notification.
 		if ch.Type == model.ChannelPlugin && !s.pluginInstalled(r, ch.PluginID) {
 			continue
 		}
-		out = append(out, s.redactChannel(r, ch))
+		out = append(out, s.channelView(r.Context(), ch))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -60,13 +61,30 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 	if body.Enabled != nil {
 		channel.Enabled = *body.Enabled
 	}
+
+	public, write, err := splitSecrets(channel.Config, s.secretPaths(r.Context(), channel.PluginID))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	full, err := s.fullConfig(r.Context(), store.SecretOwnerChannel, 0, public, write)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	channel.Config = full
 	if err := s.validateChannel(r, channel); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	channel.Config = public
 
 	id, err := s.deps.Store.CreateChannel(r.Context(), channel)
 	if err != nil {
+		writeStoreError(w, err, "channel")
+		return
+	}
+	if err := s.applySecrets(r.Context(), store.SecretOwnerChannel, id, write); err != nil {
 		writeStoreError(w, err, "channel")
 		return
 	}
@@ -75,7 +93,7 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err, "channel")
 		return
 	}
-	writeJSON(w, http.StatusCreated, s.redactChannel(r, created))
+	writeJSON(w, http.StatusCreated, s.channelView(r.Context(), created))
 }
 
 func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
@@ -109,13 +127,28 @@ func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	// Secret fields are never sent back to the UI, so an empty value on save
 	// means "keep what is stored" rather than "erase it".
-	channel.Config = mergeSecrets(existing.Config, channel.Config, s.secretKeys(r, channel))
+	public, write, err := splitSecrets(channel.Config, s.secretPaths(r.Context(), channel.PluginID))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	full, err := s.fullConfig(r.Context(), store.SecretOwnerChannel, id, public, write)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	channel.Config = full
 	if err := s.validateChannel(r, channel); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	channel.Config = public
 
 	if err := s.deps.Store.UpdateChannel(r.Context(), channel); err != nil {
+		writeStoreError(w, err, "channel")
+		return
+	}
+	if err := s.applySecrets(r.Context(), store.SecretOwnerChannel, id, write); err != nil {
 		writeStoreError(w, err, "channel")
 		return
 	}
@@ -124,7 +157,7 @@ func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err, "channel")
 		return
 	}
-	writeJSON(w, http.StatusOK, s.redactChannel(r, updated))
+	writeJSON(w, http.StatusOK, s.channelView(r.Context(), updated))
 }
 
 func (s *Server) handleDeleteChannel(w http.ResponseWriter, r *http.Request) {
@@ -193,93 +226,4 @@ func (s *Server) validateChannel(r *http.Request, ch model.NotificationChannel) 
 	default:
 		return fmt.Errorf("unknown channel type %q", ch.Type)
 	}
-}
-
-// secretKeys returns the config keys the plugin marks as secrets.
-func (s *Server) secretKeys(r *http.Request, ch model.NotificationChannel) map[string]struct{} {
-	if ch.Type != model.ChannelPlugin || s.deps.Plugins == nil {
-		return nil
-	}
-	detail, err := s.deps.Plugins.Get(r.Context(), ch.PluginID)
-	if err != nil {
-		return nil
-	}
-	return passwordFields(detail.ConfigSchema)
-}
-
-func (s *Server) redactChannel(r *http.Request, ch model.NotificationChannel) model.NotificationChannel {
-	keys := s.secretKeys(r, ch)
-	if len(keys) == 0 {
-		return ch
-	}
-	var config map[string]any
-	if err := json.Unmarshal(ch.Config, &config); err != nil {
-		return ch
-	}
-	for key := range keys {
-		if _, ok := config[key]; ok {
-			config[key] = ""
-		}
-	}
-	redacted, err := json.Marshal(config)
-	if err != nil {
-		return ch
-	}
-	ch.Config = redacted
-	return ch
-}
-
-func mergeSecrets(existing, incoming json.RawMessage, keys map[string]struct{}) json.RawMessage {
-	if len(keys) == 0 {
-		return incoming
-	}
-	var stored, submitted map[string]any
-	if err := json.Unmarshal(existing, &stored); err != nil {
-		return incoming
-	}
-	if err := json.Unmarshal(incoming, &submitted); err != nil {
-		return incoming
-	}
-	for key := range keys {
-		value, present := submitted[key]
-		if !present {
-			continue
-		}
-		if text, ok := value.(string); ok && text == "" {
-			if previous, ok := stored[key]; ok {
-				submitted[key] = previous
-			}
-		}
-	}
-	merged, err := json.Marshal(submitted)
-	if err != nil {
-		return incoming
-	}
-	return merged
-}
-
-// passwordFields returns the property names a JSON Schema marks with
-// format "password".
-func passwordFields(schema json.RawMessage) map[string]struct{} {
-	if len(schema) == 0 {
-		return nil
-	}
-	var parsed struct {
-		Properties map[string]struct {
-			Format string `json:"format"`
-		} `json:"properties"`
-	}
-	if err := json.Unmarshal(schema, &parsed); err != nil {
-		return nil
-	}
-	keys := make(map[string]struct{})
-	for name, prop := range parsed.Properties {
-		if prop.Format == "password" {
-			keys[name] = struct{}{}
-		}
-	}
-	if len(keys) == 0 {
-		return nil
-	}
-	return keys
 }

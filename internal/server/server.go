@@ -20,6 +20,7 @@ import (
 	"github.com/bangzi-dev/bangzi/internal/model"
 	"github.com/bangzi-dev/bangzi/internal/notify"
 	"github.com/bangzi-dev/bangzi/internal/scheduler"
+	"github.com/bangzi-dev/bangzi/internal/secrets"
 	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
@@ -118,7 +119,10 @@ type Dependencies struct {
 	Plugins    PluginService
 	Market     MarketService
 	Probes     ProbeService
-	Logger     *slog.Logger
+	// Cipher encrypts plugin secrets at rest; nil leaves stored secrets
+	// unreadable and refuses to store new ones.
+	Cipher *secrets.Cipher
+	Logger *slog.Logger
 	// ProbeAgent serves the probe-facing endpoints, which authenticate with a
 	// bearer token rather than a session.
 	ProbeAgent http.Handler

@@ -257,6 +257,7 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 		Plugins:       pluginService,
 		Market:        pluginService,
 		Probes:        app.NewProbeService(st),
+		Cipher:        cipher,
 		ProbeAgent:    probeAgent.Handler(),
 		ConfigChanged: probeAgent.NotifyConfigChanged,
 		Logger:        logger,
