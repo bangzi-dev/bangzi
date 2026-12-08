@@ -4,6 +4,17 @@ on:
   push:
     branches: [main]
   pull_request:
+    # None of the three jobs below can be broken by prose. GitHub still runs
+    # the workflow when a commit mixes prose with anything else.
+    paths-ignore:
+      - "**.md"
+      - LICENSE
+
+# Only the newest state of a pull request matters, so a force-push retires the
+# run it replaces. main is never cancelled: those runs are the ones worth keeping.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -17,6 +28,9 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.27"
+          # Covers GOCACHE as well as GOMODCACHE, so the compiled dependency
+          # graph survives between runs; a separate actions/cache step on
+          # ~/.cache/go-build would only duplicate it.
           cache: true
       - name: Check formatting
         run: |
@@ -53,6 +67,11 @@ jobs:
     name: Container image
     runs-on: ubuntu-latest
     needs: [backend, frontend]
+    # Two and a half minutes a pull request, mostly re-proving what `go build
+    # ./...` already did. The cost is that a mistake confined to the Dockerfile
+    # surfaces on main instead of the pull request that made it; every commit
+    # there still builds and smoke tests the image, and nothing gates a merge.
+    if: github.event_name != 'pull_request'
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
