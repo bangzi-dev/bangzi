@@ -198,7 +198,8 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
         ) : null}
       </div>
 
-      { error ? <FieldErrorMessage>{error}</FieldErrorMessage> : secretDescription ? <FieldDescription>{secretDescription}</FieldDescription> : null}
+      {error ? <FieldErrorMessage>{error}</FieldErrorMessage> : null}
+      {secretDescription ? <FieldDescription>{secretDescription}</FieldDescription> : null}
     </Field>
   );
 }
