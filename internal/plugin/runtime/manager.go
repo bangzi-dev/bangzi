@@ -59,6 +59,8 @@ type Manager struct {
 	workers map[string]*workerProc
 	// callLocks serializes the calls of one plugin; see callLock.
 	callLocks map[string]*sync.Mutex
+	// accountMu serializes the read-modify-write of a plugin's failure state.
+	accountMu sync.Mutex
 	closed    bool
 }
 
@@ -265,18 +267,18 @@ func (m *Manager) run(ctx context.Context, pluginID string, kind model.PluginKin
 	}
 	man, err := manifest.Load(dir)
 	if err != nil {
-		return nil, m.fail(pluginID, err)
+		return nil, m.report(pluginID, err)
 	}
 	if err := man.Validate(); err != nil {
-		return nil, m.fail(pluginID, err)
+		return nil, m.report(pluginID, err)
 	}
 	if man.ID != pluginID {
-		return nil, m.fail(pluginID, fmt.Errorf("manifest id %q does not match plugin %q", man.ID, pluginID))
+		return nil, m.report(pluginID, fmt.Errorf("manifest id %q does not match plugin %q", man.ID, pluginID))
 	}
 
 	args, err := build(man)
 	if err != nil {
-		return nil, m.fail(pluginID, err)
+		return nil, m.report(pluginID, err)
 	}
 
 	value, err := m.invoke(ctx, pluginID, dir, man, fn, args, netAllowed, cfg)
@@ -499,7 +501,31 @@ func (m *Manager) dropWorker(pluginID string) {
 	}
 }
 
+// report records why a call was refused without counting it as a plugin
+// fault. A mistyped config or an unreadable manifest is something the operator
+// has to fix, and disabling the plugin would only hide it.
+func (m *Manager) report(pluginID string, cause error) error {
+	m.accountMu.Lock()
+	defer m.accountMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	record, err := m.st.GetPlugin(ctx, pluginID)
+	if err != nil {
+		m.logger.Error("plugin status update failed", "plugin", pluginID, "error", err)
+		return cause
+	}
+	if err := m.st.SetPluginStatus(ctx, pluginID, record.Enabled, record.FailureCount, truncate(cause.Error(), maxLastErrorBytes)); err != nil {
+		m.logger.Error("plugin status update failed", "plugin", pluginID, "error", err)
+	}
+	return cause
+}
+
 func (m *Manager) fail(pluginID string, cause error) error {
+	m.accountMu.Lock()
+	defer m.accountMu.Unlock()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -522,6 +548,9 @@ func (m *Manager) fail(pluginID string, cause error) error {
 }
 
 func (m *Manager) succeed(pluginID string) {
+	m.accountMu.Lock()
+	defer m.accountMu.Unlock()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
