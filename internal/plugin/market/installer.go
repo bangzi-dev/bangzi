@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Masterminds/semver/v3"
+
 	"github.com/bangzi-dev/bangzi/internal/config"
 	"github.com/bangzi-dev/bangzi/internal/model"
 	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
@@ -105,6 +107,12 @@ func (i *Installer) Browse(ctx context.Context) (BrowseResult, error) {
 
 // Install fetches, verifies and activates a plugin from the index.
 func (i *Installer) Install(ctx context.Context, id, version string) (Installed, error) {
+	// Both the id and the version end up in paths that are deleted before
+	// anything is written, and both can come from outside the host.
+	if !manifest.ValidID(id) {
+		return Installed{}, fmt.Errorf("%q is not a usable plugin id", id)
+	}
+
 	cfg, err := settings.Load(ctx, i.store)
 	if err != nil {
 		return Installed{}, err
@@ -127,6 +135,10 @@ func (i *Installer) Install(ctx context.Context, id, version string) (Installed,
 	artifact, err := NewNPMClient(i.http, cfg.PluginRegistry).Fetch(ctx, entry.NpmPackage, version)
 	if err != nil {
 		return Installed{}, err
+	}
+
+	if _, err := semver.StrictNewVersion(artifact.Version); err != nil {
+		return Installed{}, fmt.Errorf("the registry returned %q as a version, which is not a semver version", artifact.Version)
 	}
 
 	staged := i.versionDir(id, artifact.Version)
@@ -154,6 +166,11 @@ func (i *Installer) Install(ctx context.Context, id, version string) (Installed,
 	if man.Kind != model.PluginKind(entry.Kind) {
 		os.RemoveAll(staged)
 		return Installed{}, fmt.Errorf("manifest kind %q does not match the index entry %q", man.Kind, entry.Kind)
+	}
+	// A theme is never trial-run, so this is the only check its manifest gets.
+	if err := man.Validate(); err != nil {
+		os.RemoveAll(staged)
+		return Installed{}, err
 	}
 
 	if man.Kind != model.PluginTheme && i.trial != nil {
@@ -217,6 +234,9 @@ func (i *Installer) Rollback(ctx context.Context, id string) (Installed, error) 
 	man, err := manifest.Load(target)
 	if err != nil {
 		return Installed{}, fmt.Errorf("read retained manifest: %w", err)
+	}
+	if err := man.Validate(); err != nil {
+		return Installed{}, fmt.Errorf("the retained version has an invalid manifest: %w", err)
 	}
 	if man.Kind != model.PluginTheme && i.trial != nil {
 		if err := i.trial.TrialRun(ctx, target); err != nil {

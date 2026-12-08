@@ -66,6 +66,11 @@ type FieldError struct {
 
 func (e FieldError) Error() string { return e.Field + ": " + e.Problem }
 
+// ValidID reports whether id can be used as a plugin directory name. Callers
+// that build a path from an id that came from outside the host need this
+// before they touch the filesystem.
+func ValidID(id string) bool { return idPattern.MatchString(id) }
+
 // Load reads and parses dir/manifest.json without validating it; dir always comes from the host.
 func Load(dir string) (Manifest, error) {
 	path := filepath.Join(dir, FileName)
