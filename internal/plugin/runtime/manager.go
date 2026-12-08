@@ -483,7 +483,7 @@ func (m *Manager) spawn(ctx context.Context, pluginID string) (*workerProc, erro
 	}
 
 	cmd := exec.Command(m.bin, "plugin-worker")
-	cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%d", worker.MemoryLimitEnv, m.cfg.MaxWorkerMemoryMB))
+	cmd.Env = worker.Env(m.cfg.MaxWorkerMemoryMB)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, fmt.Errorf("runtime: worker stdin: %w", err)
