@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/bangzi-dev/bangzi/internal/config"
 	"github.com/bangzi-dev/bangzi/internal/model"
@@ -55,6 +56,10 @@ func NewPluginService(cfg config.Config, st *store.Store, manager *runtime.Manag
 // channel that fails on every notification.
 func (s *PluginService) Sync(ctx context.Context) error {
 	onDisk := map[string]manifest.Manifest{}
+	// A plugin whose manifest will not parse is on disk but absent from onDisk, which
+	// the reconciliation below would read as a deleted directory and answer by dropping
+	// the record along with the configuration in it. broken keeps the two apart.
+	broken := map[string]string{}
 
 	for _, root := range []string{s.cfg.PluginsDir(), s.cfg.ThemesDir()} {
 		entries, err := os.ReadDir(root)
@@ -68,15 +73,18 @@ func (s *PluginService) Sync(ctx context.Context) error {
 			if !entry.IsDir() || !validPluginID(entry.Name()) {
 				continue
 			}
-			man, err := manifest.Load(filepath.Join(root, entry.Name()))
+			dir := filepath.Join(root, entry.Name())
+			man, err := manifest.Load(dir)
 			if err != nil {
-				s.logger.Warn("skipping plugin with an unreadable manifest",
-					"dir", filepath.Join(root, entry.Name()), "error", err)
+				s.logger.Error("plugin has an unreadable manifest", "dir", dir, "error", err)
+				broken[entry.Name()] = err.Error()
 				continue
 			}
 			if man.ID != entry.Name() {
-				s.logger.Warn("skipping plugin whose manifest id does not match its directory",
+				reason := fmt.Sprintf("manifest: id %q does not match its directory %q", man.ID, entry.Name())
+				s.logger.Error("skipping plugin whose manifest id does not match its directory",
 					"dir", entry.Name(), "manifestId", man.ID)
+				broken[entry.Name()] = reason
 				continue
 			}
 			onDisk[man.ID] = man
@@ -90,12 +98,22 @@ func (s *PluginService) Sync(ctx context.Context) error {
 	known := make(map[string]struct{}, len(recorded))
 	for _, record := range recorded {
 		known[record.ID] = struct{}{}
-		if _, present := onDisk[record.ID]; !present {
-			if err := s.store.DeletePlugin(ctx, record.ID); err != nil {
-				return fmt.Errorf("drop record for %s: %w", record.ID, err)
-			}
-			s.logger.Info("plugin directory is gone, record removed", "plugin", record.ID)
+		if _, present := onDisk[record.ID]; present {
+			continue
 		}
+		if reason, damaged := broken[record.ID]; damaged {
+			// The directory is there and the plugin is not: keep the record and say so,
+			// because a vanished plugin gives an operator nothing to go fix.
+			record.LastError = reason
+			if err := s.store.UpsertPlugin(ctx, record); err != nil {
+				return fmt.Errorf("record broken plugin %s: %w", record.ID, err)
+			}
+			continue
+		}
+		if err := s.store.DeletePlugin(ctx, record.ID); err != nil {
+			return fmt.Errorf("drop record for %s: %w", record.ID, err)
+		}
+		s.logger.Info("plugin directory is gone, record removed", "plugin", record.ID)
 	}
 
 	for id, man := range onDisk {
@@ -112,8 +130,13 @@ func (s *PluginService) Sync(ctx context.Context) error {
 				record.Source = existing.Source
 				record.Enabled = existing.Enabled
 				record.FailureCount = existing.FailureCount
-				record.LastError = existing.LastError
 				record.InstalledAt = existing.InstalledAt
+				// A manifest note describes the file this pass just re-read, so a
+				// plugin that now parses has outgrown it. Anything else in LastError
+				// came from running the plugin, and stays until it fails again.
+				if !strings.HasPrefix(existing.LastError, "manifest:") {
+					record.LastError = existing.LastError
+				}
 			}
 		}
 		if err := s.store.UpsertPlugin(ctx, record); err != nil {
@@ -237,6 +260,7 @@ func (s *PluginService) Browse(ctx context.Context) (server.MarketView, error) {
 			Kind:             entry.Kind,
 			HostApiVersion:   entry.HostAPIVersion,
 			Homepage:         entry.Homepage,
+			I18n:             entry.I18n,
 			IconURL:          market.IconURL(result.IndexURL, entry.Icon),
 			InstalledVersion: entry.InstalledVersion,
 			UpdateAvailable:  entry.UpdateAvailable,
