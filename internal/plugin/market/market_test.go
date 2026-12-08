@@ -258,6 +258,11 @@ func (f *fakeRegistry) publish(t *testing.T, id, version string) {
 
 func newTestInstaller(t *testing.T, registry *fakeRegistry) (*Installer, *store.Store, config.Config) {
 	t.Helper()
+	return newTestInstallerWithTrial(t, registry, nil)
+}
+
+func newTestInstallerWithTrial(t *testing.T, registry *fakeRegistry, trial TrialRunner) (*Installer, *store.Store, config.Config) {
+	t.Helper()
 	ctx := context.Background()
 
 	cfg := config.Defaults()
@@ -280,7 +285,7 @@ func newTestInstaller(t *testing.T, registry *fakeRegistry) (*Installer, *store.
 		t.Fatalf("set index: %v", err)
 	}
 
-	return NewInstaller(cfg, st, nil, nil), st, cfg
+	return NewInstaller(cfg, st, trial, nil), st, cfg
 }
 
 func TestInstallUpgradeRollback(t *testing.T) {

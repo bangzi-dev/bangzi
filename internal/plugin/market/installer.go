@@ -283,12 +283,17 @@ func (i *Installer) installed(ctx context.Context, man manifest.Manifest) (Insta
 	return Installed{Plugin: record, Manifest: man, Permissions: man.Permissions.Network}, nil
 }
 
-// activate swaps a staged directory into place, retaining whatever it replaces.
+// activate swaps a staged directory into place, retaining whatever it
+// replaces. Every step after the current version is moved aside can fail, so
+// each of them puts that version back: a half-finished upgrade would leave the
+// record, the directory and the running worker disagreeing about what is
+// installed.
 func (i *Installer) activate(ctx context.Context, man manifest.Manifest, staged string, source model.PluginSource) error {
 	destination := i.installDir(man.Kind, man.ID)
+	retained := ""
 
 	if existing, err := manifest.Load(destination); err == nil {
-		retained := i.versionDir(man.ID, existing.Version)
+		retained = i.versionDir(man.ID, existing.Version)
 		if err := os.RemoveAll(retained); err != nil {
 			return fmt.Errorf("clear retained version: %w", err)
 		}
@@ -300,11 +305,29 @@ func (i *Installer) activate(ctx context.Context, man manifest.Manifest, staged 
 		}
 	}
 
+	restore := func() {
+		os.RemoveAll(destination)
+		if retained != "" {
+			os.Rename(retained, destination)
+		}
+	}
+
 	if err := os.MkdirAll(filepath.Dir(destination), 0o750); err != nil {
+		restore()
 		return fmt.Errorf("create install directory: %w", err)
 	}
 	if err := os.Rename(staged, destination); err != nil {
+		restore()
 		return fmt.Errorf("activate plugin: %w", err)
+	}
+
+	// The worker has to let go of the code it is running before the record
+	// says the new version is the installed one.
+	if man.Kind != model.PluginTheme && i.trial != nil {
+		if err := i.trial.Reload(ctx, man.ID); err != nil {
+			restore()
+			return fmt.Errorf("reload plugin after install: %w", err)
+		}
 	}
 
 	record := model.Plugin{
@@ -315,19 +338,19 @@ func (i *Installer) activate(ctx context.Context, man manifest.Manifest, staged 
 		Enabled: true,
 	}
 	if existing, err := i.store.GetPlugin(ctx, man.ID); err == nil {
+		// An upgrade must not undo a deliberate decision or hide a failing
+		// plugin: the operator disabled it, and the next call decides whether
+		// it is healthy again.
 		record.InstalledAt = existing.InstalledAt
+		record.Enabled = existing.Enabled
+		record.FailureCount = existing.FailureCount
+		record.LastError = existing.LastError
 	}
 	if err := i.store.UpsertPlugin(ctx, record); err != nil {
+		restore()
 		return fmt.Errorf("record plugin: %w", err)
 	}
 
-	if man.Kind != model.PluginTheme && i.trial != nil {
-		if err := i.trial.Reload(ctx, man.ID); err != nil {
-			// The plugin is on disk and recorded; a stale worker is replaced on
-			// the next call, so this is a warning rather than a failure.
-			i.logger.Warn("reload plugin after install", "plugin", man.ID, "error", err)
-		}
-	}
 	i.logger.Info("plugin activated", "id", man.ID, "version", man.Version, "kind", man.Kind)
 	return nil
 }
