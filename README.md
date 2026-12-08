@@ -75,6 +75,36 @@ the web UI and stored in SQLite.
 | `BANGZI_LOG_FORMAT` | `text` | `text` or `json` |
 | `BANGZI_COOKIE_SECURE` | `false` | Set to `true` when served over HTTPS |
 | `BANGZI_WORKER_MEMORY_MB` | `256` | Memory cap for each plugin worker |
+| `BANGZI_SECRET_KEY` | generated | 32-byte key (base64 or hex) that encrypts plugin secrets |
+
+## Secrets
+
+A plugin marks a configuration field as secret with `format: "password"` or
+`writeOnly: true` in its `configSchema`. Those values are stored encrypted
+(AES-256-GCM) in their own table, outside the configuration document, and are
+never returned by any API: a read reports only whether each secret is `set` or
+`unreadable`. Writing follows one rule set — leaving the field empty keeps the
+stored value, `null` clears it, and a new value replaces it.
+
+The key comes from `BANGZI_SECRET_KEY` when it is set; otherwise the host
+generates `<data-dir>/secret.key` with mode `0600` on first start and reuses it
+afterwards. Keep it safe:
+
+- Backups do not include the key. Restoring an archive on another host needs
+  the same `BANGZI_SECRET_KEY` or a copy of `secret.key`, otherwise the stored
+  secrets come back as `unreadable` and have to be entered again.
+- Changing or losing the key orphans every stored ciphertext. The UI says so
+  per field and asks for the value again; there is no key rotation yet.
+- Plugin log output masks the secret values of the configuration in use, which
+  catches the common case of a plugin printing its own config. A plugin that
+  encodes a secret before logging it still gets through.
+
+### Probe transport
+
+A probe authenticates with a bearer token and receives its monitor assignment —
+including plugin secrets in cleartext — as JSON over the same connection it
+uses for results. Terminate TLS in front of the host and keep probe tokens
+scoped to a single probe; payload encryption is deliberately not implemented.
 
 ## Plugins
 
