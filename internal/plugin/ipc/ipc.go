@@ -139,12 +139,20 @@ func (c *Conn) Recv() (Envelope, error) {
 
 // SendLoad asks the worker to compile and initialise a plugin.
 func (c *Conn) SendLoad(id uint64, man any, entry string) error {
-	return c.Send(Envelope{ID: id, Type: TypeLoad, Manifest: mustRaw(man), Entry: entry})
+	manifest, err := raw(man)
+	if err != nil {
+		return err
+	}
+	return c.Send(Envelope{ID: id, Type: TypeLoad, Manifest: manifest, Entry: entry})
 }
 
 // SendCall asks the worker to invoke one exported function.
 func (c *Conn) SendCall(id uint64, fn string, args any) error {
-	return c.Send(Envelope{ID: id, Type: TypeCall, Fn: fn, Args: mustRaw(args)})
+	payload, err := raw(args)
+	if err != nil {
+		return err
+	}
+	return c.Send(Envelope{ID: id, Type: TypeCall, Fn: fn, Args: payload})
 }
 
 // SendShutdown asks the worker to exit cleanly.
@@ -154,7 +162,11 @@ func (c *Conn) SendShutdown(id uint64) error {
 
 // SendResult answers a load or call request.
 func (c *Conn) SendResult(id uint64, value any) error {
-	return c.Send(Envelope{ID: id, Type: TypeResult, OK: true, Value: mustRaw(value)})
+	payload, err := raw(value)
+	if err != nil {
+		return err
+	}
+	return c.Send(Envelope{ID: id, Type: TypeResult, OK: true, Value: payload})
 }
 
 // SendError answers a load or call request with a failure.
@@ -164,12 +176,20 @@ func (c *Conn) SendError(id uint64, message string) error {
 
 // SendHostCall asks the host to execute one capability.
 func (c *Conn) SendHostCall(id uint64, api string, args any) error {
-	return c.Send(Envelope{ID: id, Type: TypeHostCall, API: api, Args: mustRaw(args)})
+	payload, err := raw(args)
+	if err != nil {
+		return err
+	}
+	return c.Send(Envelope{ID: id, Type: TypeHostCall, API: api, Args: payload})
 }
 
 // SendHostResult answers a hostcall.
 func (c *Conn) SendHostResult(id uint64, value any) error {
-	return c.Send(Envelope{ID: id, Type: TypeHostResult, OK: true, Value: mustRaw(value)})
+	payload, err := raw(value)
+	if err != nil {
+		return err
+	}
+	return c.Send(Envelope{ID: id, Type: TypeHostResult, OK: true, Value: payload})
 }
 
 // SendHostError answers a hostcall with a failure.
@@ -177,16 +197,19 @@ func (c *Conn) SendHostError(id uint64, message string) error {
 	return c.Send(Envelope{ID: id, Type: TypeHostError, Message: message})
 }
 
-func mustRaw(v any) json.RawMessage {
+// raw renders a payload for an envelope. A value that cannot be marshalled is
+// an error rather than a silent null, which the peer would read as a real
+// answer.
+func raw(v any) (json.RawMessage, error) {
 	if v == nil {
-		return nil
+		return nil, nil
 	}
-	if raw, ok := v.(json.RawMessage); ok {
-		return raw
+	if already, ok := v.(json.RawMessage); ok {
+		return already, nil
 	}
-	raw, err := json.Marshal(v)
+	encoded, err := json.Marshal(v)
 	if err != nil {
-		return json.RawMessage("null")
+		return nil, fmt.Errorf("ipc: encode payload: %w", err)
 	}
-	return raw
+	return encoded, nil
 }

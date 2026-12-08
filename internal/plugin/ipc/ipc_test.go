@@ -73,3 +73,29 @@ func TestRecvRejectsOversizedLine(t *testing.T) {
 		t.Fatal("an oversized line must be rejected")
 	}
 }
+
+// A payload that cannot be marshalled used to become a successful "null",
+// which is a wrong answer a plugin would act on.
+func TestSendReportsAPayloadThatCannotBeMarshalled(t *testing.T) {
+	unmarshalable := map[string]any{"fn": func() {}}
+
+	cases := map[string]func(*Conn) error{
+		"load":       func(c *Conn) error { return c.SendLoad(1, unmarshalable, "index.js") },
+		"call":       func(c *Conn) error { return c.SendCall(1, "notify", unmarshalable) },
+		"result":     func(c *Conn) error { return c.SendResult(1, unmarshalable) },
+		"hostcall":   func(c *Conn) error { return c.SendHostCall(1, APIHTTPPost, unmarshalable) },
+		"hostresult": func(c *Conn) error { return c.SendHostResult(1, unmarshalable) },
+	}
+
+	for name, send := range cases {
+		var out strings.Builder
+		conn := NewConn(strings.NewReader(""), &out)
+		if err := send(conn); err == nil {
+			t.Errorf("%s: a payload that cannot be marshalled must fail the send", name)
+			continue
+		}
+		if out.Len() != 0 {
+			t.Errorf("%s: nothing may be written for a payload that cannot be marshalled, got %q", name, out.String())
+		}
+	}
+}
