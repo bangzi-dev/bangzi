@@ -1,24 +1,33 @@
-// Package statuspage renders the public status page on the server.
+// Package statuspage renders the public status pages on the server.
 //
-// The page is deliberately not part of the single-page app: it is opened by
-// people who are already worried, often on a phone, often while the network is
-// misbehaving. Server-rendered HTML with no JavaScript dependency still loads
-// in that situation.
+// The pages are deliberately not part of the single-page app: they are opened
+// by people who are already worried, often on a phone, often while the network
+// is misbehaving. Server-rendered HTML with no JavaScript dependency still
+// loads in that situation.
 package statuspage
 
 import (
+	"bytes"
 	"context"
-	"crypto/subtle"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
+	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/bangzi-dev/bangzi/internal/auth"
 	"github.com/bangzi-dev/bangzi/internal/model"
 	"github.com/bangzi-dev/bangzi/internal/settings"
 	"github.com/bangzi-dev/bangzi/internal/store"
@@ -27,89 +36,220 @@ import (
 //go:embed templates/status.html
 var defaultTemplate string
 
-// refreshSeconds is how often the page reloads itself.
-const refreshSeconds = 60
+const (
+	// beatsShown is how many recent checks the beat strip draws per monitor.
+	beatsShown = 100
+	// beatsWindowDays bounds how far back the beat strip looks, so a monitor
+	// that checks once a day still fills the strip without scanning forever.
+	beatsWindowDays = 365
+	// defaultBarDays is the daily strip length when a page does not set one.
+	defaultBarDays = 30
+	// maxBarDays bounds the daily strip.
+	maxBarDays = 365
+	// openIncidentWindowDays is how far back the ongoing incident list looks.
+	openIncidentWindowDays = 30
+	// historyPageSize is how many past incidents one page of history shows.
+	historyPageSize = 10
+	// pageCacheTTL is how long a rendered page is reused. A page refreshes
+	// itself, so a burst of visitors arriving together must not each pay for a
+	// full render.
+	pageCacheTTL = 5 * time.Second
+	// pageCacheEntries bounds the cache; keys include the history cursor, so an
+	// unbounded map would grow with every page of history somebody walks.
+	pageCacheEntries = 64
+	// pageCSP keeps a page to its own assets. Nothing on a status page needs to
+	// run code, so scripts stay blocked unless analytics asks for them.
+	pageCSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; form-action 'none'; base-uri 'none'"
+)
 
-// historyDays is how many days of daily availability bars are shown.
-const historyDays = 30
+// analyticsCSP returns the policy additions a configured provider needs.
+func analyticsCSP(page model.StatusPage) string {
+	_, extra := analytics(page)
+	return extra
+}
 
-// Renderer builds and serves the status page.
+// Options configures a Renderer.
+type Options struct {
+	Logger *slog.Logger
+	// IsAdmin reports whether a request carries an administrator session. An
+	// administrator can open an unpublished page and skips its password, which
+	// is what makes the editor preview work.
+	IsAdmin func(ctx context.Context) bool
+}
+
+// Renderer builds and serves the status pages.
 type Renderer struct {
 	store     *store.Store
 	themesDir string
 	logger    *slog.Logger
+	isAdmin   func(ctx context.Context) bool
+
+	mu        sync.RWMutex
 	templates map[string]*template.Template
+	domains   domainCache
+	cache     pageCache
+}
+
+// cachedPage is one rendered response, kept with the validator that lets a
+// browser skip the transfer entirely.
+type cachedPage struct {
+	at   time.Time
+	etag string
+	body []byte
+}
+
+type pageCache struct {
+	mu      sync.Mutex
+	entries map[string]cachedPage
+}
+
+func (c *pageCache) get(key string, now time.Time) (cachedPage, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[key]
+	if !ok || now.Sub(entry.at) > pageCacheTTL {
+		return cachedPage{}, false
+	}
+	return entry, true
+}
+
+func (c *pageCache) put(key string, entry cachedPage) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil || len(c.entries) >= pageCacheEntries {
+		c.entries = make(map[string]cachedPage, pageCacheEntries)
+	}
+	c.entries[key] = entry
 }
 
 // New builds a Renderer. themesDir holds one directory per installed theme.
-func New(st *store.Store, themesDir string, logger *slog.Logger) *Renderer {
+func New(st *store.Store, themesDir string, opts Options) *Renderer {
+	logger := opts.Logger
 	if logger == nil {
 		logger = slog.Default()
+	}
+	isAdmin := opts.IsAdmin
+	if isAdmin == nil {
+		isAdmin = func(context.Context) bool { return false }
 	}
 	return &Renderer{
 		store:     st,
 		themesDir: themesDir,
 		logger:    logger,
+		isAdmin:   isAdmin,
 		templates: map[string]*template.Template{"": mustParse(defaultTemplate)},
 	}
 }
 
-// Handler routes the status page endpoints.
-func (r *Renderer) Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /status", r.handlePage)
-	mux.HandleFunc("GET /status/data.json", r.handleData)
-	mux.HandleFunc("GET /status/theme.css", r.handleThemeCSS)
-	mux.HandleFunc("GET /status/logo", r.handleThemeLogo)
-	mux.HandleFunc("GET /status/badge/{id}", r.handleBadge)
-	return mux
+// handler is the routed status page endpoints plus the custom domain lookup,
+// so the server can hand a request on a configured host straight to it.
+type handler struct {
+	renderer *Renderer
+	mux      *http.ServeMux
 }
 
-func (r *Renderer) handlePage(w http.ResponseWriter, req *http.Request) {
-	cfg, err := settings.Load(req.Context(), r.store)
+func (h *handler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	h.mux.ServeHTTP(w, req)
+}
+
+// DomainSlug returns the slug of the page served on a host.
+func (h *handler) DomainSlug(ctx context.Context, host string) (string, bool) {
+	return h.renderer.DomainSlug(ctx, host)
+}
+
+// Handler routes the status page endpoints.
+func (r *Renderer) Handler() *handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /status", r.handleRoot)
+	mux.HandleFunc("GET /status/{slug}", r.handlePage)
+	mux.HandleFunc("GET /status/{slug}/data.json", r.handleData)
+	mux.HandleFunc("GET /status/{slug}/theme.css", r.handleThemeCSS)
+	mux.HandleFunc("GET /status/{slug}/logo", r.handleLogo)
+	mux.HandleFunc("GET /status/{slug}/badge", r.handlePageBadge)
+	mux.HandleFunc("GET /status/{slug}/badge/{monitorID}", r.handleMonitorBadge)
+	mux.HandleFunc("GET /status/{slug}/rss.xml", r.handleFeed)
+	mux.HandleFunc("GET /status/{slug}/manifest.json", r.handleManifest)
+	return &handler{renderer: r, mux: mux}
+}
+
+// handleRoot sends a visitor to the page the installation opens on.
+func (r *Renderer) handleRoot(w http.ResponseWriter, req *http.Request) {
+	ctx := req.Context()
+	pages, err := r.store.ListStatusPages(ctx)
 	if err != nil {
 		r.fail(w, req, err)
 		return
 	}
-	if !cfg.StatusPageEnabled {
+	slug := ""
+	if cfg, err := settings.Load(ctx, r.store); err == nil && cfg.EntryPageSlug != "" {
+		for _, page := range pages {
+			if page.Slug == cfg.EntryPageSlug {
+				slug = page.Slug
+			}
+		}
+	}
+	if slug == "" && len(pages) > 0 {
+		slug = pages[0].Slug
+	}
+	if slug == "" {
 		http.NotFound(w, req)
 		return
 	}
-	if !r.authorized(w, req, cfg) {
+	http.Redirect(w, req, "/status/"+slug, http.StatusFound)
+}
+
+func (r *Renderer) handlePage(w http.ResponseWriter, req *http.Request) {
+	page, ok := r.pageForRequest(w, req)
+	if !ok {
 		return
 	}
+	now := time.Now().UTC()
+	cursor := historyCursor(req, now)
+	key := strconv.FormatInt(page.ID, 10) + "|" + cursor.Format(time.RFC3339Nano)
 
-	data, err := r.build(req.Context(), cfg)
-	if err != nil {
-		r.fail(w, req, err)
-		return
+	entry, cached := r.cache.get(key, now)
+	if !cached {
+		data, err := r.build(req.Context(), page, now, cursor)
+		if err != nil {
+			r.fail(w, req, err)
+			return
+		}
+		var rendered bytes.Buffer
+		if err := r.templateFor(page.ThemeID).Execute(&rendered, data); err != nil {
+			r.fail(w, req, err)
+			return
+		}
+		sum := sha256.Sum256(rendered.Bytes())
+		entry = cachedPage{at: now, etag: `"` + hex.EncodeToString(sum[:16]) + `"`, body: rendered.Bytes()}
+		r.cache.put(key, entry)
 	}
 
-	tmpl := r.templateFor(cfg.ActiveTheme)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
-	if !cfg.AllowIndexing {
+	w.Header().Set("ETag", entry.etag)
+	w.Header().Set("Content-Security-Policy", pageCSP)
+	if extra := analyticsCSP(page); extra != "" {
+		w.Header().Set("Content-Security-Policy", pageCSP+"; "+extra)
+	}
+	if !page.SearchEngineIndex {
 		w.Header().Set("X-Robots-Tag", "noindex")
 	}
-	if err := tmpl.Execute(w, data); err != nil {
-		r.logger.Error("render status page", "error", err)
+	if req.Header.Get("If-None-Match") == entry.etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	if _, err := w.Write(entry.body); err != nil {
+		r.logger.Error("write status page", "slug", page.Slug, "error", err)
 	}
 }
 
 func (r *Renderer) handleData(w http.ResponseWriter, req *http.Request) {
-	cfg, err := settings.Load(req.Context(), r.store)
-	if err != nil {
-		r.fail(w, req, err)
+	page, ok := r.pageForRequest(w, req)
+	if !ok {
 		return
 	}
-	if !cfg.StatusPageEnabled {
-		http.NotFound(w, req)
-		return
-	}
-	if !r.authorized(w, req, cfg) {
-		return
-	}
-	data, err := r.build(req.Context(), cfg)
+	now := time.Now().UTC()
+	data, err := r.build(req.Context(), page, now, historyCursor(req, now))
 	if err != nil {
 		r.fail(w, req, err)
 		return
@@ -118,61 +258,100 @@ func (r *Renderer) handleData(w http.ResponseWriter, req *http.Request) {
 }
 
 func (r *Renderer) handleThemeCSS(w http.ResponseWriter, req *http.Request) {
-	cfg, err := settings.Load(req.Context(), r.store)
-	if err != nil {
-		r.fail(w, req, err)
+	page, ok := r.pageForRequest(w, req)
+	if !ok {
 		return
 	}
-	if !cfg.StatusPageEnabled || !r.authorized(w, req, cfg) {
-		return
+	css := page.CustomCSS
+	if page.ThemeID != "" {
+		theme, err := LoadThemeCSS(r.themesDir, page.ThemeID)
+		if err == nil {
+			css = string(theme) + "\n" + css
+		}
 	}
-	css, err := LoadThemeCSS(r.themesDir, cfg.ActiveTheme)
-	if err != nil {
+	if strings.TrimSpace(css) == "" {
 		http.NotFound(w, req)
 		return
 	}
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
-	w.Write(css)
+	if _, err := w.Write([]byte(css)); err != nil {
+		r.logger.Error("write theme css", "error", err)
+	}
 }
 
-func (r *Renderer) handleThemeLogo(w http.ResponseWriter, req *http.Request) {
-	cfg, err := settings.Load(req.Context(), r.store)
-	if err != nil {
-		r.fail(w, req, err)
+func (r *Renderer) handleLogo(w http.ResponseWriter, req *http.Request) {
+	page, ok := r.pageForRequest(w, req)
+	if !ok {
 		return
 	}
-	if !cfg.StatusPageEnabled || !r.authorized(w, req, cfg) {
-		return
-	}
-	payload, contentType, err := LoadThemeLogo(r.themesDir, cfg.ActiveTheme)
-	if err != nil {
-		http.NotFound(w, req)
-		return
+	payload, contentType := page.Logo, page.LogoMIME
+	if len(payload) == 0 {
+		if page.ThemeID == "" {
+			http.NotFound(w, req)
+			return
+		}
+		theme, mime, err := LoadThemeLogo(r.themesDir, page.ThemeID)
+		if err != nil {
+			http.NotFound(w, req)
+			return
+		}
+		payload, contentType = theme, mime
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	// The logo is bytes a plugin chose. Served as an SVG this route is reachable
+	// The logo is bytes somebody chose. Served as an SVG this route is reachable
 	// without a session, and a browser that opens it directly treats it as an
 	// active document, so script execution has to be blocked here rather than in
 	// the page that embeds it.
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
 	w.Header().Set("Cache-Control", "no-cache")
-	w.Write(payload)
+	if _, err := w.Write(payload); err != nil {
+		r.logger.Error("write logo", "error", err)
+	}
 }
 
-func (r *Renderer) handleBadge(w http.ResponseWriter, req *http.Request) {
-	cfg, err := settings.Load(req.Context(), r.store)
+// handlePageBadge renders the availability of every monitor on the page.
+func (r *Renderer) handlePageBadge(w http.ResponseWriter, req *http.Request) {
+	page, ok := r.publicPage(w, req)
+	if !ok {
+		return
+	}
+	now := time.Now().UTC()
+	ids := monitorIDs(visibleGroups(page))
+	points, err := r.store.UptimeSummaryForMonitors(req.Context(), ids, now.Add(-24*time.Hour), now)
 	if err != nil {
 		r.fail(w, req, err)
 		return
 	}
-	if !cfg.StatusPageEnabled {
-		http.NotFound(w, req)
+	allowed := probeFilter(page.ProbeScope)
+	total, ok2 := 0, 0
+	for _, point := range points {
+		if !allowed(point.ProbeID) {
+			continue
+		}
+		total += point.Total
+		ok2 += point.OK
+	}
+	ratio := 0.0
+	if total > 0 {
+		ratio = float64(ok2) / float64(total)
+	}
+	r.writeBadge(w, page.Title, ratio, total > 0)
+}
+
+// handleMonitorBadge renders the availability of one monitor of the page.
+//
+// Badges stay public even when the page itself is password protected: they are
+// meant to be embedded in a README, where a browser cannot answer a challenge.
+// They only ever say how available a named thing was.
+func (r *Renderer) handleMonitorBadge(w http.ResponseWriter, req *http.Request) {
+	page, ok := r.publicPage(w, req)
+	if !ok {
 		return
 	}
-	monitorID, err := strconv.ParseInt(req.PathValue("id"), 10, 64)
-	if err != nil {
+	monitorID, err := strconv.ParseInt(req.PathValue("monitorID"), 10, 64)
+	if err != nil || !pageHasMonitor(page, monitorID) {
 		http.NotFound(w, req)
 		return
 	}
@@ -181,30 +360,177 @@ func (r *Renderer) handleBadge(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
-
-	to := time.Now().UTC()
-	point, err := r.store.UptimeSummaryForMonitor(req.Context(), monitor.ID, model.LocalProbeID, to.Add(-24*time.Hour), to)
+	now := time.Now().UTC()
+	points, err := r.store.UptimeSummaryForMonitors(req.Context(), []int64{monitorID}, now.Add(-24*time.Hour), now)
 	if err != nil {
 		r.fail(w, req, err)
 		return
 	}
-	w.Header().Set("Content-Type", "image/svg+xml")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Write(UptimeBadge(monitor.Name, point.Ratio(), point.Total > 0))
+	ratio, known := monitorUptime(points, probeFilter(page.ProbeScope))
+	r.writeBadge(w, monitor.Name, ratio, known)
 }
 
-// authorized enforces the optional status page password.
-func (r *Renderer) authorized(w http.ResponseWriter, req *http.Request, cfg settings.Settings) bool {
-	if cfg.StatusPagePassword == "" {
-		return true
+func (r *Renderer) writeBadge(w http.ResponseWriter, label string, ratio float64, known bool) {
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "no-cache")
+	if _, err := w.Write(UptimeBadge(label, ratio, known)); err != nil {
+		r.logger.Error("write badge", "error", err)
 	}
+}
+
+// historyCursor reads where in the incident history a request wants to start.
+// An unparsable cursor is ignored rather than rejected, so a stale link still
+// shows the newest page.
+func historyCursor(req *http.Request, now time.Time) time.Time {
+	raw := req.URL.Query().Get("before")
+	if raw == "" {
+		return now
+	}
+	parsed, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return now
+	}
+	return parsed.UTC()
+}
+
+// handleFeed serves the incidents of a page as RSS. A feed reader follows the
+// page's own access rules, so a locked page keeps its feed locked.
+func (r *Renderer) handleFeed(w http.ResponseWriter, req *http.Request) {
+	page, ok := r.pageForRequest(w, req)
+	if !ok {
+		return
+	}
+	ctx := req.Context()
+	now := time.Now().UTC()
+
+	monitors, err := r.store.ListMonitors(ctx)
+	if err != nil {
+		r.fail(w, req, err)
+		return
+	}
+	incidents, err := r.store.ListIncidentsForMonitors(ctx, monitorIDs(visibleGroups(page)), now.AddDate(0, 0, -90), now, rssItemLimit)
+	if err != nil {
+		r.fail(w, req, err)
+		return
+	}
+
+	feed := buildFeed(page, absoluteURL(req, "/status/"+page.Slug), pageMonitorNames(page, monitors), incidents, now)
+	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	if _, err := io.WriteString(w, xml.Header); err != nil {
+		return
+	}
+	if err := xml.NewEncoder(w).Encode(feed); err != nil {
+		r.logger.Error("encode status feed", "slug", page.Slug, "error", err)
+	}
+}
+
+// webManifest is the subset of a web app manifest a status page needs.
+type webManifest struct {
+	Name            string         `json:"name"`
+	ShortName       string         `json:"short_name"`
+	StartURL        string         `json:"start_url"`
+	Display         string         `json:"display"`
+	BackgroundColor string         `json:"background_color"`
+	ThemeColor      string         `json:"theme_color"`
+	Icons           []manifestIcon `json:"icons,omitempty"`
+}
+
+type manifestIcon struct {
+	Src   string `json:"src"`
+	Sizes string `json:"sizes"`
+	Type  string `json:"type,omitempty"`
+}
+
+func (r *Renderer) handleManifest(w http.ResponseWriter, req *http.Request) {
+	page, ok := r.publicPage(w, req)
+	if !ok {
+		return
+	}
+	manifest := webManifest{
+		Name:            page.Title,
+		ShortName:       page.Title,
+		StartURL:        "/status/" + page.Slug,
+		Display:         "standalone",
+		BackgroundColor: "#f7f8fa",
+		ThemeColor:      "#2f9e6b",
+	}
+	contentType := page.LogoMIME
+	if len(page.Logo) == 0 && page.ThemeID != "" {
+		if _, mime, err := LoadThemeLogo(r.themesDir, page.ThemeID); err == nil {
+			contentType = mime
+		}
+	}
+	if contentType != "" {
+		manifest.Icons = []manifestIcon{{Src: "/status/" + page.Slug + "/logo", Sizes: "any", Type: contentType}}
+	}
+	w.Header().Set("Content-Type", "application/manifest+json")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(manifest)
+}
+
+// pageForRequest resolves the page a request addresses and applies its access
+// rules. It writes the response itself when the request must not continue.
+func (r *Renderer) pageForRequest(w http.ResponseWriter, req *http.Request) (model.StatusPage, bool) {
+	page, ok := r.resolve(w, req)
+	if !ok {
+		return model.StatusPage{}, false
+	}
+	if !page.Published && !r.isAdmin(req.Context()) {
+		http.NotFound(w, req)
+		return model.StatusPage{}, false
+	}
+	if page.HasPassword() && !r.isAdmin(req.Context()) && !r.authorized(w, req, page) {
+		return model.StatusPage{}, false
+	}
+	return page, true
+}
+
+// publicPage resolves a page for the routes that must stay reachable without a
+// password: an unpublished page is still hidden, because that is a deliberate
+// "not yet" rather than a secret.
+func (r *Renderer) publicPage(w http.ResponseWriter, req *http.Request) (model.StatusPage, bool) {
+	page, ok := r.resolve(w, req)
+	if !ok {
+		return model.StatusPage{}, false
+	}
+	if !page.Published && !r.isAdmin(req.Context()) {
+		http.NotFound(w, req)
+		return model.StatusPage{}, false
+	}
+	return page, true
+}
+
+func (r *Renderer) resolve(w http.ResponseWriter, req *http.Request) (model.StatusPage, bool) {
+	slug := req.PathValue("slug")
+	if !ValidSlug(slug) {
+		http.NotFound(w, req)
+		return model.StatusPage{}, false
+	}
+	page, err := r.store.GetStatusPageBySlug(req.Context(), slug)
+	if err != nil {
+		if !isNotFound(err) {
+			r.fail(w, req, err)
+		} else {
+			http.NotFound(w, req)
+		}
+		return model.StatusPage{}, false
+	}
+	return page, true
+}
+
+// authorized enforces the optional page password.
+func (r *Renderer) authorized(w http.ResponseWriter, req *http.Request, page model.StatusPage) bool {
 	_, password, ok := req.BasicAuth()
-	if !ok || subtle.ConstantTimeCompare([]byte(password), []byte(cfg.StatusPagePassword)) != 1 {
-		w.Header().Set("WWW-Authenticate", `Basic realm="status"`)
-		http.Error(w, "authentication required", http.StatusUnauthorized)
-		return false
+	if ok {
+		if valid, err := auth.VerifyPassword(password, page.PasswordHash); err == nil && valid {
+			return true
+		}
 	}
-	return true
+	w.Header().Set("WWW-Authenticate", `Basic realm="status"`)
+	http.Error(w, "authentication required", http.StatusUnauthorized)
+	return false
 }
 
 func (r *Renderer) fail(w http.ResponseWriter, req *http.Request, err error) {
@@ -212,143 +538,582 @@ func (r *Renderer) fail(w http.ResponseWriter, req *http.Request, err error) {
 	http.Error(w, "status page is unavailable", http.StatusInternalServerError)
 }
 
-func (r *Renderer) build(ctx context.Context, cfg settings.Settings) (pageData, error) {
-	now := time.Now().UTC()
-	from := now.Add(-24 * time.Hour)
+func isNotFound(err error) bool { return errors.Is(err, store.ErrNotFound) }
+
+// build assembles everything one page shows, in a fixed number of queries
+// however many monitors the page carries.
+func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before time.Time) (pageData, error) {
+	cfg, err := settings.Load(ctx, r.store)
+	if err != nil {
+		return pageData{}, err
+	}
+
+	groups := visibleGroups(page)
+	ids := monitorIDs(groups)
 
 	monitors, err := r.store.ListMonitors(ctx)
 	if err != nil {
 		return pageData{}, fmt.Errorf("list monitors: %w", err)
 	}
+	monitorByID := make(map[int64]model.Monitor, len(monitors))
+	for _, m := range monitors {
+		monitorByID[m.ID] = m
+	}
+
 	states, err := r.store.ListMonitorStates(ctx)
 	if err != nil {
 		return pageData{}, fmt.Errorf("list monitor states: %w", err)
 	}
-	points, err := r.store.UptimeSummary(ctx, from, now)
-	if err != nil {
-		return pageData{}, fmt.Errorf("uptime summary: %w", err)
-	}
-	incidents, err := r.store.ListRecentIncidents(ctx, 20)
-	if err != nil {
-		return pageData{}, fmt.Errorf("list incidents: %w", err)
+	statesByMonitor := make(map[int64][]model.MonitorState, len(ids))
+	for _, st := range states {
+		statesByMonitor[st.MonitorID] = append(statesByMonitor[st.MonitorID], st)
 	}
 
-	stateByMonitor := make(map[int64][]model.MonitorState, len(monitors))
-	for _, st := range states {
-		stateByMonitor[st.MonitorID] = append(stateByMonitor[st.MonitorID], st)
+	points, err := r.store.UptimeSummaryForMonitors(ctx, ids, now.Add(-24*time.Hour), now)
+	if err != nil {
+		return pageData{}, err
 	}
-	uptime := make(map[int64]store.UptimePoint, len(points))
-	for _, p := range points {
-		if p.ProbeID == model.LocalProbeID {
-			uptime[p.MonitorID] = p
+	pointsByMonitor := make(map[int64][]store.UptimePoint, len(ids))
+	for _, point := range points {
+		pointsByMonitor[point.MonitorID] = append(pointsByMonitor[point.MonitorID], point)
+	}
+
+	allowed := probeFilter(page.ProbeScope)
+	barDays := clampInt(page.BarDays, 1, maxBarDays, defaultBarDays)
+
+	var certExpiry map[int64]time.Time
+	if page.ShowCertificateExpiry {
+		certExpiry, err = r.store.LatestCertExpiryForMonitors(ctx, ids)
+		if err != nil {
+			return pageData{}, err
 		}
 	}
-	names := make(map[int64]string, len(monitors))
-	for _, m := range monitors {
-		names[m.ID] = m.Name
+
+	onPage := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		onPage[id] = struct{}{}
+	}
+	activeWindows, err := r.store.ListActiveMaintenances(ctx, now)
+	if err != nil {
+		return pageData{}, err
+	}
+	underMaintenance := make(map[int64]struct{})
+	maintenanceViews := make([]maintenanceView, 0, len(activeWindows))
+	for _, window := range activeWindows {
+		linked := false
+		for _, id := range window.StatusPageIDs {
+			if id == page.ID {
+				linked = true
+			}
+		}
+		covers := false
+		for _, id := range window.MonitorIDs {
+			if _, ok := onPage[id]; ok {
+				covers = true
+				underMaintenance[id] = struct{}{}
+			}
+		}
+		if linked || covers {
+			maintenanceViews = append(maintenanceViews, maintenanceView{
+				Title:       window.Title,
+				Description: RenderMarkdown(window.Description),
+				Schedule:    maintenanceSchedule(window),
+			})
+		}
 	}
 
-	data := pageData{
-		Title:         "Status",
-		GeneratedAt:   now.Format(time.RFC3339),
-		AllowIndexing: cfg.AllowIndexing,
-		RefreshSec:    refreshSeconds,
-		Timezone:      cfg.Timezone,
+	var (
+		dailyByMonitor map[int64][]store.DailyPoint
+		beatsByMonitor map[int64][]model.CheckResult
+	)
+	if page.BarMode == model.BarModeBeats {
+		beats, err := r.store.RecentBeatsForMonitors(ctx, ids, now.AddDate(0, 0, -beatsWindowDays), now, beatsShown)
+		if err != nil {
+			return pageData{}, err
+		}
+		beatsByMonitor = make(map[int64][]model.CheckResult, len(ids))
+		for _, beat := range beats {
+			beatsByMonitor[beat.MonitorID] = append(beatsByMonitor[beat.MonitorID], beat)
+		}
+	} else {
+		daily, err := r.store.DailyUptimeForMonitors(ctx, ids, now.AddDate(0, 0, -barDays).Truncate(24*time.Hour), now)
+		if err != nil {
+			return pageData{}, err
+		}
+		dailyByMonitor = make(map[int64][]store.DailyPoint, len(ids))
+		for _, point := range daily {
+			dailyByMonitor[point.MonitorID] = append(dailyByMonitor[point.MonitorID], point)
+		}
 	}
-	if cfg.ActiveTheme != "" {
-		data.ThemeURL = "/status/theme.css"
-		if _, _, err := LoadThemeLogo(r.themesDir, cfg.ActiveTheme); err == nil {
-			data.LogoURL = "/status/logo"
+
+	snippet, _ := analytics(page)
+	data := pageData{
+		Title:             page.Title,
+		Analytics:         snippet,
+		Description:       RenderMarkdown(page.Description),
+		Footer:            RenderMarkdown(page.FooterText),
+		OnlyLastHeartbeat: page.ShowOnlyLastHeartbeat,
+		RSSURL:            "/status/" + page.Slug + "/rss.xml",
+		GeneratedAt:       now.Format(time.RFC3339),
+		AllowIndexing:     page.SearchEngineIndex,
+		RefreshSec:        page.AutoRefreshSec,
+		Timezone:          cfg.Timezone,
+		ColorScheme:       colorScheme(page.ColorScheme),
+		ShowPoweredBy:     page.ShowPoweredBy,
+		ShowTags:          page.ShowTags,
+		Maintenances:      maintenanceViews,
+	}
+	if page.ThemeID != "" || strings.TrimSpace(page.CustomCSS) != "" {
+		data.ThemeURL = "/status/" + page.Slug + "/theme.css"
+	}
+	if len(page.Logo) > 0 {
+		data.LogoURL = "/status/" + page.Slug + "/logo"
+	} else if page.ThemeID != "" {
+		if _, _, err := LoadThemeLogo(r.themesDir, page.ThemeID); err == nil {
+			data.LogoURL = "/status/" + page.Slug + "/logo"
 		}
 	}
 
 	worst := model.StatusUp
-	for _, m := range monitors {
-		if !m.Enabled {
-			continue
-		}
-		view := monitorView{
-			ID:     m.ID,
-			Name:   m.Name,
-			Target: m.Target,
-			Status: string(model.StatusPending),
-		}
-		for _, st := range stateByMonitor[m.ID] {
-			if st.Status == model.StatusDown {
-				view.Status = string(model.StatusDown)
-				view.LastMessage = st.LastMessage
-				break
+	rendered := 0
+	names := make(map[int64]string, len(ids))
+	for _, group := range groups {
+		view := groupView{Name: group.Name}
+		for _, entry := range group.Monitors {
+			monitor, ok := monitorByID[entry.MonitorID]
+			if !ok {
+				// The monitor was deleted; the cascade removed the entry, so this
+				// only happens if the page was read inside a transaction.
+				continue
 			}
-			if st.Status == model.StatusUp {
-				view.Status = string(model.StatusUp)
-				view.LastMessage = st.LastMessage
+			name := entry.CustomName
+			if name == "" {
+				name = monitor.Name
 			}
-		}
-		if point, ok := uptime[m.ID]; ok && point.Total > 0 {
-			view.Uptime = point.Ratio()
-			view.HasUptime = true
-		}
-		days, err := r.dailyBars(ctx, m.ID, now)
-		if err != nil {
-			return pageData{}, err
-		}
-		view.Days = days
+			names[monitor.ID] = name
 
-		if view.Status == string(model.StatusDown) {
-			worst = model.StatusDown
-		} else if view.Status == string(model.StatusPending) && worst == model.StatusUp {
-			worst = model.StatusPending
+			row := monitorView{
+				ID:      monitor.ID,
+				Name:    name,
+				Target:  monitor.Target,
+				LinkURL: entry.LinkURL,
+				Status:  string(model.StatusPending),
+			}
+			// The data document always carries the tags; whether the page draws
+			// them is the page's own decision.
+			row.Tags = monitor.Tags
+			if _, ok := underMaintenance[monitor.ID]; ok {
+				row.Maintenance = true
+				row.Status = "maintenance"
+			} else if !monitor.Enabled {
+				row.Status = "paused"
+			} else {
+				status, message := monitorStatus(statesByMonitor[monitor.ID], allowed)
+				row.Status = string(status)
+				row.LastMessage = message
+				switch status {
+				case model.StatusDown:
+					worst = model.StatusDown
+				case model.StatusPending:
+					if worst == model.StatusUp {
+						worst = model.StatusPending
+					}
+				}
+			}
+			if notAfter, ok := certExpiry[monitor.ID]; ok {
+				row.CertDays = int(now.Sub(notAfter).Hours() / -24)
+				row.HasCert = true
+			}
+			row.Uptime, row.HasUptime = monitorUptime(pointsByMonitor[monitor.ID], allowed)
+			if beatsByMonitor != nil {
+				row.Beats = beatBars(beatsByMonitor[monitor.ID], allowed, beatsShown)
+			} else {
+				row.Days = dayBars(dailyByMonitor[monitor.ID], allowed, now, barDays)
+			}
+			if page.ShowOnlyLastHeartbeat {
+				row.Beats = newestOnly(row.Beats)
+				row.Days = newestOnly(row.Days)
+			}
+			view.Monitors = append(view.Monitors, row)
+			rendered++
 		}
-		data.Monitors = append(data.Monitors, view)
+		data.Groups = append(data.Groups, view)
 	}
 
 	data.Overall = string(worst)
-	for _, inc := range incidents {
-		if inc.ResolvedAt != nil {
+	if rendered == 0 {
+		data.Overall = "empty"
+	} else if len(data.Maintenances) > 0 && worst != model.StatusDown {
+		data.Overall = "maintenance"
+	}
+
+	announcements, err := r.store.ListPageAnnouncements(ctx, page.ID)
+	if err != nil {
+		return pageData{}, err
+	}
+	for _, announcement := range announcements {
+		if !announcement.Active {
+			continue
+		}
+		if announcement.EndedAt != nil && !announcement.EndedAt.After(now) {
+			continue
+		}
+		view := announcementView{
+			Title:     announcement.Title,
+			Content:   RenderMarkdown(announcement.Content),
+			Style:     announcement.Style,
+			Pinned:    announcement.Pinned,
+			StartedAt: announcement.StartedAt.Format(time.RFC3339),
+		}
+		if announcement.EndedAt != nil {
+			view.EndedAt = announcement.EndedAt.Format(time.RFC3339)
+		}
+		data.Announcements = append(data.Announcements, view)
+	}
+
+	history, older, err := r.history(ctx, page, ids, names, before, cfg.Timezone)
+	if err != nil {
+		return pageData{}, err
+	}
+	data.History = history
+	data.OlderURL = older
+
+	incidents, err := r.store.ListIncidentsForMonitors(ctx, ids, now.AddDate(0, 0, -openIncidentWindowDays), now, 20)
+	if err != nil {
+		return pageData{}, err
+	}
+	for _, incident := range incidents {
+		if incident.ResolvedAt != nil {
 			continue
 		}
 		data.Incidents = append(data.Incidents, incidentView{
-			MonitorName: names[inc.MonitorID],
-			ProbeID:     inc.ProbeID,
-			StartedAt:   inc.StartedAt.Format(time.RFC3339),
-			Since:       humanDuration(now.Sub(inc.StartedAt)),
-			Error:       inc.LastError,
+			MonitorName: names[incident.MonitorID],
+			ProbeID:     incident.ProbeID,
+			StartedAt:   incident.StartedAt.Format(time.RFC3339),
+			Since:       humanDuration(now.Sub(incident.StartedAt)),
+			Error:       incident.LastError,
 		})
 	}
 	return data, nil
 }
 
-func (r *Renderer) dailyBars(ctx context.Context, monitorID int64, now time.Time) ([]dayBar, error) {
-	from := now.AddDate(0, 0, -historyDays).Truncate(24 * time.Hour)
-	buckets, err := r.store.DailyUptime(ctx, monitorID, model.LocalProbeID, from, now)
+// history returns one page of past incidents, newest first, grouped by day in
+// the page's timezone, and the address of the next page when there is one.
+func (r *Renderer) history(
+	ctx context.Context,
+	page model.StatusPage,
+	ids []int64,
+	names map[int64]string,
+	before time.Time,
+	timezone string,
+) ([]historyDay, string, error) {
+	auto, err := r.store.ListIncidentHistoryForMonitors(ctx, ids, before, historyPageSize+1)
 	if err != nil {
-		return nil, fmt.Errorf("daily uptime: %w", err)
+		return nil, "", err
 	}
-	byDay := make(map[string]store.UptimePoint, len(buckets))
-	for _, b := range buckets {
-		byDay[b.Start.Format("2006-01-02")] = store.UptimePoint{Total: b.Total, OK: b.OK}
+	manual, err := r.store.ListEndedPageAnnouncementsBefore(ctx, page.ID, before, historyPageSize+1)
+	if err != nil {
+		return nil, "", err
 	}
 
-	bars := make([]dayBar, 0, historyDays)
-	for i := historyDays - 1; i >= 0; i-- {
-		day := now.AddDate(0, 0, -i).Format("2006-01-02")
-		point, ok := byDay[day]
-		bar := dayBar{Date: day, Class: "none"}
-		if ok && point.Total > 0 {
-			bar.Ratio = point.Ratio()
-			bar.Total = point.Total
-			switch {
-			case bar.Ratio >= 0.999:
-				bar.Class = "up"
-			case bar.Ratio >= 0.9:
-				bar.Class = "degraded"
-			default:
-				bar.Class = "down"
+	entries := make([]historyEntry, 0, len(auto)+len(manual))
+	for _, incident := range auto {
+		if incident.ResolvedAt == nil {
+			// Still running, so it belongs to the ongoing list instead.
+			continue
+		}
+		name := names[incident.MonitorID]
+		if name == "" {
+			name = fmt.Sprintf("monitor %d", incident.MonitorID)
+		}
+		entries = append(entries, historyEntry{
+			Title:     name + " was down",
+			Detail:    incident.LastError,
+			StartedAt: incident.StartedAt.Format(time.RFC3339),
+			Duration:  humanDuration(incident.ResolvedAt.Sub(incident.StartedAt)),
+			at:        incident.StartedAt,
+		})
+	}
+	for _, announcement := range manual {
+		entry := historyEntry{
+			Title:     announcement.Title,
+			Detail:    announcement.Content,
+			StartedAt: announcement.StartedAt.Format(time.RFC3339),
+			at:        announcement.StartedAt,
+		}
+		if announcement.EndedAt != nil {
+			entry.Duration = humanDuration(announcement.EndedAt.Sub(announcement.StartedAt))
+		}
+		entries = append(entries, entry)
+	}
+
+	sort.Slice(entries, func(i, j int) bool { return entries[i].at.After(entries[j].at) })
+	older := ""
+	if len(entries) > historyPageSize {
+		entries = entries[:historyPageSize]
+		// The cursor is the exact instant of the oldest row shown, so the next
+		// page starts strictly before it and cannot repeat it.
+		oldest := entries[len(entries)-1].at.Format(time.RFC3339Nano)
+		older = "/status/" + page.Slug + "?before=" + url.QueryEscape(oldest)
+	}
+	if len(entries) == 0 {
+		return nil, "", nil
+	}
+
+	location, err := time.LoadLocation(timezone)
+	if err != nil || timezone == "" {
+		location = time.UTC
+	}
+	days := make([]historyDay, 0, len(entries))
+	for _, entry := range entries {
+		date := entry.at.In(location).Format("2006-01-02")
+		if len(days) == 0 || days[len(days)-1].Date != date {
+			days = append(days, historyDay{Date: date})
+		}
+		days[len(days)-1].Entries = append(days[len(days)-1].Entries, entry)
+	}
+	return days, older, nil
+}
+
+// maintenanceSchedule renders the window in the one line a visitor needs.
+func maintenanceSchedule(m model.Maintenance) string {
+	location, err := time.LoadLocation(m.Timezone)
+	if err != nil || m.Timezone == "" {
+		location = time.UTC
+	}
+	switch m.Strategy {
+	case model.MaintenanceSingle:
+		const layout = "2006-01-02 15:04 MST"
+		return m.StartAt.In(location).Format(layout) + " → " + m.EndAt.In(location).Format(layout)
+	case model.MaintenanceRecurring:
+		return fmt.Sprintf("Every %s, %s–%s (%s)", m.Recurrence, m.WindowStart, m.WindowEnd, m.Timezone)
+	default:
+		return "Until further notice"
+	}
+}
+
+// visibleGroups drops the groups an operator hid, keeping the stored order.
+func visibleGroups(page model.StatusPage) []model.StatusPageGroup {
+	out := make([]model.StatusPageGroup, 0, len(page.Groups))
+	for _, group := range page.Groups {
+		if group.Visible {
+			out = append(out, group)
+		}
+	}
+	return out
+}
+
+func monitorIDs(groups []model.StatusPageGroup) []int64 {
+	seen := make(map[int64]struct{})
+	out := make([]int64, 0, len(groups))
+	for _, group := range groups {
+		for _, entry := range group.Monitors {
+			if _, ok := seen[entry.MonitorID]; ok {
+				continue
 			}
+			seen[entry.MonitorID] = struct{}{}
+			out = append(out, entry.MonitorID)
+		}
+	}
+	return out
+}
+
+// pageMonitorNames resolves every monitor of a page to the name it is shown
+// under there, which is the per-page override when one is set.
+func pageMonitorNames(page model.StatusPage, monitors []model.Monitor) map[int64]string {
+	byID := make(map[int64]string, len(monitors))
+	for _, monitor := range monitors {
+		byID[monitor.ID] = monitor.Name
+	}
+	for _, group := range page.Groups {
+		for _, entry := range group.Monitors {
+			if entry.CustomName != "" {
+				byID[entry.MonitorID] = entry.CustomName
+			}
+		}
+	}
+	return byID
+}
+
+// newestOnly keeps the last bar of a strip, which is the most recent reading.
+func newestOnly[T any](bars []T) []T {
+	if len(bars) <= 1 {
+		return bars
+	}
+	return bars[len(bars)-1:]
+}
+
+func pageHasMonitor(page model.StatusPage, monitorID int64) bool {
+	for _, group := range page.Groups {
+		for _, entry := range group.Monitors {
+			if entry.MonitorID == monitorID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// probeFilter reports whether a probe's readings belong on the page.
+func probeFilter(scope string) func(string) bool {
+	switch scope {
+	case "", model.ProbeScopeLocal:
+		return func(id string) bool { return id == model.LocalProbeID }
+	case model.ProbeScopeAll:
+		return func(string) bool { return true }
+	default:
+		allowed := make(map[string]struct{})
+		for _, part := range strings.Split(scope, ",") {
+			if trimmed := strings.TrimSpace(part); trimmed != "" {
+				allowed[trimmed] = struct{}{}
+			}
+		}
+		return func(id string) bool {
+			_, ok := allowed[id]
+			return ok
+		}
+	}
+}
+
+// monitorStatus reduces the readings of every probe in scope to one verdict.
+// A single location reporting down is enough to call the monitor down.
+func monitorStatus(states []model.MonitorState, allowed func(string) bool) (model.MonitorStatus, string) {
+	status := model.StatusPending
+	message := ""
+	seen := false
+	for _, st := range states {
+		if !allowed(st.ProbeID) {
+			continue
+		}
+		seen = true
+		if st.Status == model.StatusDown {
+			return model.StatusDown, st.LastMessage
+		}
+		if st.Status == model.StatusUp {
+			status = model.StatusUp
+			if message == "" {
+				message = st.LastMessage
+			}
+		}
+	}
+	if !seen {
+		return model.StatusPending, ""
+	}
+	return status, message
+}
+
+// monitorUptime reports the worst availability across the probes in scope, so a
+// page that shows every location does not average a broken one away.
+func monitorUptime(points []store.UptimePoint, allowed func(string) bool) (float64, bool) {
+	ratio := 0.0
+	found := false
+	for _, point := range points {
+		if !allowed(point.ProbeID) || point.Total == 0 {
+			continue
+		}
+		value := point.Ratio()
+		if !found || value < ratio {
+			ratio = value
+		}
+		found = true
+	}
+	return ratio, found
+}
+
+func dayBars(points []store.DailyPoint, allowed func(string) bool, now time.Time, days int) []dayBar {
+	byDay := make(map[string][]store.DailyPoint, len(points))
+	for _, point := range points {
+		if allowed(point.ProbeID) {
+			byDay[point.Day] = append(byDay[point.Day], point)
+		}
+	}
+
+	bars := make([]dayBar, 0, days)
+	for i := days - 1; i >= 0; i-- {
+		day := now.AddDate(0, 0, -i).Format("2006-01-02")
+		bar := dayBar{Date: day, Class: "none"}
+		ratio, total, found := 0.0, 0, false
+		for _, point := range byDay[day] {
+			if point.Total == 0 {
+				continue
+			}
+			value := float64(point.OK) / float64(point.Total)
+			if !found || value < ratio {
+				ratio = value
+			}
+			total += point.Total
+			found = true
+		}
+		if found {
+			bar.Ratio = ratio
+			bar.Total = total
+			bar.Class = classForRatio(ratio)
 		}
 		bars = append(bars, bar)
 	}
-	return bars, nil
+	return bars
+}
+
+func beatBars(results []model.CheckResult, allowed func(string) bool, limit int) []beatBar {
+	filtered := make([]model.CheckResult, 0, len(results))
+	for _, result := range results {
+		if allowed(result.ProbeID) {
+			filtered = append(filtered, result)
+		}
+	}
+	sort.Slice(filtered, func(i, j int) bool { return filtered[i].At.After(filtered[j].At) })
+	if len(filtered) > limit {
+		filtered = filtered[:limit]
+	}
+
+	bars := make([]beatBar, 0, len(filtered))
+	for i := len(filtered) - 1; i >= 0; i-- {
+		result := filtered[i]
+		class := "up"
+		if !result.OK {
+			class = "down"
+		}
+		bars = append(bars, beatBar{
+			At:        result.At.Format(time.RFC3339),
+			OK:        result.OK,
+			LatencyMs: result.LatencyMs,
+			Class:     class,
+		})
+	}
+	return bars
+}
+
+func classForRatio(ratio float64) string {
+	switch {
+	case ratio >= 0.999:
+		return "up"
+	case ratio >= 0.9:
+		return "degraded"
+	default:
+		return "down"
+	}
+}
+
+func colorScheme(value string) string {
+	switch value {
+	case model.ColorSchemeLight, model.ColorSchemeDark:
+		return value
+	default:
+		return model.ColorSchemeAuto
+	}
+}
+
+func clampInt(value, low, high, fallback int) int {
+	if value <= 0 {
+		return fallback
+	}
+	if value < low {
+		return low
+	}
+	if value > high {
+		return high
+	}
+	return value
 }
 
 // templateFor returns the template for a theme, falling back to the built-in
@@ -357,26 +1122,35 @@ func (r *Renderer) templateFor(themeID string) *template.Template {
 	if themeID == "" {
 		return r.templates[""]
 	}
-	if tmpl, ok := r.templates[themeID]; ok {
+	r.mu.RLock()
+	tmpl, ok := r.templates[themeID]
+	r.mu.RUnlock()
+	if ok {
 		return tmpl
 	}
+
 	source, err := LoadThemeTemplate(r.themesDir, themeID)
 	if err != nil {
 		return r.templates[""]
 	}
-	tmpl, err := template.New("status").Funcs(templateFuncs).Parse(source)
+	parsed, err := template.New("status").Funcs(templateFuncs).Parse(source)
 	if err != nil {
 		r.logger.Error("theme status template is invalid", "theme", themeID, "error", err)
 		return r.templates[""]
 	}
-	r.templates[themeID] = tmpl
-	return tmpl
+
+	r.mu.Lock()
+	r.templates[themeID] = parsed
+	r.mu.Unlock()
+	return parsed
 }
 
 // InvalidateTheme drops a cached theme template so a reinstall takes effect
 // without restarting the host.
 func (r *Renderer) InvalidateTheme(themeID string) {
+	r.mu.Lock()
 	delete(r.templates, themeID)
+	r.mu.Unlock()
 }
 
 func mustParse(source string) *template.Template {
@@ -388,6 +1162,20 @@ var templateFuncs = template.FuncMap{
 		return fmt.Sprintf("%.2f%%", ratio*100)
 	},
 	"lower": strings.ToLower,
+	// stamp renders an RFC3339 instant in the timezone of the page. The JSON
+	// feed keeps the machine-readable value; the HTML shows what a reader
+	// would write down.
+	"stamp": func(timezone, value string) string {
+		at, err := time.Parse(time.RFC3339, value)
+		if err != nil {
+			return value
+		}
+		location, err := time.LoadLocation(timezone)
+		if err != nil || timezone == "" {
+			location = time.UTC
+		}
+		return at.In(location).Format("2006-01-02 15:04 MST")
+	},
 }
 
 func humanDuration(d time.Duration) string {

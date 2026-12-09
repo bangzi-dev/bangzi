@@ -178,6 +178,10 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 	}
 	st := store.New(handle)
 
+	if err := statuspage.EnsureDefaultPage(ctx, st); err != nil {
+		logger.Error("seed the default status page", "error", err)
+	}
+
 	sessions := scs.New()
 	sessions.Store = sessionstore.New(handle, 5*time.Minute)
 	sessions.Lifetime = 7 * 24 * time.Hour
@@ -233,9 +237,10 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 	notifyOptions.Secrets = secretResolver
 	dispatcher := notify.New(st, manager, logger, notifyOptions)
 	sched := scheduler.New(st, checker.NewRegistry(), dispatcher, manager, scheduler.Options{
-		Logger:   logger,
-		Labeller: probeLabeller(st),
-		Secrets:  secretResolver,
+		Logger:      logger,
+		Labeller:    probeLabeller(st),
+		Secrets:     secretResolver,
+		Maintenance: st,
 	})
 
 	probeAgent := probe.NewServer(cfg, st, sched, secretResolver, version, logger)
@@ -275,8 +280,15 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 		Logger:        logger,
 		Version:       version,
 		ApplyRestore:  h.applyRestore,
-		StatusPage:    statuspage.New(st, cfg.ThemesDir(), logger).Handler(),
-		DevAutoLogin:  devAutoLogin,
+		StatusPage: statuspage.New(st, cfg.ThemesDir(), statuspage.Options{
+			Logger: logger,
+			// An administrator previewing a page in the editor is already signed
+			// in, so they reach unpublished pages and skip the page password.
+			IsAdmin: func(ctx context.Context) bool {
+				return sessions.GetInt64(ctx, server.SessionUserIDKey) != 0 || devAutoLogin != 0
+			},
+		}).Handler(),
+		DevAutoLogin: devAutoLogin,
 	}
 	if ui, err := webui.Handler(); err == nil {
 		deps.WebUI = ui

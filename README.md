@@ -36,9 +36,12 @@ and alerting system.
   engine with no `require` and no filesystem, started with an environment
   reduced to `TZ`, and allowed to open outbound connections only to the hostnames
   it asked for.
-- **Status page**: rendered on the server, so it loads with JavaScript disabled.
-  `/status/badge/{id}` serves an SVG for your own README, and themes are
-  asset-only plugins that apply without a restart.
+- **Status pages**: as many as you like, each on its own slug or custom domain,
+  with its own layout, password, theme and indexing rules. They are rendered on
+  the server, so they load with JavaScript disabled, and they carry grouped
+  monitors, announcements, incident history, maintenance windows, certificate
+  expiry, an RSS feed and an SVG badge. Themes are asset-only plugins that
+  apply without a restart.
 - **Multiple locations**: a monitor runs from everywhere you attach — the built-in
   `local`, plus one network per `bangzi-probe` you deploy. Availability is tracked
   per location, the monitor page has a status-by-location table, and an alert
@@ -58,15 +61,16 @@ it. The differences that matter are structural:
 | Minimum check interval | 10 s | 20 s |
 | A notification channel it lacks | install a plugin from the web UI | a pull request upstream |
 | A check type or theme it lacks | a sandboxed JS plugin, npm-installed, integrity-checked | a source file and a rebuild |
-| Status page | server-rendered, loads with JavaScript off | a Vue SPA |
+| Status page | server-rendered, loads with JavaScript off; several pages, each with its own slug, password and domain | a Vue SPA; one page per install is the norm, and its password column is dead code |
+| Status page history | daily bars for up to a year, or the last 100 checks | the last 100 checks |
+| Status page access | per-page password, publish switch and noindex that are enforced | public only |
 | Multiple locations | your own probe per site, per-location availability | Globalping's public nodes |
 
 Image sizes are compressed layers for one architecture, read from each registry's
 manifest for its `latest` tag.
 
-Bangzi is deliberately narrow: one administrator, one status page, no
-maintenance windows, and no built-in TLS listener — you put a reverse proxy in
-front. What the effort goes into instead is the plugin boundary, the part of this
+Bangzi is deliberately narrow: one administrator, no built-in TLS listener —
+you put a reverse proxy in front — and no attempt at multi-tenancy. What the effort goes into instead is the plugin boundary, the part of this
 category nobody else has bothered to build.
 
 ## Running it

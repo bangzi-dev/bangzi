@@ -277,13 +277,14 @@ func (a *Agent) runMonitor(ctx context.Context, spec MonitorSpec) {
 
 		outcome := a.execute(ctx, spec)
 		result := Result{
-			MonitorID:  spec.ID,
-			At:         time.Now().UTC(),
-			OK:         outcome.OK,
-			LatencyMs:  outcome.LatencyMs,
-			StatusCode: outcome.StatusCode,
-			Message:    outcome.Message,
-			Phases:     outcome.Phases,
+			MonitorID:    spec.ID,
+			At:           time.Now().UTC(),
+			OK:           outcome.OK,
+			LatencyMs:    outcome.LatencyMs,
+			StatusCode:   outcome.StatusCode,
+			Message:      outcome.Message,
+			Phases:       outcome.Phases,
+			CertNotAfter: outcome.CertNotAfter,
 		}
 		if err := a.buffer.Add(result); err != nil {
 			a.logger.Error("could not buffer a result", "monitor", spec.ID, "error", err)

@@ -9,14 +9,20 @@ import type {
   InstallResult,
   Market,
   MarketAttempt,
+  Maintenance,
+  MaintenanceInput,
   Monitor,
   MonitorInput,
+  PageAnnouncement,
+  PageAnnouncementInput,
   PluginDetail,
   PluginInfo,
   Probe,
   ProbeCreated,
   Session,
   Settings,
+  StatusPage,
+  StatusPageInput,
   TestAlertResult,
   UptimeBucket,
   User,
@@ -108,6 +114,16 @@ function json(body: unknown): RequestInit {
   return { body: JSON.stringify(body) };
 }
 
+// A multipart body must keep the boundary the browser generates, so this path
+// deliberately skips the JSON Content-Type the shared request helper sets.
+async function upload<T>(path: string, body: FormData): Promise<T> {
+  const response = await fetch(`${BASE}/${path}`, { method: "POST", body, credentials: "include" });
+  if (response.status === 401) window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+  if (!response.ok) throw new ApiError(await readFailure(response), response.status);
+  const payload = await response.text();
+  return (payload === "" ? undefined : JSON.parse(payload)) as T;
+}
+
 export const api = {
   login: (username: string, password: string) =>
     request<User>("auth/login", { method: "POST", ...json({ username, password }) }),
@@ -155,6 +171,39 @@ export const api = {
     request<InstallResult>("market/install", { method: "POST", ...json({ id, version }) }),
   upgradePlugin: (id: string) => request<{ plugin: PluginInfo }>("market/upgrade", { method: "POST", ...json({ id }) }),
   rollbackPlugin: (id: string) => request<{ plugin: PluginInfo }>("market/rollback", { method: "POST", ...json({ id }) }),
+
+  statusPages: () => request<StatusPage[]>("status-pages"),
+  statusPage: (id: number) => request<StatusPage>(`status-pages/${id}`),
+  createStatusPage: (input: StatusPageInput) =>
+    request<StatusPage>("status-pages", { method: "POST", ...json(input) }),
+  // The whole document goes back every time: groups and monitors are ordered by
+  // the order they arrive in.
+  updateStatusPage: (id: number, input: StatusPageInput) =>
+    request<StatusPage>(`status-pages/${id}`, { method: "PUT", ...json(input) }),
+  deleteStatusPage: (id: number) => request<void>(`status-pages/${id}`, { method: "DELETE" }),
+  // An <img> src, not a fetch: the route is same-origin so the session cookie rides along.
+  statusPageLogoURL: (id: number, version?: string) => `${BASE}/status-pages/${id}/logo${query({ v: version })}`,
+  uploadStatusPageLogo: (id: number, file: File) => {
+    const body = new FormData();
+    body.append("logo", file);
+    return upload<StatusPage>(`status-pages/${id}/logo`, body);
+  },
+  deleteStatusPageLogo: (id: number) => request<void>(`status-pages/${id}/logo`, { method: "DELETE" }),
+
+  announcements: (pageId: number) => request<PageAnnouncement[]>(`status-pages/${pageId}/incidents`),
+  createAnnouncement: (pageId: number, input: PageAnnouncementInput) =>
+    request<PageAnnouncement>(`status-pages/${pageId}/incidents`, { method: "POST", ...json(input) }),
+  updateAnnouncement: (pageId: number, id: number, input: PageAnnouncementInput) =>
+    request<PageAnnouncement>(`status-pages/${pageId}/incidents/${id}`, { method: "PUT", ...json(input) }),
+  deleteAnnouncement: (pageId: number, id: number) =>
+    request<void>(`status-pages/${pageId}/incidents/${id}`, { method: "DELETE" }),
+
+  maintenances: () => request<Maintenance[]>("maintenances"),
+  maintenance: (id: number) => request<Maintenance>(`maintenances/${id}`),
+  createMaintenance: (input: MaintenanceInput) => request<Maintenance>("maintenances", { method: "POST", ...json(input) }),
+  updateMaintenance: (id: number, input: MaintenanceInput) =>
+    request<Maintenance>(`maintenances/${id}`, { method: "PUT", ...json(input) }),
+  deleteMaintenance: (id: number) => request<void>(`maintenances/${id}`, { method: "DELETE" }),
 
   settings: () => request<Settings>("settings"),
   updateSettings: (settings: Settings) => request<Settings>("settings", { method: "PUT", ...json(settings) }),

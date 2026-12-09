@@ -7,11 +7,14 @@ import { I18nProvider } from "./lib/use-i18n";
 import { useRoute } from "./lib/use-route";
 import { ChannelsPage } from "./pages/channels";
 import { LoginPage } from "./pages/login";
+import { MaintenancePage } from "./pages/maintenance";
 import { MonitorDetailPage } from "./pages/monitor-detail";
 import { MonitorsPage } from "./pages/monitors";
 import { OverviewPage } from "./pages/overview";
 import { PluginsPage } from "./pages/plugins";
 import { SettingsPage } from "./pages/settings";
+import { StatusPageEditorPage } from "./pages/status-page-editor";
+import { StatusPagesPage } from "./pages/status-pages";
 import { LoadingBlock } from "./components/states";
 import { Toaster } from "./components/ui/sonner";
 
@@ -33,6 +36,9 @@ function Routes({ session, onSession }: { session: Session; onSession: () => voi
       {route.name === "monitor" ? <MonitorDetailPage id={route.id} /> : null}
       {route.name === "channels" ? <ChannelsPage /> : null}
       {route.name === "plugins" ? <PluginsPage /> : null}
+      {route.name === "status-pages" ? <StatusPagesPage /> : null}
+      {route.name === "maintenance" ? <MaintenancePage /> : null}
+      {route.name === "status-page" ? <StatusPageEditorPage key={route.id} id={route.id} /> : null}
       {route.name === "settings" ? <SettingsPage /> : null}
     </AppShell>
   );

@@ -34,5 +34,21 @@ SELECT * FROM incidents WHERE resolved_at IS NULL ORDER BY started_at DESC;
 -- name: ListRecentIncidents :many
 SELECT * FROM incidents ORDER BY started_at DESC LIMIT ?;
 
+-- Every incident of a page's monitors that overlaps [from, to), newest first.
+-- name: ListIncidentsForMonitors :many
+SELECT * FROM incidents
+WHERE monitor_id IN (sqlc.slice('monitor_ids'))
+  AND started_at < ? AND (resolved_at IS NULL OR resolved_at > ?)
+ORDER BY started_at DESC
+LIMIT ?;
+
+-- One page of incident history, walking backwards from a cursor that is the
+-- started_at of the last row already seen.
+-- name: ListIncidentHistoryForMonitors :many
+SELECT * FROM incidents
+WHERE monitor_id IN (sqlc.slice('monitor_ids')) AND started_at < ?
+ORDER BY started_at DESC
+LIMIT ?;
+
 -- name: DeleteIncidentsBefore :execrows
 DELETE FROM incidents WHERE resolved_at IS NOT NULL AND resolved_at < ?;

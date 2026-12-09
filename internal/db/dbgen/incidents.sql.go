@@ -7,6 +7,7 @@ package dbgen
 
 import (
 	"context"
+	"strings"
 )
 
 const createIncident = `-- name: CreateIncident :execlastid
@@ -75,6 +76,64 @@ func (q *Queries) GetOpenIncident(ctx context.Context, arg GetOpenIncidentParams
 	return i, err
 }
 
+const listIncidentHistoryForMonitors = `-- name: ListIncidentHistoryForMonitors :many
+SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error FROM incidents
+WHERE monitor_id IN (/*SLICE:monitor_ids*/?) AND started_at < ?
+ORDER BY started_at DESC
+LIMIT ?
+`
+
+type ListIncidentHistoryForMonitorsParams struct {
+	MonitorIds []int64 `json:"monitor_ids"`
+	StartedAt  string  `json:"started_at"`
+	Limit      int64   `json:"limit"`
+}
+
+// One page of incident history, walking backwards from a cursor that is the
+// started_at of the last row already seen.
+func (q *Queries) ListIncidentHistoryForMonitors(ctx context.Context, arg ListIncidentHistoryForMonitorsParams) ([]Incident, error) {
+	query := listIncidentHistoryForMonitors
+	var queryParams []interface{}
+	if len(arg.MonitorIds) > 0 {
+		for _, v := range arg.MonitorIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:monitor_ids*/?", strings.Repeat(",?", len(arg.MonitorIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:monitor_ids*/?", "NULL", 1)
+	}
+	queryParams = append(queryParams, arg.StartedAt)
+	queryParams = append(queryParams, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Incident{}
+	for rows.Next() {
+		var i Incident
+		if err := rows.Scan(
+			&i.ID,
+			&i.MonitorID,
+			&i.ProbeID,
+			&i.StartedAt,
+			&i.ResolvedAt,
+			&i.ConsecutiveFailures,
+			&i.LastError,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIncidents = `-- name: ListIncidents :many
 SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error FROM incidents
 WHERE monitor_id = ?
@@ -89,6 +148,66 @@ type ListIncidentsParams struct {
 
 func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([]Incident, error) {
 	rows, err := q.db.QueryContext(ctx, listIncidents, arg.MonitorID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Incident{}
+	for rows.Next() {
+		var i Incident
+		if err := rows.Scan(
+			&i.ID,
+			&i.MonitorID,
+			&i.ProbeID,
+			&i.StartedAt,
+			&i.ResolvedAt,
+			&i.ConsecutiveFailures,
+			&i.LastError,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIncidentsForMonitors = `-- name: ListIncidentsForMonitors :many
+SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error FROM incidents
+WHERE monitor_id IN (/*SLICE:monitor_ids*/?)
+  AND started_at < ? AND (resolved_at IS NULL OR resolved_at > ?)
+ORDER BY started_at DESC
+LIMIT ?
+`
+
+type ListIncidentsForMonitorsParams struct {
+	MonitorIds []int64 `json:"monitor_ids"`
+	StartedAt  string  `json:"started_at"`
+	ResolvedAt *string `json:"resolved_at"`
+	Limit      int64   `json:"limit"`
+}
+
+// Every incident of a page's monitors that overlaps [from, to), newest first.
+func (q *Queries) ListIncidentsForMonitors(ctx context.Context, arg ListIncidentsForMonitorsParams) ([]Incident, error) {
+	query := listIncidentsForMonitors
+	var queryParams []interface{}
+	if len(arg.MonitorIds) > 0 {
+		for _, v := range arg.MonitorIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:monitor_ids*/?", strings.Repeat(",?", len(arg.MonitorIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:monitor_ids*/?", "NULL", 1)
+	}
+	queryParams = append(queryParams, arg.StartedAt)
+	queryParams = append(queryParams, arg.ResolvedAt)
+	queryParams = append(queryParams, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}

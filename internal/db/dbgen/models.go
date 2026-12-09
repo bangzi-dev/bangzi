@@ -5,18 +5,19 @@
 package dbgen
 
 type CheckResult struct {
-	ID         int64  `json:"id"`
-	MonitorID  int64  `json:"monitor_id"`
-	ProbeID    string `json:"probe_id"`
-	Ts         string `json:"ts"`
-	Ok         int64  `json:"ok"`
-	LatencyMs  *int64 `json:"latency_ms"`
-	StatusCode *int64 `json:"status_code"`
-	Message    string `json:"message"`
-	DnsMs      *int64 `json:"dns_ms"`
-	ConnectMs  *int64 `json:"connect_ms"`
-	TlsMs      *int64 `json:"tls_ms"`
-	TransferMs *int64 `json:"transfer_ms"`
+	ID           int64   `json:"id"`
+	MonitorID    int64   `json:"monitor_id"`
+	ProbeID      string  `json:"probe_id"`
+	Ts           string  `json:"ts"`
+	Ok           int64   `json:"ok"`
+	LatencyMs    *int64  `json:"latency_ms"`
+	StatusCode   *int64  `json:"status_code"`
+	Message      string  `json:"message"`
+	DnsMs        *int64  `json:"dns_ms"`
+	ConnectMs    *int64  `json:"connect_ms"`
+	TlsMs        *int64  `json:"tls_ms"`
+	TransferMs   *int64  `json:"transfer_ms"`
+	CertNotAfter *string `json:"cert_not_after"`
 }
 
 type ConfigSecret struct {
@@ -36,6 +37,34 @@ type Incident struct {
 	ResolvedAt          *string `json:"resolved_at"`
 	ConsecutiveFailures int64   `json:"consecutive_failures"`
 	LastError           string  `json:"last_error"`
+}
+
+type Maintenance struct {
+	ID          int64  `json:"id"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Strategy    string `json:"strategy"`
+	Active      int64  `json:"active"`
+	StartAt     string `json:"start_at"`
+	EndAt       string `json:"end_at"`
+	Timezone    string `json:"timezone"`
+	Recurrence  string `json:"recurrence"`
+	Weekdays    string `json:"weekdays"`
+	DayOfMonth  int64  `json:"day_of_month"`
+	WindowStart string `json:"window_start"`
+	WindowEnd   string `json:"window_end"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
+}
+
+type MaintenanceMonitor struct {
+	MaintenanceID int64 `json:"maintenance_id"`
+	MonitorID     int64 `json:"monitor_id"`
+}
+
+type MaintenanceStatusPage struct {
+	MaintenanceID int64 `json:"maintenance_id"`
+	StatusPageID  int64 `json:"status_page_id"`
 }
 
 type Monitor struct {
@@ -130,6 +159,73 @@ type Session struct {
 type Setting struct {
 	Key   string `json:"key"`
 	Value string `json:"value"`
+}
+
+type StatusPage struct {
+	ID                    int64  `json:"id"`
+	Slug                  string `json:"slug"`
+	Title                 string `json:"title"`
+	Description           string `json:"description"`
+	FooterText            string `json:"footer_text"`
+	Logo                  []byte `json:"logo"`
+	LogoMime              string `json:"logo_mime"`
+	ThemeID               string `json:"theme_id"`
+	ColorScheme           string `json:"color_scheme"`
+	Published             int64  `json:"published"`
+	SearchEngineIndex     int64  `json:"search_engine_index"`
+	PasswordHash          string `json:"password_hash"`
+	ShowTags              int64  `json:"show_tags"`
+	ShowPoweredBy         int64  `json:"show_powered_by"`
+	ShowCertificateExpiry int64  `json:"show_certificate_expiry"`
+	ShowOnlyLastHeartbeat int64  `json:"show_only_last_heartbeat"`
+	BarMode               string `json:"bar_mode"`
+	BarDays               int64  `json:"bar_days"`
+	ProbeScope            string `json:"probe_scope"`
+	AutoRefreshSec        int64  `json:"auto_refresh_sec"`
+	CustomCss             string `json:"custom_css"`
+	AnalyticsType         string `json:"analytics_type"`
+	AnalyticsID           string `json:"analytics_id"`
+	AnalyticsScriptUrl    string `json:"analytics_script_url"`
+	RssTitle              string `json:"rss_title"`
+	CreatedAt             string `json:"created_at"`
+	UpdatedAt             string `json:"updated_at"`
+}
+
+type StatusPageDomain struct {
+	ID           int64  `json:"id"`
+	StatusPageID int64  `json:"status_page_id"`
+	Domain       string `json:"domain"`
+}
+
+type StatusPageGroup struct {
+	ID           int64  `json:"id"`
+	StatusPageID int64  `json:"status_page_id"`
+	Name         string `json:"name"`
+	Weight       int64  `json:"weight"`
+	Visible      int64  `json:"visible"`
+}
+
+type StatusPageIncident struct {
+	ID           int64   `json:"id"`
+	StatusPageID int64   `json:"status_page_id"`
+	Title        string  `json:"title"`
+	Content      string  `json:"content"`
+	Style        string  `json:"style"`
+	Pinned       int64   `json:"pinned"`
+	Active       int64   `json:"active"`
+	StartedAt    string  `json:"started_at"`
+	EndedAt      *string `json:"ended_at"`
+	CreatedAt    string  `json:"created_at"`
+	UpdatedAt    string  `json:"updated_at"`
+}
+
+type StatusPageMonitor struct {
+	ID         int64  `json:"id"`
+	GroupID    int64  `json:"group_id"`
+	MonitorID  int64  `json:"monitor_id"`
+	Weight     int64  `json:"weight"`
+	CustomName string `json:"custom_name"`
+	LinkUrl    string `json:"link_url"`
 }
 
 type User struct {

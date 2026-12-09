@@ -1,4 +1,4 @@
-import { Activity, Bell, Languages, LayoutDashboard, LogOut, Moon, Plug, Settings, Sun } from "lucide-react";
+import { Activity, Bell, CalendarClock, Globe, Languages, LayoutDashboard, LogOut, Moon, Plug, Settings, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { BrandMark } from "@/components/brand";
 import { cn } from "@/lib/utils";
@@ -14,11 +14,14 @@ const NAV: ReadonlyArray<{ route: Route; label: TranslationKey; icon: typeof Act
   { route: { name: "monitors" }, label: "nav.monitors", icon: Activity },
   { route: { name: "channels" }, label: "nav.channels", icon: Bell },
   { route: { name: "plugins" }, label: "nav.plugins", icon: Plug },
+  { route: { name: "status-pages" }, label: "nav.statusPages", icon: Globe },
+  { route: { name: "maintenance" }, label: "nav.maintenance", icon: CalendarClock },
   { route: { name: "settings" }, label: "nav.settings", icon: Settings },
 ];
 
 function isActive(current: Route, target: Route): boolean {
   if (current.name === "monitor") return target.name === "monitors";
+  if (current.name === "status-page") return target.name === "status-pages";
   return current.name === target.name;
 }
 

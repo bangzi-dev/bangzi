@@ -6,30 +6,25 @@ import (
 	"strings"
 
 	"github.com/bangzi-dev/bangzi/internal/settings"
+	"github.com/bangzi-dev/bangzi/internal/statuspage"
 )
 
-// settingsView is the API shape of the settings. The status page password is
-// write-only: it is never echoed back, so reading it always yields "".
+// settingsView is the API shape of the settings.
 type settingsView struct {
-	PluginRegistry     string `json:"pluginRegistry"`
-	IndexURL           string `json:"indexUrl"`
-	RetentionDays      int    `json:"retentionDays"`
-	Timezone           string `json:"timezone"`
-	StatusPageEnabled  bool   `json:"statusPageEnabled"`
-	StatusPagePassword string `json:"statusPagePassword"`
-	AllowIndexing      bool   `json:"allowIndexing"`
-	ActiveTheme        string `json:"activeTheme"`
+	PluginRegistry string `json:"pluginRegistry"`
+	IndexURL       string `json:"indexUrl"`
+	RetentionDays  int    `json:"retentionDays"`
+	Timezone       string `json:"timezone"`
+	EntryPageSlug  string `json:"entryPageSlug"`
 }
 
 func toSettingsView(s settings.Settings) settingsView {
 	return settingsView{
-		PluginRegistry:    s.PluginRegistry,
-		IndexURL:          s.IndexURL,
-		RetentionDays:     s.RetentionDays,
-		Timezone:          s.Timezone,
-		StatusPageEnabled: s.StatusPageEnabled,
-		AllowIndexing:     s.AllowIndexing,
-		ActiveTheme:       s.ActiveTheme,
+		PluginRegistry: s.PluginRegistry,
+		IndexURL:       s.IndexURL,
+		RetentionDays:  s.RetentionDays,
+		Timezone:       s.Timezone,
+		EntryPageSlug:  s.EntryPageSlug,
 	}
 }
 
@@ -43,12 +38,6 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
-	current, err := settings.Load(r.Context(), s.deps.Store)
-	if err != nil {
-		writeStoreError(w, err, "settings")
-		return
-	}
-
 	var body settingsView
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -56,18 +45,11 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	next := settings.Settings{
-		PluginRegistry:    strings.TrimSpace(body.PluginRegistry),
-		IndexURL:          strings.TrimSpace(body.IndexURL),
-		RetentionDays:     body.RetentionDays,
-		Timezone:          strings.TrimSpace(body.Timezone),
-		StatusPageEnabled: body.StatusPageEnabled,
-		AllowIndexing:     body.AllowIndexing,
-		ActiveTheme:       strings.TrimSpace(body.ActiveTheme),
-		// An empty password on save means "keep the stored one".
-		StatusPagePassword: current.StatusPagePassword,
-	}
-	if body.StatusPagePassword != "" {
-		next.StatusPagePassword = body.StatusPagePassword
+		PluginRegistry: strings.TrimSpace(body.PluginRegistry),
+		IndexURL:       strings.TrimSpace(body.IndexURL),
+		RetentionDays:  body.RetentionDays,
+		Timezone:       strings.TrimSpace(body.Timezone),
+		EntryPageSlug:  strings.TrimSpace(body.EntryPageSlug),
 	}
 
 	if err := validateSettings(next); err != nil {
@@ -93,6 +75,9 @@ func validateSettings(s settings.Settings) error {
 	}
 	if s.Timezone == "" {
 		return fmt.Errorf("timezone is required")
+	}
+	if s.EntryPageSlug != "" && !statuspage.ValidSlug(s.EntryPageSlug) {
+		return fmt.Errorf("entryPageSlug is not a valid status page slug")
 	}
 	return nil
 }

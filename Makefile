@@ -44,10 +44,13 @@ export ADDR API DATA BIN PID LOG COOKIE ADMIN_USER ADMIN_PASS URL URLS DEV_PASSW
 # `make run ADDR=0.0.0.0:8080 DEV_PASSWORD=` to opt out of both conveniences.
 DEV_ENV := BANGZI_DEV_PASSWORD=$(DEV_PASSWORD) BANGZI_DEV_AUTOLOGIN=$(DEV_AUTOLOGIN)
 
-.PHONY: help web embed build probe check ci image run run-bg stop stop-all market-index market-failures
+.PHONY: help web embed build probe check ci image run run-bg stop stop-all market-index market-failures sqlc
 
 help: ## List the available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9_-]+:.*## / {printf "  %-17s %s\n", $$1, $$2}' Makefile
+
+sqlc: ## Regenerate the database queries from internal/db/queries
+	sqlc generate
 
 web: ## Build the SPA into web/dist
 	cd web && bun run build

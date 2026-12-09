@@ -139,7 +139,9 @@ type Dependencies struct {
 	// ConfigChanged is called after a monitor changes so open probe streams can
 	// be told to re-read their assignment.
 	ConfigChanged func()
-	// StatusPage renders the public status page; nil disables the routes.
+	// StatusPage renders the public status pages; nil disables the routes.
+	// When it also implements StatusPageHost, a request whose host is a
+	// configured custom domain is answered by it instead of the console.
 	StatusPage http.Handler
 	// WebUI serves the embedded single-page app; nil serves a placeholder.
 	WebUI http.Handler
@@ -153,6 +155,14 @@ type Dependencies struct {
 	// which is how the development listener skips the login screen. Zero disables
 	// it, and config refuses the flag on an address other machines can reach.
 	DevAutoLogin int64
+}
+
+// StatusPageHost is implemented by a status page handler that can also answer
+// for a custom domain.
+type StatusPageHost interface {
+	http.Handler
+	// DomainSlug returns the slug of the page served on a host.
+	DomainSlug(ctx context.Context, host string) (string, bool)
 }
 
 // Server owns the HTTP routing table.
@@ -174,8 +184,44 @@ func New(deps Dependencies) *Server {
 // Handler returns the fully wrapped HTTP handler.
 func (s *Server) Handler() http.Handler {
 	var handler http.Handler = s.mux
+	handler = s.withStatusPageDomains(handler)
 	handler = s.deps.Sessions.LoadAndSave(handler)
 	return handler
+}
+
+// withStatusPageDomains answers a request that arrives on a custom domain with
+// the status page configured for it, whatever path it asked for. Everything
+// else falls through to the console.
+func (s *Server) withStatusPageDomains(next http.Handler) http.Handler {
+	pages, ok := s.deps.StatusPage.(StatusPageHost)
+	if !ok {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The health check is how a container behind a custom domain stays up.
+		if r.URL.Path == "/healthz" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		slug, ok := pages.DomainSlug(r.Context(), hostWithoutPort(r.Host))
+		if !ok {
+			next.ServeHTTP(w, r)
+			return
+		}
+		clone := r.Clone(r.Context())
+		clone.URL.Path = "/status/" + slug
+		if r.URL.Path != "" && r.URL.Path != "/" {
+			clone.URL.Path += r.URL.Path
+		}
+		pages.ServeHTTP(w, clone)
+	})
+}
+
+func hostWithoutPort(host string) string {
+	if idx := strings.LastIndex(host, ":"); idx > 0 && !strings.Contains(host[idx:], "]") {
+		return host[:idx]
+	}
+	return host
 }
 
 func (s *Server) routes() {
@@ -231,6 +277,26 @@ func (s *Server) routes() {
 	m.Handle("POST /api/v1/probes", s.authenticated(s.handleRegisterProbe))
 	m.Handle("DELETE /api/v1/probes/{id}", s.authenticated(s.handleDeleteProbe))
 
+	m.Handle("GET /api/v1/status-pages", s.authenticated(s.handleListStatusPages))
+	m.Handle("POST /api/v1/status-pages", s.authenticated(s.handleCreateStatusPage))
+	m.Handle("GET /api/v1/status-pages/{id}", s.authenticated(s.handleGetStatusPage))
+	m.Handle("PUT /api/v1/status-pages/{id}", s.authenticated(s.handleUpdateStatusPage))
+	m.Handle("DELETE /api/v1/status-pages/{id}", s.authenticated(s.handleDeleteStatusPage))
+	m.Handle("GET /api/v1/status-pages/{id}/logo", s.authenticated(s.handleGetStatusPageLogo))
+	m.Handle("POST /api/v1/status-pages/{id}/logo", s.authenticated(s.handleUploadStatusPageLogo))
+	m.Handle("DELETE /api/v1/status-pages/{id}/logo", s.authenticated(s.handleDeleteStatusPageLogo))
+
+	m.Handle("GET /api/v1/status-pages/{id}/incidents", s.authenticated(s.handleListAnnouncements))
+	m.Handle("POST /api/v1/status-pages/{id}/incidents", s.authenticated(s.handleCreateAnnouncement))
+	m.Handle("PUT /api/v1/status-pages/{id}/incidents/{incidentID}", s.authenticated(s.handleUpdateAnnouncement))
+	m.Handle("DELETE /api/v1/status-pages/{id}/incidents/{incidentID}", s.authenticated(s.handleDeleteAnnouncement))
+
+	m.Handle("GET /api/v1/maintenances", s.authenticated(s.handleListMaintenances))
+	m.Handle("POST /api/v1/maintenances", s.authenticated(s.handleCreateMaintenance))
+	m.Handle("GET /api/v1/maintenances/{id}", s.authenticated(s.handleGetMaintenance))
+	m.Handle("PUT /api/v1/maintenances/{id}", s.authenticated(s.handleUpdateMaintenance))
+	m.Handle("DELETE /api/v1/maintenances/{id}", s.authenticated(s.handleDeleteMaintenance))
+
 	m.HandleFunc("POST /push/{token}", s.handlePush)
 	m.HandleFunc("GET /push/{token}", s.handlePush)
 
@@ -259,7 +325,7 @@ func (s *Server) authenticated(next http.HandlerFunc) http.Handler {
 }
 
 func (s *Server) currentUserID(ctx context.Context) int64 {
-	if id := s.deps.Sessions.GetInt64(ctx, sessionUserIDKey); id != 0 {
+	if id := s.deps.Sessions.GetInt64(ctx, SessionUserIDKey); id != 0 {
 		return id
 	}
 	// The development listener has no login screen to get past, so an anonymous
@@ -326,10 +392,15 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 }
 
 func pathID(r *http.Request) (int64, error) {
-	raw := r.PathValue("id")
+	return pathIDValue(r, "id")
+}
+
+// pathIDValue reads a positive integer path parameter by name.
+func pathIDValue(r *http.Request, name string) (int64, error) {
+	raw := r.PathValue(name)
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || id <= 0 {
-		return 0, fmt.Errorf("invalid id %q", raw)
+		return 0, fmt.Errorf("invalid %s %q", name, raw)
 	}
 	return id, nil
 }

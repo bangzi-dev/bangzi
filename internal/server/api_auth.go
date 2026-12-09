@@ -8,7 +8,11 @@ import (
 )
 
 const (
-	sessionUserIDKey   = "user_id"
+	// SessionUserIDKey is the session key holding the signed-in administrator.
+	// It is exported so the status page renderer can tell an administrator
+	// previewing an unpublished page from an anonymous visitor.
+	SessionUserIDKey = "user_id"
+
 	sessionUsernameKey = "username"
 )
 
@@ -168,7 +172,7 @@ func (s *Server) startSession(r *http.Request, userID int64, username string) {
 	if err := s.deps.Sessions.RenewToken(ctx); err != nil {
 		s.deps.Logger.Error("renew session token", "error", err)
 	}
-	s.deps.Sessions.Put(ctx, sessionUserIDKey, userID)
+	s.deps.Sessions.Put(ctx, SessionUserIDKey, userID)
 	s.deps.Sessions.Put(ctx, sessionUsernameKey, username)
 }
 
