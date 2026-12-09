@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/bangzi-dev/bangzi/internal/checker"
 	"github.com/bangzi-dev/bangzi/internal/model"
@@ -54,5 +55,45 @@ func TestMaintenanceSuppressesNotifications(t *testing.T) {
 	}
 	if got := len(sink.snapshot()); got != 1 {
 		t.Fatalf("a recovery outside a window must notify, got %d events", got)
+	}
+}
+
+// A window silences the announcement, so it must not also spend the band: after
+// the window the operator still has to hear about the certificate.
+func TestWarningBandSurvivesAMaintenanceWindow(t *testing.T) {
+	ctx := context.Background()
+	_, st, sink, monitor := newHarness(t, []checker.Result{ok()}, 1)
+
+	window, err := st.CreateMaintenance(ctx, model.Maintenance{
+		Title: "Upgrade", Strategy: model.MaintenanceManual, Active: true, Timezone: "UTC",
+		MonitorIDs: []int64{monitor.ID},
+	})
+	if err != nil {
+		t.Fatalf("create maintenance: %v", err)
+	}
+
+	expires := time.Now().UTC().AddDate(0, 0, 28)
+	outcome := model.CheckOutcome{
+		OK: true, LatencyMs: 5,
+		Warning: "http: TLS certificate expires in 28 day(s)", WarningKind: model.WarningCert,
+		WarningExpiresAt: &expires, WarningBand: 30, CertNotAfter: &expires,
+	}
+	sched := New(st, fakeRegistry{impl: &scriptedChecker{results: []checker.Result{ok()}}}, sink, nil, Options{Maintenance: st})
+	if err := sched.ProcessResultAt(ctx, monitor, model.LocalProbeID, outcome, time.Now().UTC()); err != nil {
+		t.Fatalf("ProcessResultAt: %v", err)
+	}
+	if got := len(sink.snapshot()); got != 0 {
+		t.Fatalf("a maintenance window must suppress the warning, got %d events", got)
+	}
+
+	window.Active = false
+	if _, err := st.UpdateMaintenance(ctx, window); err != nil {
+		t.Fatalf("update maintenance: %v", err)
+	}
+	if err := sched.ProcessResultAt(ctx, monitor, model.LocalProbeID, outcome, time.Now().UTC().Add(time.Minute)); err != nil {
+		t.Fatalf("ProcessResultAt: %v", err)
+	}
+	if got := len(sink.snapshot()); got != 1 {
+		t.Fatalf("the band must still be announced after the window, got %d events", got)
 	}
 }

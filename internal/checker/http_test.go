@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bangzi-dev/bangzi/internal/model"
 )
 
 func httpCheck(t *testing.T, url string, opts map[string]any, timeout time.Duration) Result {
@@ -178,8 +180,14 @@ func TestHTTPCertExpiryIsAWarning(t *testing.T) {
 	if !strings.Contains(res.Warning, "certificate") || !strings.Contains(res.Warning, "day") {
 		t.Fatalf("warning %q should state the remaining days", res.Warning)
 	}
-	if res.CertNotAfter == nil {
+	if res.CertNotAfter == nil || res.WarningExpiresAt == nil {
 		t.Fatal("the warning should carry the expiry it is about")
+	}
+	if res.WarningKind != model.WarningCert {
+		t.Errorf("warning kind = %q, want %q", res.WarningKind, model.WarningCert)
+	}
+	if res.WarningBand == 0 {
+		t.Error("an announcement band should be chosen for a certificate inside the threshold")
 	}
 
 	res = httpCheck(t, srv.URL, map[string]any{"insecureSkipVerify": true, "certExpiryDays": 1}, 2*time.Second)
@@ -188,6 +196,9 @@ func TestHTTPCertExpiryIsAWarning(t *testing.T) {
 	}
 	if res.Warning != "" {
 		t.Fatalf("a certificate outside the threshold must not warn, got %q", res.Warning)
+	}
+	if res.WarningBand != 0 || res.WarningExpiresAt != nil {
+		t.Errorf("nothing should be announced outside the threshold, got band %d expiry %v", res.WarningBand, res.WarningExpiresAt)
 	}
 }
 

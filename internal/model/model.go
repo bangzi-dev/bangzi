@@ -66,9 +66,6 @@ type MonitorState struct {
 	LastMessage         string        `json:"lastMessage,omitempty"`
 	// UpSince is when the monitor last became up at this probe, nil while it is down.
 	UpSince *time.Time `json:"upSince,omitempty"`
-	// CertWarnedAt is when this probe last reported that the certificate is
-	// about to expire, so the standing warning is not repeated every check.
-	CertWarnedAt *time.Time `json:"certWarnedAt,omitempty"`
 }
 
 // CheckPhases splits an HTTP check into its phases. Every field is optional:
@@ -186,8 +183,11 @@ const (
 	// within the monitor's threshold. The check itself stays up: an expiring
 	// certificate is a warning, not an outage.
 	EventCertExpiring EventType = "cert-expiring"
-	EventRecovered    EventType = "recovered"
-	EventTest         EventType = "test"
+	// EventDomainExpiring is the same standing condition for a domain
+	// registration that runs out.
+	EventDomainExpiring EventType = "domain-expiring"
+	EventRecovered      EventType = "recovered"
+	EventTest           EventType = "test"
 )
 
 // Event is the notification payload passed to notifier plugins.
@@ -244,6 +244,15 @@ type CheckOutcome struct {
 	// Warning reports a condition that does not fail the check, such as a
 	// certificate that expires within the configured threshold.
 	Warning string `json:"warning,omitempty"`
+	// WarningKind names what the warning is about, so the host announces it
+	// once per condition rather than once per probe.
+	WarningKind string `json:"warningKind,omitempty"`
+	// WarningExpiresAt is the instant the condition is about: the certificate
+	// or the domain registration.
+	WarningExpiresAt *time.Time `json:"warningExpiresAt,omitempty"`
+	// WarningBand is the day band the remaining time has fallen into. Each band
+	// is announced once.
+	WarningBand int `json:"warningBand,omitempty"`
 }
 
 // ErrCheckNotPerformed marks a failed check that produced no verdict about the

@@ -40,6 +40,11 @@ type Result struct {
 	// Warning is a condition the check found without failing: a certificate
 	// that expires soon, for instance. Empty when there is nothing to say.
 	Warning string
+	// WarningKind, WarningExpiresAt and WarningBand describe the condition so
+	// the host can announce it once per band instead of once per check.
+	WarningKind      string
+	WarningExpiresAt *time.Time
+	WarningBand      int
 }
 
 // Checker executes one kind of check. It must never panic and must always

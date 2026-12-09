@@ -235,7 +235,7 @@ func (httpChecker) Check(ctx context.Context, req Request) Result {
 	// correctly, and turning that into an outage would page somebody about a
 	// service that is up.
 	result := success(start, latency, &code)
-	result.Warning = certWarning(resp, opts.CertExpiryDays)
+	applyCertWarning(&result, resp, opts.CertExpiryDays)
 	return withCert(withPhases(result, phases), resp)
 }
 
@@ -258,16 +258,30 @@ func checkJSONPath(raw []byte, opts httpOptions) string {
 	return ""
 }
 
+// applyCertWarning records a certificate that expires within the configured
+// threshold, as a message a human can act on plus the condition the host
+// announces once.
+func applyCertWarning(result *Result, resp *http.Response, certExpiryDays int) {
+	warning, notAfter, ok := certWarning(resp, certExpiryDays)
+	if !ok {
+		return
+	}
+	result.Warning = warning
+	result.WarningKind = model.WarningCert
+	result.WarningExpiresAt = &notAfter
+	result.WarningBand = model.WarningBand(int(time.Until(notAfter).Hours()/24), certExpiryDays)
+}
+
 // certWarning reports a certificate that expires within the configured
-// threshold, as a message a human can act on.
-func certWarning(resp *http.Response, certExpiryDays int) string {
+// threshold, along with the expiry it is about.
+func certWarning(resp *http.Response, certExpiryDays int) (string, time.Time, bool) {
 	if certExpiryDays <= 0 || resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 {
-		return ""
+		return "", time.Time{}, false
 	}
 	notAfter := resp.TLS.PeerCertificates[0].NotAfter
 	remaining := time.Until(notAfter)
 	if remaining >= time.Duration(certExpiryDays)*24*time.Hour {
-		return ""
+		return "", time.Time{}, false
 	}
-	return fmt.Sprintf("http: TLS certificate expires in %d day(s), below the %d day threshold", int(remaining.Hours()/24), certExpiryDays)
+	return fmt.Sprintf("http: TLS certificate expires in %d day(s), below the %d day threshold", int(remaining.Hours()/24), certExpiryDays), notAfter, true
 }

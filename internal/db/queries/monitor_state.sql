@@ -1,16 +1,15 @@
 -- name: UpsertMonitorState :exec
 INSERT INTO monitor_state (
     monitor_id, probe_id, status, consecutive_failures,
-    last_check_at, last_latency_ms, last_message, up_since, cert_warned_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    last_check_at, last_latency_ms, last_message, up_since
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (monitor_id, probe_id) DO UPDATE SET
     status = excluded.status,
     consecutive_failures = excluded.consecutive_failures,
     last_check_at = excluded.last_check_at,
     last_latency_ms = excluded.last_latency_ms,
     last_message = excluded.last_message,
-    up_since = excluded.up_since,
-    cert_warned_at = excluded.cert_warned_at;
+    up_since = excluded.up_since;
 
 -- name: GetMonitorState :one
 SELECT * FROM monitor_state WHERE monitor_id = ? AND probe_id = ?;

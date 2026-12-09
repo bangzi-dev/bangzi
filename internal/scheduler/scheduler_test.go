@@ -490,32 +490,33 @@ func TestLocalMonitorStillRuns(t *testing.T) {
 }
 
 // An expiring certificate is a standing condition: the monitor stays up, the
-// operator is told, and the same news is not repeated on every check.
-func TestCertWarningAlertsOnceADayAndStaysUp(t *testing.T) {
+// operator is told when it enters a band, and twice is once too often.
+func TestCertWarningIsAnnouncedOncePerBand(t *testing.T) {
 	ctx := context.Background()
-	warn := checker.Result{
-		OK: true, LatencyMs: 8,
-		Message:      "",
-		Warning:      "http: TLS certificate expires in 12 day(s), below the 30 day threshold",
-		CertNotAfter: timePtr(time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC)),
+	sched, st, sink, m := newHarness(t, []checker.Result{ok()}, 1)
+
+	expires := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC)
+	warning := func(band int, notAfter time.Time) model.CheckOutcome {
+		return model.CheckOutcome{
+			OK: true, LatencyMs: 8,
+			Warning:          "http: TLS certificate expires in 28 day(s), below the 30 day threshold",
+			WarningKind:      model.WarningCert,
+			WarningExpiresAt: &notAfter,
+			WarningBand:      band,
+			CertNotAfter:     &notAfter,
+		}
 	}
-	sched, st, sink, m := newHarness(t, []checker.Result{warn}, 1)
 
-	now := time.Date(2026, 1, 8, 10, 0, 0, 0, time.UTC)
-	sched.now = func() time.Time { return now }
-
-	if err := sched.TriggerNow(ctx, m.ID); err != nil {
-		t.Fatalf("TriggerNow: %v", err)
+	if err := sched.ProcessResultAt(ctx, m, model.LocalProbeID, warning(30, expires), at); err != nil {
+		t.Fatalf("ProcessResultAt: %v", err)
 	}
 	events := sink.snapshot()
-	if len(events) != 1 {
-		t.Fatalf("expected one certificate warning, got %d events", len(events))
-	}
-	if events[0].Type != model.EventCertExpiring {
-		t.Errorf("event type = %s, want %s", events[0].Type, model.EventCertExpiring)
+	if len(events) != 1 || events[0].Type != model.EventCertExpiring {
+		t.Fatalf("expected one certificate event, got %+v", events)
 	}
 	if events[0].Check.Warning == "" || events[0].Check.CertNotAfter == nil {
-		t.Errorf("event should carry the warning and the expiry, got %+v", events[0].Check)
+		t.Errorf("the event should carry the warning and the expiry, got %+v", events[0].Check)
 	}
 
 	state, err := st.GetMonitorState(ctx, m.ID, model.LocalProbeID)
@@ -525,26 +526,70 @@ func TestCertWarningAlertsOnceADayAndStaysUp(t *testing.T) {
 	if state.Status != model.StatusUp {
 		t.Errorf("an expiring certificate must not take the monitor down, state = %s", state.Status)
 	}
-	if state.LastMessage != warn.Warning {
+	if state.LastMessage != warning(30, expires).Warning {
 		t.Errorf("last message = %q, want the warning next to a green monitor", state.LastMessage)
 	}
 
-	// The condition has not gone away, but it is not news either.
-	now = now.Add(6 * time.Hour)
-	if err := sched.TriggerNow(ctx, m.ID); err != nil {
-		t.Fatalf("TriggerNow: %v", err)
+	// The same band is the same news, however many checks report it and from
+	// however many probes.
+	later := at.Add(6 * time.Hour)
+	for _, probe := range []string{model.LocalProbeID, "probe-a", "probe-b"} {
+		if err := sched.ProcessResultAt(ctx, m, probe, warning(30, expires), later); err != nil {
+			t.Fatalf("ProcessResultAt(%s): %v", probe, err)
+		}
 	}
 	if got := len(sink.snapshot()); got != 1 {
-		t.Fatalf("expected the warning to stay at one for the day, got %d", got)
+		t.Fatalf("the same band must be announced once, got %d events", got)
 	}
 
-	// A day later it is worth repeating.
-	now = now.Add(20 * time.Hour)
-	if err := sched.TriggerNow(ctx, m.ID); err != nil {
-		t.Fatalf("TriggerNow: %v", err)
+	// A tighter band is news again, a wider one is not.
+	if err := sched.ProcessResultAt(ctx, m, "probe-a", warning(14, expires), later.Add(time.Hour)); err != nil {
+		t.Fatalf("ProcessResultAt: %v", err)
 	}
 	if got := len(sink.snapshot()); got != 2 {
-		t.Fatalf("expected the warning to repeat after a day, got %d events", got)
+		t.Fatalf("crossing into a tighter band must be announced, got %d events", got)
+	}
+	if err := sched.ProcessResultAt(ctx, m, "probe-b", warning(30, expires), later.Add(2*time.Hour)); err != nil {
+		t.Fatalf("ProcessResultAt: %v", err)
+	}
+	if got := len(sink.snapshot()); got != 2 {
+		t.Fatalf("a wider band must not re-announce, got %d events", got)
+	}
+
+	// A renewed certificate is a new subject, so the next expiry warns again.
+	renewed := expires.AddDate(1, 0, 0)
+	if err := sched.ProcessResultAt(ctx, m, model.LocalProbeID, warning(30, renewed), later.Add(3*time.Hour)); err != nil {
+		t.Fatalf("ProcessResultAt: %v", err)
+	}
+	if got := len(sink.snapshot()); got != 3 {
+		t.Fatalf("a renewal must re-arm the warning, got %d events", got)
+	}
+}
+
+// The watermark lives in the database, so a restarted host does not repeat a
+// warning it already sent.
+func TestCertWarningSurvivesARestart(t *testing.T) {
+	ctx := context.Background()
+	sched, st, sink, m := newHarness(t, []checker.Result{ok()}, 1)
+
+	expires := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC)
+	outcome := model.CheckOutcome{
+		OK: true, LatencyMs: 8,
+		Warning: "http: TLS certificate expires in 28 day(s)", WarningKind: model.WarningCert,
+		WarningExpiresAt: &expires, WarningBand: 30, CertNotAfter: &expires,
+	}
+	if err := sched.ProcessResultAt(ctx, m, model.LocalProbeID, outcome, at); err != nil {
+		t.Fatalf("ProcessResultAt: %v", err)
+	}
+
+	// A new scheduler over the same store stands in for a restarted host.
+	restarted := New(st, fakeRegistry{impl: &scriptedChecker{results: []checker.Result{ok()}}}, sink, nil, Options{})
+	if err := restarted.ProcessResultAt(ctx, m, model.LocalProbeID, outcome, at.Add(time.Minute)); err != nil {
+		t.Fatalf("ProcessResultAt: %v", err)
+	}
+	if got := len(sink.snapshot()); got != 1 {
+		t.Fatalf("a restart must not repeat an announcement, got %d events", got)
 	}
 }
 
