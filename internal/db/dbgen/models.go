@@ -104,6 +104,7 @@ type MonitorState struct {
 	LastLatencyMs       *int64  `json:"last_latency_ms"`
 	LastMessage         string  `json:"last_message"`
 	UpSince             *string `json:"up_since"`
+	CertWarnedAt        *string `json:"cert_warned_at"`
 }
 
 type NotificationChannel struct {

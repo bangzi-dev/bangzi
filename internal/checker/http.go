@@ -231,10 +231,12 @@ func (httpChecker) Check(ctx context.Context, req Request) Result {
 			return withCert(withPhases(failure(start, latency, &code, "%s", msg), phases), resp)
 		}
 	}
-	if msg := checkCertExpiry(resp, opts.CertExpiryDays); msg != "" {
-		return withCert(withPhases(failure(start, latency, &code, "%s", msg), phases), resp)
-	}
-	return withCert(withPhases(success(start, latency, &code), phases), resp)
+	// An expiring certificate is a warning, not a failure: the site answers
+	// correctly, and turning that into an outage would page somebody about a
+	// service that is up.
+	result := success(start, latency, &code)
+	result.Warning = certWarning(resp, opts.CertExpiryDays)
+	return withCert(withPhases(result, phases), resp)
 }
 
 func checkJSONPath(raw []byte, opts httpOptions) string {
@@ -256,7 +258,9 @@ func checkJSONPath(raw []byte, opts httpOptions) string {
 	return ""
 }
 
-func checkCertExpiry(resp *http.Response, certExpiryDays int) string {
+// certWarning reports a certificate that expires within the configured
+// threshold, as a message a human can act on.
+func certWarning(resp *http.Response, certExpiryDays int) string {
 	if certExpiryDays <= 0 || resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 {
 		return ""
 	}

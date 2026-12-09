@@ -37,6 +37,9 @@ type Result struct {
 	// CertNotAfter is when the leaf certificate of an HTTPS target expires,
 	// which the status page shows without having to make its own connection.
 	CertNotAfter *time.Time
+	// Warning is a condition the check found without failing: a certificate
+	// that expires soon, for instance. Empty when there is nothing to say.
+	Warning string
 }
 
 // Checker executes one kind of check. It must never panic and must always

@@ -494,6 +494,7 @@ func (s *Store) UpsertMonitorState(ctx context.Context, st model.MonitorState) e
 		LastLatencyMs:       st.LastLatencyMs,
 		LastMessage:         st.LastMessage,
 		UpSince:             fmtTimePtr(st.UpSince),
+		CertWarnedAt:        fmtTimePtr(st.CertWarnedAt),
 	})
 }
 
@@ -586,6 +587,7 @@ func monitorStateFromRow(row dbgen.MonitorState) model.MonitorState {
 		LastLatencyMs:       row.LastLatencyMs,
 		LastMessage:         row.LastMessage,
 		UpSince:             parseTimePtr(row.UpSince),
+		CertWarnedAt:        parseTimePtr(row.CertWarnedAt),
 	}
 }
 
