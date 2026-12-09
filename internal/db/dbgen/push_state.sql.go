@@ -9,15 +9,6 @@ import (
 	"context"
 )
 
-const deletePushState = `-- name: DeletePushState :exec
-DELETE FROM push_state WHERE monitor_id = ?
-`
-
-func (q *Queries) DeletePushState(ctx context.Context, monitorID int64) error {
-	_, err := q.db.ExecContext(ctx, deletePushState, monitorID)
-	return err
-}
-
 const getPushState = `-- name: GetPushState :one
 SELECT monitor_id, last_ping_at, last_ping_source FROM push_state WHERE monitor_id = ?
 `

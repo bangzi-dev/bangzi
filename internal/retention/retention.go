@@ -12,6 +12,10 @@ import (
 	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
+// batchPause is the gap between two pruning batches. It is short enough that a
+// large backlog still goes away in seconds and long enough for queued inserts.
+const batchPause = 10 * time.Millisecond
+
 // Cleaner deletes rows older than the configured retention period.
 type Cleaner struct {
 	store  *store.Store
@@ -52,7 +56,7 @@ func (c *Cleaner) RunOnce(ctx context.Context) error {
 	}
 	cutoff := time.Now().UTC().AddDate(0, 0, -cfg.RetentionDays)
 
-	results, err := c.store.DeleteCheckResultsBefore(ctx, cutoff)
+	results, err := c.pruneResults(ctx, cutoff)
 	if err != nil {
 		return fmt.Errorf("prune check results: %w", err)
 	}
@@ -61,9 +65,35 @@ func (c *Cleaner) RunOnce(ctx context.Context) error {
 		return fmt.Errorf("prune incidents: %w", err)
 	}
 	if results > 0 || incidents > 0 {
+		// The deleted pages still occupy the write-ahead log, which is what
+		// makes the data directory shrink again after a first big sweep.
+		if err := c.store.CheckpointWAL(ctx); err != nil {
+			c.logger.Warn("checkpoint after retention sweep", "error", err)
+		}
 		c.logger.Info("retention sweep complete",
 			"cutoff", cutoff.Format(time.RFC3339),
 			"checkResults", results, "incidents", incidents)
 	}
 	return nil
+}
+
+// pruneResults removes old results in batches, pausing between them so that
+// inserts queued behind the single SQLite writer get through.
+func (c *Cleaner) pruneResults(ctx context.Context, cutoff time.Time) (int64, error) {
+	var total int64
+	for {
+		removed, err := c.store.DeleteCheckResultsBatch(ctx, cutoff, store.CheckResultDeleteBatch)
+		if err != nil {
+			return total, err
+		}
+		total += removed
+		if removed < store.CheckResultDeleteBatch {
+			return total, nil
+		}
+		select {
+		case <-ctx.Done():
+			return total, ctx.Err()
+		case <-time.After(batchPause):
+		}
+	}
 }

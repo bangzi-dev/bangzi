@@ -9,7 +9,7 @@ import (
 )
 
 func TestValidateAcceptsAnIcon(t *testing.T) {
-	for _, icon := range []string{"logo.svg", "logo.png", "assets/icon.webp", "assets/branding/logo.jpeg"} {
+	for _, icon := range []string{"icon.svg", "icon.png", "logo.svg", "logo.png", "assets/icon.webp", "assets/branding/logo.jpeg"} {
 		m := notifier()
 		m.Icon = icon
 		if err := m.Validate(); err != nil {
@@ -67,6 +67,36 @@ func TestIconFilePrefersTheDeclaredPath(t *testing.T) {
 	}
 	if contentType != "image/png" {
 		t.Errorf("content type = %q, want image/png", contentType)
+	}
+}
+
+func TestIconFileFallsBackToTheRootIcon(t *testing.T) {
+	dir := t.TempDir()
+	writeIconFile(t, dir, "icon.png", "raster")
+
+	payload, contentType, err := IconFile(dir, "")
+	if err != nil {
+		t.Fatalf("IconFile: %v", err)
+	}
+	if string(payload) != "raster" {
+		t.Errorf("payload = %q, want the root icon", payload)
+	}
+	if contentType != "image/png" {
+		t.Errorf("content type = %q, want image/png", contentType)
+	}
+}
+
+func TestIconFilePrefersIconOverLegacyLogo(t *testing.T) {
+	dir := t.TempDir()
+	writeIconFile(t, dir, "logo.svg", "legacy")
+	writeIconFile(t, dir, "icon.svg", "current")
+
+	payload, _, err := IconFile(dir, "")
+	if err != nil {
+		t.Fatalf("IconFile: %v", err)
+	}
+	if string(payload) != "current" {
+		t.Errorf("payload = %q, want icon.svg ahead of the legacy logo.svg", payload)
 	}
 }
 

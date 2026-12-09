@@ -145,17 +145,18 @@ func (s *Store) ListActiveMaintenances(ctx context.Context, at time.Time) ([]mod
 	return out, nil
 }
 
-// MonitorUnderMaintenance reports whether a monitor is inside a running window.
+// MonitorUnderMaintenance reports whether a monitor is inside a running
+// window. The links narrow the set to the windows that actually cover the
+// monitor; whether one is running depends on the recurrence and can only be
+// decided in Go, so the rows are read and evaluated here.
 func (s *Store) MonitorUnderMaintenance(ctx context.Context, monitorID int64, at time.Time) (bool, error) {
-	active, err := s.ListActiveMaintenances(ctx, at)
+	rows, err := s.queries.ListActiveMaintenancesForMonitor(ctx, monitorID)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("list maintenance windows for monitor %d: %w", monitorID, err)
 	}
-	for _, maintenance := range active {
-		for _, id := range maintenance.MonitorIDs {
-			if id == monitorID {
-				return true, nil
-			}
+	for _, row := range rows {
+		if maintenanceFromRow(row).Covers(at) {
+			return true, nil
 		}
 	}
 	return false, nil

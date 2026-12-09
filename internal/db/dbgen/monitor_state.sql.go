@@ -7,16 +7,8 @@ package dbgen
 
 import (
 	"context"
+	"strings"
 )
-
-const deleteMonitorState = `-- name: DeleteMonitorState :exec
-DELETE FROM monitor_state WHERE monitor_id = ?
-`
-
-func (q *Queries) DeleteMonitorState(ctx context.Context, monitorID int64) error {
-	_, err := q.db.ExecContext(ctx, deleteMonitorState, monitorID)
-	return err
-}
 
 const getMonitorState = `-- name: GetMonitorState :one
 SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message, up_since FROM monitor_state WHERE monitor_id = ? AND probe_id = ?
@@ -85,6 +77,52 @@ SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_l
 
 func (q *Queries) ListMonitorStatesForMonitor(ctx context.Context, monitorID int64) ([]MonitorState, error) {
 	rows, err := q.db.QueryContext(ctx, listMonitorStatesForMonitor, monitorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MonitorState{}
+	for rows.Next() {
+		var i MonitorState
+		if err := rows.Scan(
+			&i.MonitorID,
+			&i.ProbeID,
+			&i.Status,
+			&i.ConsecutiveFailures,
+			&i.LastCheckAt,
+			&i.LastLatencyMs,
+			&i.LastMessage,
+			&i.UpSince,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMonitorStatesForMonitors = `-- name: ListMonitorStatesForMonitors :many
+SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message, up_since FROM monitor_state WHERE monitor_id IN (/*SLICE:monitor_ids*/?) ORDER BY monitor_id, probe_id
+`
+
+func (q *Queries) ListMonitorStatesForMonitors(ctx context.Context, monitorIds []int64) ([]MonitorState, error) {
+	query := listMonitorStatesForMonitors
+	var queryParams []interface{}
+	if len(monitorIds) > 0 {
+		for _, v := range monitorIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:monitor_ids*/?", strings.Repeat(",?", len(monitorIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:monitor_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}

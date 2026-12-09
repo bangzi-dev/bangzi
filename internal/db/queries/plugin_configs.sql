@@ -10,6 +10,3 @@ SELECT key, value FROM plugin_configs WHERE plugin_id = ? ORDER BY key;
 
 -- name: DeletePluginConfigs :exec
 DELETE FROM plugin_configs WHERE plugin_id = ?;
-
--- name: DeletePluginConfig :exec
-DELETE FROM plugin_configs WHERE plugin_id = ? AND key = ?;

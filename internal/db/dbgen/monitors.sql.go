@@ -7,6 +7,7 @@ package dbgen
 
 import (
 	"context"
+	"strings"
 )
 
 const countMonitors = `-- name: CountMonitors :one
@@ -185,6 +186,60 @@ SELECT id, name, kind, plugin_id, target, config_json, interval_sec, timeout_sec
 
 func (q *Queries) ListMonitors(ctx context.Context) ([]Monitor, error) {
 	rows, err := q.db.QueryContext(ctx, listMonitors)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Monitor{}
+	for rows.Next() {
+		var i Monitor
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.PluginID,
+			&i.Target,
+			&i.ConfigJson,
+			&i.IntervalSec,
+			&i.TimeoutSec,
+			&i.Retries,
+			&i.RetryIntervalSec,
+			&i.ChannelIds,
+			&i.ProbeIds,
+			&i.Tags,
+			&i.Enabled,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMonitorsForIDs = `-- name: ListMonitorsForIDs :many
+SELECT id, name, kind, plugin_id, target, config_json, interval_sec, timeout_sec, retries, retry_interval_sec, channel_ids, probe_ids, tags, enabled, created_at, updated_at FROM monitors WHERE id IN (/*SLICE:monitor_ids*/?) ORDER BY id
+`
+
+func (q *Queries) ListMonitorsForIDs(ctx context.Context, monitorIds []int64) ([]Monitor, error) {
+	query := listMonitorsForIDs
+	var queryParams []interface{}
+	if len(monitorIds) > 0 {
+		for _, v := range monitorIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:monitor_ids*/?", strings.Repeat(",?", len(monitorIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:monitor_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}

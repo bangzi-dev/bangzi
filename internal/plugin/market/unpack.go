@@ -38,7 +38,8 @@ var allowedFiles = map[string]struct{}{
 var allowedPrefixes = []string{"assets/", "templates/"}
 
 // allowedLogoExtensions permits an image at the package root, which is where a
-// plugin keeps the icon the console shows.
+// plugin keeps the icon the console shows. Both names are accepted: icon.<ext>
+// is the current convention, logo.<ext> is the original one.
 var allowedLogoExtensions = manifest.LogoExtensions
 
 // Unpack extracts an npm tarball into target, which must not already exist.
@@ -181,7 +182,7 @@ func allowedEntry(name string) bool {
 			return true
 		}
 	}
-	if !strings.Contains(name, "/") && strings.HasPrefix(name, "logo.") {
+	if !strings.Contains(name, "/") && (strings.HasPrefix(name, "icon.") || strings.HasPrefix(name, "logo.")) {
 		for _, ext := range allowedLogoExtensions {
 			if strings.EqualFold(filepath.Ext(name), ext) {
 				return true

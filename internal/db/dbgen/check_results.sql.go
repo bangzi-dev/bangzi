@@ -169,12 +169,21 @@ func (q *Queries) DailyUptimeSeries(ctx context.Context, arg DailyUptimeSeriesPa
 	return items, nil
 }
 
-const deleteCheckResultsBefore = `-- name: DeleteCheckResultsBefore :execrows
-DELETE FROM check_results WHERE ts < ?
+const deleteCheckResultsBeforeBatch = `-- name: DeleteCheckResultsBeforeBatch :execrows
+DELETE FROM check_results WHERE id IN (
+    SELECT old.id FROM check_results AS old WHERE old.ts < ? LIMIT ?
+)
 `
 
-func (q *Queries) DeleteCheckResultsBefore(ctx context.Context, ts string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteCheckResultsBefore, ts)
+type DeleteCheckResultsBeforeBatchParams struct {
+	Ts    string `json:"ts"`
+	Limit int64  `json:"limit"`
+}
+
+// Pruning runs in batches: one DELETE over a large backlog would hold the
+// single SQLite writer for its whole duration.
+func (q *Queries) DeleteCheckResultsBeforeBatch(ctx context.Context, arg DeleteCheckResultsBeforeBatchParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteCheckResultsBeforeBatch, arg.Ts, arg.Limit)
 	if err != nil {
 		return 0, err
 	}
@@ -353,56 +362,6 @@ func (q *Queries) ListCheckResults(ctx context.Context, arg ListCheckResultsPara
 		arg.Ts_2,
 		arg.Limit,
 	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []CheckResult{}
-	for rows.Next() {
-		var i CheckResult
-		if err := rows.Scan(
-			&i.ID,
-			&i.MonitorID,
-			&i.ProbeID,
-			&i.Ts,
-			&i.Ok,
-			&i.LatencyMs,
-			&i.StatusCode,
-			&i.Message,
-			&i.DnsMs,
-			&i.ConnectMs,
-			&i.TlsMs,
-			&i.TransferMs,
-			&i.CertNotAfter,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRecentCheckResults = `-- name: ListRecentCheckResults :many
-SELECT id, monitor_id, probe_id, ts, ok, latency_ms, status_code, message, dns_ms, connect_ms, tls_ms, transfer_ms, cert_not_after FROM check_results
-WHERE monitor_id = ? AND ts >= ?
-ORDER BY ts DESC
-LIMIT ?
-`
-
-type ListRecentCheckResultsParams struct {
-	MonitorID int64  `json:"monitor_id"`
-	Ts        string `json:"ts"`
-	Limit     int64  `json:"limit"`
-}
-
-func (q *Queries) ListRecentCheckResults(ctx context.Context, arg ListRecentCheckResultsParams) ([]CheckResult, error) {
-	rows, err := q.db.QueryContext(ctx, listRecentCheckResults, arg.MonitorID, arg.Ts, arg.Limit)
 	if err != nil {
 		return nil, err
 	}

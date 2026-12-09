@@ -456,6 +456,7 @@ func TestUninstallKeepsConfiguration(t *testing.T) {
 // same way, and the console serves it from the plugin directory.
 func TestUnpackAllowsAPluginIcon(t *testing.T) {
 	files := pluginFiles("dingtalk", "1.0.0")
+	files["package/icon.svg"] = "<svg/>"
 	files["package/logo.svg"] = "<svg/>"
 	files["package/assets/icon.png"] = "\x89PNG"
 
@@ -463,7 +464,7 @@ func TestUnpackAllowsAPluginIcon(t *testing.T) {
 	if err := Unpack(buildTarball(t, files), target); err != nil {
 		t.Fatalf("Unpack: %v", err)
 	}
-	for _, name := range []string{"logo.svg", "assets/icon.png"} {
+	for _, name := range []string{"icon.svg", "logo.svg", "assets/icon.png"} {
 		if _, err := os.Stat(filepath.Join(target, name)); err != nil {
 			t.Errorf("%s was not unpacked: %v", name, err)
 		}

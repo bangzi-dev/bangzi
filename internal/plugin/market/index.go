@@ -28,7 +28,7 @@ type IndexEntry struct {
 	HostAPIVersion string `json:"hostApiVersion"`
 	Homepage       string `json:"homepage,omitempty"`
 	// Icon is a path relative to the index file itself, such as
-	// "packages/bark/logo.svg", so a mirror of the index keeps working.
+	// "packages/bark/icon.png", so a mirror of the index keeps working.
 	Icon string `json:"icon,omitempty"`
 	// I18n is the plugin's localized labels, kept as the bytes the index carried.
 	// Nothing in the host reads it: the market page needs the table for a plugin
@@ -65,9 +65,6 @@ func NewIndexClient(httpClient *http.Client, urls ...string) *IndexClient {
 	}
 	return &IndexClient{http: httpClient, urls: filtered}
 }
-
-// URLs reports the addresses the client will try.
-func (c *IndexClient) URLs() []string { return append([]string(nil), c.urls...) }
 
 // Fetch downloads and parses the index. On failure it returns an *IndexError
 // carrying a per-address reason, which is what lets the UI tell a wrong index

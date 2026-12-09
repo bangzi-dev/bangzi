@@ -14,12 +14,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/bangzi-dev/bangzi/internal/config"
 	"github.com/bangzi-dev/bangzi/internal/model"
@@ -29,6 +28,7 @@ import (
 	"github.com/bangzi-dev/bangzi/internal/plugin/worker"
 	"github.com/bangzi-dev/bangzi/internal/secrets"
 	"github.com/bangzi-dev/bangzi/internal/store"
+	"github.com/bangzi-dev/bangzi/internal/textutil"
 )
 
 const (
@@ -73,9 +73,6 @@ func notMeasured(err error) error {
 	}
 	return fmt.Errorf("%w: %w", model.ErrCheckNotPerformed, err)
 }
-
-// pluginIDPattern mirrors the manifest id rule so a stored id can never be used to escape the plugins directory.
-var pluginIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 // Manager owns at most one live worker per plugin id.
 type Manager struct {
@@ -171,7 +168,7 @@ func (m *Manager) TrialRun(ctx context.Context, dir string) error {
 		return err
 	}
 	for _, need := range requiredExports(man.Kind) {
-		if !contains(exports, need) {
+		if !slices.Contains(exports, need) {
 			return fmt.Errorf("runtime: plugin %s does not export %q", man.ID, need)
 		}
 	}
@@ -523,7 +520,7 @@ func (m *Manager) spawn(ctx context.Context, pluginID string) (*workerProc, erro
 }
 
 func (m *Manager) pluginDir(pluginID string) (string, error) {
-	if !pluginIDPattern.MatchString(pluginID) {
+	if !manifest.ValidID(pluginID) {
 		return "", fmt.Errorf("runtime: invalid plugin id %q", pluginID)
 	}
 	base := m.cfg.PluginsDir()
@@ -560,7 +557,7 @@ func (m *Manager) report(pluginID string, cause error) error {
 		m.logger.Error("plugin status update failed", "plugin", pluginID, "error", err)
 		return cause
 	}
-	if err := m.st.SetPluginStatus(ctx, pluginID, record.Enabled, record.FailureCount, truncate(cause.Error(), maxLastErrorBytes)); err != nil {
+	if err := m.st.SetPluginStatus(ctx, pluginID, record.Enabled, record.FailureCount, textutil.Truncate(cause.Error(), maxLastErrorBytes)); err != nil {
 		m.logger.Error("plugin status update failed", "plugin", pluginID, "error", err)
 	}
 	return cause
@@ -585,7 +582,7 @@ func (m *Manager) fail(pluginID string, cause error) error {
 		m.dropWorker(pluginID)
 		m.logger.Error("plugin disabled after repeated failures", "plugin", pluginID, "failures", count, "error", cause)
 	}
-	if err := m.st.SetPluginStatus(ctx, pluginID, enabled, count, truncate(cause.Error(), maxLastErrorBytes)); err != nil {
+	if err := m.st.SetPluginStatus(ctx, pluginID, enabled, count, textutil.Truncate(cause.Error(), maxLastErrorBytes)); err != nil {
 		m.logger.Error("plugin failure accounting failed", "plugin", pluginID, "error", err)
 	}
 	return cause
@@ -647,15 +644,6 @@ func rawOrEmpty(raw json.RawMessage) json.RawMessage {
 	return raw
 }
 
-func contains(list []string, want string) bool {
-	for _, item := range list {
-		if item == want {
-			return true
-		}
-	}
-	return false
-}
-
 // netTarget is the endpoint a check plugin is pinned to.
 type netTarget struct {
 	host string
@@ -696,18 +684,6 @@ func redactError(redactor *secrets.Redactor, err error) error {
 		return err
 	}
 	return &redactedError{err: err, text: text}
-}
-
-// truncate shortens s to at most max bytes without cutting a rune in half,
-// which would leave invalid UTF-8 in a log line or a stored error.
-func truncate(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	for max > 0 && !utf8.RuneStart(s[max]) {
-		max--
-	}
-	return s[:max]
 }
 
 type recvResult struct {

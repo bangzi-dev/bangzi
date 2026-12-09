@@ -70,7 +70,7 @@ func (s *PluginService) Sync(ctx context.Context) error {
 			return fmt.Errorf("scan %s: %w", root, err)
 		}
 		for _, entry := range entries {
-			if !entry.IsDir() || !validPluginID(entry.Name()) {
+			if !entry.IsDir() || !manifest.ValidID(entry.Name()) {
 				continue
 			}
 			dir := filepath.Join(root, entry.Name())
@@ -298,23 +298,6 @@ func (s *PluginService) Rollback(ctx context.Context, id string) (server.Install
 		return server.InstallResult{}, err
 	}
 	return toInstallResult(installed), nil
-}
-
-// validPluginID keeps discovery from following a directory name that could
-// escape the plugins root.
-func validPluginID(name string) bool {
-	if name == "" || len(name) > 64 {
-		return false
-	}
-	for i, r := range name {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-		case r == '-' && i > 0:
-		default:
-			return false
-		}
-	}
-	return true
 }
 
 func (s *PluginService) installDir(kind model.PluginKind, id string) string {

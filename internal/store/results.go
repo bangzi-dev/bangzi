@@ -58,10 +58,22 @@ func (s *Store) ListCheckResults(ctx context.Context, monitorID int64, probeID s
 	return out, nil
 }
 
-// DeleteCheckResultsBefore prunes results older than cutoff and reports how
-// many rows were removed.
-func (s *Store) DeleteCheckResultsBefore(ctx context.Context, cutoff time.Time) (int64, error) {
-	return s.queries.DeleteCheckResultsBefore(ctx, fmtTime(cutoff))
+// CheckResultDeleteBatch is how many rows one pruning statement removes. SQLite
+// tolerates a single writer, so a DELETE over a large backlog is split up rather
+// than holding that writer for its whole duration.
+const CheckResultDeleteBatch = 5000
+
+// DeleteCheckResultsBatch prunes at most limit results older than cutoff and
+// reports how many rows went away. A caller pruning a backlog loops until it
+// removes nothing.
+func (s *Store) DeleteCheckResultsBatch(ctx context.Context, cutoff time.Time, limit int64) (int64, error) {
+	if limit <= 0 {
+		limit = CheckResultDeleteBatch
+	}
+	return s.queries.DeleteCheckResultsBeforeBatch(ctx, dbgen.DeleteCheckResultsBeforeBatchParams{
+		Ts:    fmtTime(cutoff),
+		Limit: limit,
+	})
 }
 
 // CountCheckResults returns the total number of stored results.
@@ -387,6 +399,24 @@ func (s *Store) ListMonitorStates(ctx context.Context) ([]model.MonitorState, er
 	rows, err := s.queries.ListMonitorStates(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list monitor states: %w", err)
+	}
+	out := make([]model.MonitorState, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, monitorStateFromRow(row))
+	}
+	return out, nil
+}
+
+// ListMonitorStatesForMonitors returns the state of the given monitors at
+// every probe. A caller that renders one selection asks for that selection
+// rather than every state the installation has.
+func (s *Store) ListMonitorStatesForMonitors(ctx context.Context, ids []int64) ([]model.MonitorState, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.queries.ListMonitorStatesForMonitors(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list monitor states for monitors: %w", err)
 	}
 	out := make([]model.MonitorState, 0, len(rows))
 	for _, row := range rows {

@@ -13,12 +13,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/bangzi-dev/bangzi/internal/config"
 	"github.com/bangzi-dev/bangzi/internal/model"
+	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
 	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
@@ -215,7 +217,7 @@ func (s *Server) handleResults(w http.ResponseWriter, r *http.Request, probe sto
 		if err != nil {
 			continue
 		}
-		if !containsProbe(monitor.ProbeIDs, probe.ID) {
+		if !slices.Contains(monitor.ProbeIDs, probe.ID) {
 			// A probe must not be able to report on monitors it was not given.
 			continue
 		}
@@ -243,7 +245,7 @@ func (s *Server) handleResults(w http.ResponseWriter, r *http.Request, probe sto
 
 func (s *Server) handlePlugin(w http.ResponseWriter, r *http.Request, probe store.Probe) {
 	id := r.PathValue("id")
-	if !validPluginID(id) {
+	if !manifest.ValidID(id) {
 		writeError(w, http.StatusBadRequest, "invalid plugin id")
 		return
 	}
@@ -278,7 +280,7 @@ func (s *Server) assignment(ctx context.Context, probeID string) (ConfigResponse
 	needed := map[string]struct{}{}
 
 	for _, m := range monitors {
-		if !containsProbe(m.ProbeIDs, probeID) {
+		if !slices.Contains(m.ProbeIDs, probeID) {
 			continue
 		}
 		cfg := m.Config
@@ -362,15 +364,6 @@ func sha256Sum(payload []byte) []byte {
 	return sum[:]
 }
 
-func containsProbe(ids []string, want string) bool {
-	for _, id := range ids {
-		if id == want {
-			return true
-		}
-	}
-	return false
-}
-
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {
@@ -378,21 +371,6 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func validPluginID(name string) bool {
-	if name == "" || len(name) > 64 {
-		return false
-	}
-	for i, r := range name {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-		case r == '-' && i > 0:
-		default:
-			return false
-		}
-	}
-	return true
 }
 
 // packDirectory produces a gzipped tar of a plugin directory.

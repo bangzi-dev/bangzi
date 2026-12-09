@@ -53,8 +53,6 @@ type Dispatcher struct {
 type job struct {
 	channel model.NotificationChannel
 	event   model.Event
-	// pending marks a job that was throttled earlier and is being retried.
-	pending bool
 }
 
 // Options configures a Dispatcher.

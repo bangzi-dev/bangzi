@@ -56,22 +56,6 @@ func NewNPMClient(httpClient *http.Client, registry string) *NPMClient {
 	return &NPMClient{http: httpClient, registry: strings.TrimRight(registry, "/")}
 }
 
-// Registry reports the base URL in use.
-func (c *NPMClient) Registry() string { return c.registry }
-
-// LatestVersion reports the version the registry tags as latest.
-func (c *NPMClient) LatestVersion(ctx context.Context, pkg string) (string, error) {
-	meta, err := c.metadata(ctx, pkg)
-	if err != nil {
-		return "", err
-	}
-	latest := meta.DistTags["latest"]
-	if latest == "" {
-		return "", fmt.Errorf("package %s has no latest dist-tag", pkg)
-	}
-	return latest, nil
-}
-
 // Fetch downloads the requested version, or the latest one when version is
 // empty, and verifies its integrity before returning it.
 func (c *NPMClient) Fetch(ctx context.Context, pkg, version string) (Artifact, error) {

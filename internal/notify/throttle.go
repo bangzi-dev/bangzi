@@ -1,7 +1,8 @@
 package notify
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"sync"
 	"time"
 )
@@ -83,7 +84,7 @@ func (l *Limiter) TakeReady(now time.Time) []job {
 	for id := range l.pending {
 		channelIDs = append(channelIDs, id)
 	}
-	sort.Slice(channelIDs, func(i, j int) bool { return channelIDs[i] < channelIDs[j] })
+	slices.Sort(channelIDs)
 
 	var ready []job
 	for _, channelID := range channelIDs {
@@ -92,7 +93,7 @@ func (l *Limiter) TakeReady(now time.Time) []job {
 		for _, entry := range entries {
 			ordered = append(ordered, entry)
 		}
-		sort.Slice(ordered, func(i, j int) bool { return ordered[i].seq < ordered[j].seq })
+		slices.SortFunc(ordered, func(a, b pendingEntry) int { return cmp.Compare(a.seq, b.seq) })
 
 		for _, entry := range ordered {
 			if !l.allowLocked(channelID, now) {

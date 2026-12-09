@@ -9,14 +9,12 @@ WHERE monitor_id = ? AND probe_id = ? AND ts >= ? AND ts < ?
 ORDER BY ts DESC
 LIMIT ?;
 
--- name: ListRecentCheckResults :many
-SELECT * FROM check_results
-WHERE monitor_id = ? AND ts >= ?
-ORDER BY ts DESC
-LIMIT ?;
-
--- name: DeleteCheckResultsBefore :execrows
-DELETE FROM check_results WHERE ts < ?;
+-- Pruning runs in batches: one DELETE over a large backlog would hold the
+-- single SQLite writer for its whole duration.
+-- name: DeleteCheckResultsBeforeBatch :execrows
+DELETE FROM check_results WHERE id IN (
+    SELECT old.id FROM check_results AS old WHERE old.ts < ? LIMIT ?
+);
 
 -- name: CountCheckResults :one
 SELECT COUNT(*) FROM check_results;

@@ -33,6 +33,16 @@ func (s *Store) DB() *sql.DB { return s.db }
 // Queries exposes the generated query set.
 func (s *Store) Queries() *dbgen.Queries { return s.queries }
 
+// CheckpointWAL folds the write-ahead log back into the database file. A
+// pruning sweep leaves deleted pages in the log, so the file only shrinks again
+// after this runs.
+func (s *Store) CheckpointWAL(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		return fmt.Errorf("checkpoint wal: %w", err)
+	}
+	return nil
+}
+
 // WithTx runs fn inside a transaction, rolling back on error.
 func (s *Store) WithTx(ctx context.Context, fn func(*dbgen.Queries) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
