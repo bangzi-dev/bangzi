@@ -11,6 +11,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowDown, ArrowUp, ExternalLink, GripVertical, Plus, Save, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
+import { AnnouncementsPanel } from "@/components/announcements-panel";
 import { Panel } from "@/components/panel";
 import { ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -176,7 +177,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
 
       <Tabs defaultValue="general" className="gap-4">
         <TabsList variant="line" className="w-full justify-start border-b border-border/60">
-          {(["general", "access", "appearance", "monitors", "domains", "analytics", "preview"] as const).map((tab) => (
+          {(["general", "access", "appearance", "monitors", "incidents", "domains", "analytics", "preview"] as const).map((tab) => (
             <TabsTrigger key={tab} value={tab} className="flex-none">
               {t(`statusPageEditor.tab.${tab}`)}
             </TabsTrigger>
@@ -453,6 +454,10 @@ export function StatusPageEditorPage({ id }: { id: number }) {
               {t("statusPageEditor.addGroup")}
             </Button>
           </div>
+        </TabsContent>
+
+        <TabsContent value="incidents">
+          <AnnouncementsPanel pageId={id} />
         </TabsContent>
 
         <TabsContent value="domains">

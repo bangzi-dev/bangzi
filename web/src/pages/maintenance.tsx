@@ -1,0 +1,474 @@
+import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { Panel } from "@/components/panel";
+import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { api } from "@/lib/api";
+import { ROW_ACTION } from "@/lib/styles";
+import type {
+  Maintenance,
+  MaintenanceInput,
+  MaintenanceRecurrence,
+  MaintenanceStrategy,
+  Monitor,
+  StatusPage,
+} from "@/lib/types";
+import { useAsync } from "@/lib/use-async";
+import { useI18n } from "@/lib/use-i18n";
+import { cn, errorMessage } from "@/lib/utils";
+import { toast } from "sonner";
+
+const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
+const WEEKDAY_KEYS = [
+  "maintenance.weekday.0",
+  "maintenance.weekday.1",
+  "maintenance.weekday.2",
+  "maintenance.weekday.3",
+  "maintenance.weekday.4",
+  "maintenance.weekday.5",
+  "maintenance.weekday.6",
+] as const;
+
+function emptyMaintenance(): MaintenanceInput {
+  return {
+    title: "",
+    description: "",
+    strategy: "manual",
+    active: true,
+    startAt: "",
+    endAt: "",
+    timezone: "UTC",
+    recurrence: "",
+    weekdays: [],
+    dayOfMonth: 1,
+    windowStart: "01:00",
+    windowEnd: "03:00",
+    monitorIds: [],
+    statusPageIds: [],
+  };
+}
+
+/** An ISO instant as the value a datetime-local input wants. */
+function toLocalInput(iso: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function fromLocalInput(value: string): string {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString();
+}
+
+export function MaintenancePage() {
+  const { t } = useI18n();
+  const windows = useAsync(() => api.maintenances(), []);
+  const monitors = useAsync(() => api.monitors(), []);
+  const pages = useAsync(() => api.statusPages(), []);
+  const [editing, setEditing] = useState<Maintenance | undefined>(undefined);
+  const [formOpen, setFormOpen] = useState(false);
+  const [deleting, setDeleting] = useState<Maintenance | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+
+  const remove = async (window: Maintenance) => {
+    setBusy(true);
+    try {
+      await api.deleteMaintenance(window.id);
+      toast(t("maintenance.deleted"));
+      setDeleting(undefined);
+      windows.reload();
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <PageHeader
+        title={t("maintenance.title")}
+        description={t("maintenance.subtitle")}
+        actions={
+          <>
+            <RefreshButton onRefresh={windows.reload} busy={windows.reloading} />
+            <Button
+              onClick={() => {
+                setEditing(undefined);
+                setFormOpen(true);
+              }}
+            >
+              <Plus />
+              {t("maintenance.new")}
+            </Button>
+          </>
+        }
+      />
+
+      {windows.error ? <ErrorBlock error={windows.error} onRetry={windows.reload} /> : null}
+      {windows.loading && !windows.data ? <LoadingBlock rows={4} /> : null}
+
+      {windows.data ? (
+        windows.data.length === 0 ? (
+          <EmptyBlock message={t("maintenance.empty")} />
+        ) : (
+          <Panel className="divide-y divide-border/60 py-0">
+            {windows.data.map((window) => (
+              <div key={window.id} className="flex items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{window.title}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {t(`maintenance.strategy.${window.strategy}`)}
+                    {window.strategy === "recurring" ? ` · ${t(`maintenance.recurrence.${window.recurrence || "daily"}`)}` : ""}
+                    {" · "}
+                    {t("maintenance.monitorCount", { count: window.monitorIds.length })}
+                  </p>
+                </div>
+                <Badge variant={window.running ? "default" : "outline"} className={cn(!window.running && "text-muted-foreground")}>
+                  {window.running ? t("maintenance.running") : window.active ? t("maintenance.scheduled") : t("maintenance.off")}
+                </Badge>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" className={ROW_ACTION} aria-label={t("action.details")}>
+                      <MoreHorizontal />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        setEditing(window);
+                        setFormOpen(true);
+                      }}
+                    >
+                      <Pencil />
+                      {t("action.edit")}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(window)}>
+                      <Trash2 />
+                      {t("action.delete")}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            ))}
+          </Panel>
+        )
+      ) : null}
+
+      {formOpen ? (
+        <MaintenanceDialog
+          window={editing}
+          monitors={monitors.data ?? []}
+          pages={pages.data ?? []}
+          onOpenChange={setFormOpen}
+          onSaved={() => {
+            windows.reload();
+            setFormOpen(false);
+          }}
+        />
+      ) : null}
+
+      <AlertDialog open={deleting !== undefined} onOpenChange={(open) => !open && setDeleting(undefined)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("maintenance.deleteTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("maintenance.deleteConfirm", { name: deleting?.title ?? "" })}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" disabled={busy} onClick={() => deleting && void remove(deleting)}>
+              {t("action.delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+function MaintenanceDialog({
+  window,
+  monitors,
+  pages,
+  onOpenChange,
+  onSaved,
+}: {
+  window?: Maintenance;
+  monitors: Monitor[];
+  pages: StatusPage[];
+  onOpenChange: (open: boolean) => void;
+  onSaved: () => void;
+}) {
+  const { t } = useI18n();
+  const [form, setForm] = useState<MaintenanceInput>(() =>
+    window
+      ? {
+          title: window.title,
+          description: window.description,
+          strategy: window.strategy,
+          active: window.active,
+          startAt: window.startAt,
+          endAt: window.endAt,
+          timezone: window.timezone,
+          recurrence: window.recurrence,
+          weekdays: window.weekdays,
+          dayOfMonth: window.dayOfMonth,
+          windowStart: window.windowStart,
+          windowEnd: window.windowEnd,
+          monitorIds: window.monitorIds,
+          statusPageIds: window.statusPageIds,
+        }
+      : emptyMaintenance(),
+  );
+  const [busy, setBusy] = useState(false);
+
+  const toggle = (values: number[], value: number) =>
+    values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value];
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      if (window) await api.updateMaintenance(window.id, form);
+      else await api.createMaintenance(form);
+      toast(t("state.saved"));
+      onSaved();
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{window ? t("action.edit") : t("maintenance.new")}</DialogTitle>
+          <DialogDescription>{t("maintenance.subtitle")}</DialogDescription>
+        </DialogHeader>
+
+        <div className="flex flex-col gap-3">
+          <Field>
+            <FieldLabel htmlFor="maintenance-title">{t("maintenance.name")}</FieldLabel>
+            <Input id="maintenance-title" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="maintenance-description">{t("maintenance.description")}</FieldLabel>
+            <Textarea
+              id="maintenance-description"
+              rows={2}
+              value={form.description}
+              onChange={(event) => setForm({ ...form, description: event.target.value })}
+            />
+            <FieldDescription>{t("announcements.markdownHint")}</FieldDescription>
+          </Field>
+
+          <Field>
+            <FieldLabel htmlFor="maintenance-strategy">{t("maintenance.strategy")}</FieldLabel>
+            <Select value={form.strategy} onValueChange={(value) => setForm({ ...form, strategy: value as MaintenanceStrategy })}>
+              <SelectTrigger id="maintenance-strategy">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(["manual", "single", "recurring"] as const).map((strategy) => (
+                  <SelectItem key={strategy} value={strategy}>
+                    {t(`maintenance.strategy.${strategy}`)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+
+          {form.strategy === "single" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="maintenance-start">{t("maintenance.startAt")}</FieldLabel>
+                <Input
+                  id="maintenance-start"
+                  type="datetime-local"
+                  value={toLocalInput(form.startAt)}
+                  onChange={(event) => setForm({ ...form, startAt: fromLocalInput(event.target.value) })}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="maintenance-end">{t("maintenance.endAt")}</FieldLabel>
+                <Input
+                  id="maintenance-end"
+                  type="datetime-local"
+                  value={toLocalInput(form.endAt)}
+                  onChange={(event) => setForm({ ...form, endAt: fromLocalInput(event.target.value) })}
+                />
+              </Field>
+            </div>
+          ) : null}
+
+          {form.strategy === "recurring" ? (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="maintenance-recurrence">{t("maintenance.recurrence")}</FieldLabel>
+                  <Select
+                    value={form.recurrence || "daily"}
+                    onValueChange={(value) => setForm({ ...form, recurrence: value as MaintenanceRecurrence })}
+                  >
+                    <SelectTrigger id="maintenance-recurrence">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(["daily", "weekly", "monthly"] as const).map((recurrence) => (
+                        <SelectItem key={recurrence} value={recurrence}>
+                          {t(`maintenance.recurrence.${recurrence}`)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="maintenance-timezone">{t("maintenance.timezone")}</FieldLabel>
+                  <Input
+                    id="maintenance-timezone"
+                    className="font-mono"
+                    value={form.timezone}
+                    onChange={(event) => setForm({ ...form, timezone: event.target.value })}
+                  />
+                </Field>
+              </div>
+
+              {form.recurrence === "weekly" ? (
+                <Field>
+                  <FieldLabel>{t("maintenance.weekdays")}</FieldLabel>
+                  <div className="flex flex-wrap gap-3">
+                    {WEEKDAYS.map((day) => (
+                      <label key={day} className="flex items-center gap-2 text-xs">
+                        <Checkbox
+                          checked={form.weekdays.includes(day)}
+                          onCheckedChange={() => setForm({ ...form, weekdays: toggle(form.weekdays, day) })}
+                        />
+                        {t(WEEKDAY_KEYS[day])}
+                      </label>
+                    ))}
+                  </div>
+                </Field>
+              ) : null}
+
+              {form.recurrence === "monthly" ? (
+                <Field>
+                  <FieldLabel htmlFor="maintenance-day">{t("maintenance.dayOfMonth")}</FieldLabel>
+                  <Input
+                    id="maintenance-day"
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={form.dayOfMonth}
+                    onChange={(event) => setForm({ ...form, dayOfMonth: Number(event.target.value) })}
+                  />
+                </Field>
+              ) : null}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="maintenance-window-start">{t("maintenance.windowStart")}</FieldLabel>
+                  <Input
+                    id="maintenance-window-start"
+                    type="time"
+                    value={form.windowStart}
+                    onChange={(event) => setForm({ ...form, windowStart: event.target.value })}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="maintenance-window-end">{t("maintenance.windowEnd")}</FieldLabel>
+                  <Input
+                    id="maintenance-window-end"
+                    type="time"
+                    value={form.windowEnd}
+                    onChange={(event) => setForm({ ...form, windowEnd: event.target.value })}
+                  />
+                </Field>
+              </div>
+            </>
+          ) : null}
+
+          <Field>
+            <FieldLabel>{t("maintenance.monitors")}</FieldLabel>
+            <div className="flex max-h-36 flex-wrap gap-3 overflow-y-auto rounded-md border border-border p-2">
+              {monitors.map((monitor) => (
+                <label key={monitor.id} className="flex items-center gap-2 text-xs">
+                  <Checkbox
+                    checked={form.monitorIds.includes(monitor.id)}
+                    onCheckedChange={() => setForm({ ...form, monitorIds: toggle(form.monitorIds, monitor.id) })}
+                  />
+                  {monitor.name}
+                </label>
+              ))}
+            </div>
+          </Field>
+
+          <Field>
+            <FieldLabel>{t("maintenance.statusPages")}</FieldLabel>
+            <div className="flex max-h-36 flex-wrap gap-3 overflow-y-auto rounded-md border border-border p-2">
+              {pages.map((page) => (
+                <label key={page.id} className="flex items-center gap-2 text-xs">
+                  <Checkbox
+                    checked={form.statusPageIds.includes(page.id)}
+                    onCheckedChange={() => setForm({ ...form, statusPageIds: toggle(form.statusPageIds, page.id) })}
+                  />
+                  {page.title}
+                </label>
+              ))}
+            </div>
+          </Field>
+
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium">{t("maintenance.active")}</span>
+            <Switch checked={form.active} onCheckedChange={(checked) => setForm({ ...form, active: checked })} />
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            {t("action.cancel")}
+          </Button>
+          <Button disabled={busy} onClick={() => void save()}>
+            {t("action.save")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

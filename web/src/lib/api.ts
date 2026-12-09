@@ -9,8 +9,12 @@ import type {
   InstallResult,
   Market,
   MarketAttempt,
+  Maintenance,
+  MaintenanceInput,
   Monitor,
   MonitorInput,
+  PageAnnouncement,
+  PageAnnouncementInput,
   PluginDetail,
   PluginInfo,
   Probe,
@@ -185,6 +189,21 @@ export const api = {
     return upload<StatusPage>(`status-pages/${id}/logo`, body);
   },
   deleteStatusPageLogo: (id: number) => request<void>(`status-pages/${id}/logo`, { method: "DELETE" }),
+
+  announcements: (pageId: number) => request<PageAnnouncement[]>(`status-pages/${pageId}/incidents`),
+  createAnnouncement: (pageId: number, input: PageAnnouncementInput) =>
+    request<PageAnnouncement>(`status-pages/${pageId}/incidents`, { method: "POST", ...json(input) }),
+  updateAnnouncement: (pageId: number, id: number, input: PageAnnouncementInput) =>
+    request<PageAnnouncement>(`status-pages/${pageId}/incidents/${id}`, { method: "PUT", ...json(input) }),
+  deleteAnnouncement: (pageId: number, id: number) =>
+    request<void>(`status-pages/${pageId}/incidents/${id}`, { method: "DELETE" }),
+
+  maintenances: () => request<Maintenance[]>("maintenances"),
+  maintenance: (id: number) => request<Maintenance>(`maintenances/${id}`),
+  createMaintenance: (input: MaintenanceInput) => request<Maintenance>("maintenances", { method: "POST", ...json(input) }),
+  updateMaintenance: (id: number, input: MaintenanceInput) =>
+    request<Maintenance>(`maintenances/${id}`, { method: "PUT", ...json(input) }),
+  deleteMaintenance: (id: number) => request<void>(`maintenances/${id}`, { method: "DELETE" }),
 
   settings: () => request<Settings>("settings"),
   updateSettings: (settings: Settings) => request<Settings>("settings", { method: "PUT", ...json(settings) }),

@@ -256,6 +256,52 @@ export type Settings = {
   entryPageSlug: string;
 };
 
+export type AnnouncementStyle = "info" | "warning" | "danger" | "success";
+
+/** An incident an operator writes on a page, as opposed to one a check opens. */
+export type PageAnnouncement = {
+  id: number;
+  statusPageId: number;
+  title: string;
+  content: string;
+  style: AnnouncementStyle;
+  pinned: boolean;
+  active: boolean;
+  startedAt: string;
+  endedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PageAnnouncementInput = Omit<PageAnnouncement, "id" | "statusPageId" | "createdAt" | "updatedAt">;
+
+export type MaintenanceStrategy = "manual" | "single" | "recurring";
+export type MaintenanceRecurrence = "" | "daily" | "weekly" | "monthly";
+
+export type Maintenance = {
+  id: number;
+  title: string;
+  description: string;
+  strategy: MaintenanceStrategy;
+  active: boolean;
+  /** Whether the window covers the moment the list was read. */
+  running: boolean;
+  startAt: string;
+  endAt: string;
+  timezone: string;
+  recurrence: MaintenanceRecurrence;
+  weekdays: number[];
+  dayOfMonth: number;
+  windowStart: string;
+  windowEnd: string;
+  monitorIds: number[];
+  statusPageIds: number[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type MaintenanceInput = Omit<Maintenance, "id" | "running" | "createdAt" | "updatedAt">;
+
 export type Probe = {
   id: string;
   name: string;

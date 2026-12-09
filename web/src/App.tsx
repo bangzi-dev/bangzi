@@ -7,6 +7,7 @@ import { I18nProvider } from "./lib/use-i18n";
 import { useRoute } from "./lib/use-route";
 import { ChannelsPage } from "./pages/channels";
 import { LoginPage } from "./pages/login";
+import { MaintenancePage } from "./pages/maintenance";
 import { MonitorDetailPage } from "./pages/monitor-detail";
 import { MonitorsPage } from "./pages/monitors";
 import { OverviewPage } from "./pages/overview";
@@ -36,6 +37,7 @@ function Routes({ session, onSession }: { session: Session; onSession: () => voi
       {route.name === "channels" ? <ChannelsPage /> : null}
       {route.name === "plugins" ? <PluginsPage /> : null}
       {route.name === "status-pages" ? <StatusPagesPage /> : null}
+      {route.name === "maintenance" ? <MaintenancePage /> : null}
       {route.name === "status-page" ? <StatusPageEditorPage id={route.id} /> : null}
       {route.name === "settings" ? <SettingsPage /> : null}
     </AppShell>
