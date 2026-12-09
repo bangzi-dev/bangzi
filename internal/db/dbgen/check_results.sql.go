@@ -12,7 +12,7 @@ import (
 
 const availabilityForMonitor = `-- name: AvailabilityForMonitor :one
 SELECT COUNT(*) AS total,
-       CAST(SUM(ok) AS INTEGER) AS ok_count
+       CAST(COALESCE(SUM(ok), 0) AS INTEGER) AS ok_count
 FROM check_results
 WHERE monitor_id = ? AND probe_id = ? AND ts >= ? AND ts < ?
 `
@@ -169,21 +169,17 @@ func (q *Queries) DailyUptimeSeries(ctx context.Context, arg DailyUptimeSeriesPa
 	return items, nil
 }
 
-const deleteCheckResultsBeforeBatch = `-- name: DeleteCheckResultsBeforeBatch :execrows
-DELETE FROM check_results WHERE id IN (
-    SELECT old.id FROM check_results AS old WHERE old.ts < ? LIMIT ?
-)
+const deleteCheckResultsOnDay = `-- name: DeleteCheckResultsOnDay :execrows
+DELETE FROM check_results WHERE ts >= ? AND ts < ?
 `
 
-type DeleteCheckResultsBeforeBatchParams struct {
-	Ts    string `json:"ts"`
-	Limit int64  `json:"limit"`
+type DeleteCheckResultsOnDayParams struct {
+	Ts   string `json:"ts"`
+	Ts_2 string `json:"ts_2"`
 }
 
-// Pruning runs in batches: one DELETE over a large backlog would hold the
-// single SQLite writer for its whole duration.
-func (q *Queries) DeleteCheckResultsBeforeBatch(ctx context.Context, arg DeleteCheckResultsBeforeBatchParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteCheckResultsBeforeBatch, arg.Ts, arg.Limit)
+func (q *Queries) DeleteCheckResultsOnDay(ctx context.Context, arg DeleteCheckResultsOnDayParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteCheckResultsOnDay, arg.Ts, arg.Ts_2)
 	if err != nil {
 		return 0, err
 	}
@@ -329,6 +325,35 @@ func (q *Queries) LatestCertExpiryForMonitors(ctx context.Context, monitorIds []
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCheckResultDaysBefore = `-- name: ListCheckResultDaysBefore :many
+SELECT DISTINCT substr(ts, 1, 10) AS day FROM check_results WHERE ts < ? ORDER BY day
+`
+
+// Pruning walks the days that have results to remove, so one statement never
+// holds the single SQLite writer for a whole backlog.
+func (q *Queries) ListCheckResultDaysBefore(ctx context.Context, ts string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listCheckResultDaysBefore, ts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var day string
+		if err := rows.Scan(&day); err != nil {
+			return nil, err
+		}
+		items = append(items, day)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

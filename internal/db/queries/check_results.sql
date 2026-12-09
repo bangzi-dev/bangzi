@@ -9,12 +9,13 @@ WHERE monitor_id = ? AND probe_id = ? AND ts >= ? AND ts < ?
 ORDER BY ts DESC
 LIMIT ?;
 
--- Pruning runs in batches: one DELETE over a large backlog would hold the
--- single SQLite writer for its whole duration.
--- name: DeleteCheckResultsBeforeBatch :execrows
-DELETE FROM check_results WHERE id IN (
-    SELECT old.id FROM check_results AS old WHERE old.ts < ? LIMIT ?
-);
+-- Pruning walks the days that have results to remove, so one statement never
+-- holds the single SQLite writer for a whole backlog.
+-- name: ListCheckResultDaysBefore :many
+SELECT DISTINCT substr(ts, 1, 10) AS day FROM check_results WHERE ts < ? ORDER BY day;
+
+-- name: DeleteCheckResultsOnDay :execrows
+DELETE FROM check_results WHERE ts >= ? AND ts < ?;
 
 -- name: CountCheckResults :one
 SELECT COUNT(*) FROM check_results;
@@ -48,7 +49,7 @@ GROUP BY monitor_id, probe_id;
 
 -- name: AvailabilityForMonitor :one
 SELECT COUNT(*) AS total,
-       CAST(SUM(ok) AS INTEGER) AS ok_count
+       CAST(COALESCE(SUM(ok), 0) AS INTEGER) AS ok_count
 FROM check_results
 WHERE monitor_id = ? AND probe_id = ? AND ts >= ? AND ts < ?;
 
