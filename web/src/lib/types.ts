@@ -182,15 +182,78 @@ export type Market = {
   registryUrl: string;
 };
 
+export type StatusPageColorScheme = "auto" | "light" | "dark";
+export type StatusPageBarMode = "daily" | "beats";
+export type StatusPageAnalyticsType = "" | "google" | "umami" | "plausible" | "matomo" | "rybbit";
+
+/** One monitor as it appears on one page; the name and the link are per page. */
+export type StatusPageMonitor = {
+  monitorId: number;
+  customName: string;
+  linkUrl: string;
+};
+
+export type StatusPageGroup = {
+  name: string;
+  visible: boolean;
+  monitors: StatusPageMonitor[];
+};
+
+export type StatusPage = {
+  id: number;
+  slug: string;
+  title: string;
+  description: string;
+  footerText: string;
+  /** Empty means the built-in theme. */
+  themeId: string;
+  colorScheme: StatusPageColorScheme;
+  published: boolean;
+  searchEngineIndex: boolean;
+  /** The password itself is never returned. */
+  hasPassword: boolean;
+  showTags: boolean;
+  showPoweredBy: boolean;
+  showCertificateExpiry: boolean;
+  showOnlyLastHeartbeat: boolean;
+  barMode: StatusPageBarMode;
+  barDays: number;
+  /** "local", "all", or a comma separated list of probe ids. */
+  probeScope: string;
+  autoRefreshSec: number;
+  customCss: string;
+  analyticsType: StatusPageAnalyticsType;
+  analyticsId: string;
+  analyticsScriptUrl: string;
+  rssTitle: string;
+  hasLogo: boolean;
+  /** The public page, "/status/{slug}". */
+  url: string;
+  groups: StatusPageGroup[];
+  domains: string[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+/**
+ * The document a page is saved with. An empty password keeps the stored one;
+ * clearPassword removes it.
+ */
+export type StatusPageInput = Omit<
+  StatusPage,
+  "id" | "hasPassword" | "hasLogo" | "url" | "createdAt" | "updatedAt"
+> & {
+  password: string;
+  clearPassword: boolean;
+};
+
 export type Settings = {
   pluginRegistry: string;
   indexUrl: string;
   retentionDays: number;
   timezone: string;
-  statusPageEnabled: boolean;
-  statusPagePassword: string;
-  allowIndexing: boolean;
-  activeTheme: string;
+  /** The status page /status opens on; empty means the first one. */
+  entryPageSlug: string;
 };
 
 export type Probe = {

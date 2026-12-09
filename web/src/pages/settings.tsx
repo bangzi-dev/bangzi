@@ -1,4 +1,4 @@
-import { Check, Copy, Globe, KeyRound, Plus, Radio, SlidersHorizontal, Trash2, type LucideIcon } from "lucide-react";
+import { Check, Copy, KeyRound, Plus, Radio, SlidersHorizontal, Trash2, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
@@ -17,7 +17,6 @@ import { Button } from "@/components/ui/button";
 import { CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/format";
@@ -28,7 +27,8 @@ import { errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
 import { DANGER_ACTION } from "@/lib/styles";
 
-const DEFAULT_THEME = "default";
+// Radix Select reserves the empty string, so "no choice" needs its own value.
+const ENTRY_PAGE_FIRST = "__first__";
 
 function PanelTitle({ icon: Icon, children }: { icon: LucideIcon; children: React.ReactNode }) {
   return (
@@ -49,7 +49,7 @@ function timeZones(): string[] {
 export function SettingsPage() {
   const { t, locale } = useI18n();
   const settings = useAsync(() => api.settings(), []);
-  const plugins = useAsync(() => api.plugins(), []);
+  const pages = useAsync(() => api.statusPages(), []);
   const probes = useAsync(() => api.probes(), []);
 
   const [form, setForm] = useState<Settings | null>(null);
@@ -74,8 +74,6 @@ export function SettingsPage() {
     const list = timeZones();
     return form?.timezone && !list.includes(form.timezone) ? [form.timezone, ...list] : list;
   }, [form?.timezone]);
-  const themes = (plugins.data ?? []).filter((plugin) => plugin.kind === "theme");
-
   const update = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     setForm((current) => (current ? { ...current, [key]: value } : current));
   };
@@ -168,10 +166,10 @@ export function SettingsPage() {
           <RefreshButton
             onRefresh={() => {
               settings.reload();
-              plugins.reload();
+              pages.reload();
               probes.reload();
             }}
-            busy={settings.reloading || plugins.reloading || probes.reloading}
+            busy={settings.reloading || pages.reloading || probes.reloading}
           />
         }
       />
@@ -237,49 +235,26 @@ export function SettingsPage() {
                   </Select>
                 </Field>
               </div>
-            </CardContent>
-          </Panel>
-
-          <Panel>
-            <CardHeader>
-              <PanelTitle icon={Globe}>{t("settings.statusPage")}</PanelTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium">{t("settings.statusPageEnabled")}</span>
-                <Switch checked={form.statusPageEnabled} onCheckedChange={(checked) => update("statusPageEnabled", checked)} />
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium">{t("settings.allowIndexing")}</span>
-                <Switch checked={form.allowIndexing} onCheckedChange={(checked) => update("allowIndexing", checked)} />
-              </div>
               <Field>
-                <FieldLabel htmlFor="status-password">{t("settings.statusPagePassword")}</FieldLabel>
-                <Input
-                  id="status-password"
-                  type="password"
-                  autoComplete="new-password"
-                  value={form.statusPagePassword}
-                  onChange={(event) => update("statusPagePassword", event.target.value)}
-                />
-
-                <FieldDescription>{t("settings.statusPagePasswordHint")}</FieldDescription>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="theme">{t("settings.activeTheme")}</FieldLabel>
-                <Select value={form.activeTheme || DEFAULT_THEME} onValueChange={(value) => update("activeTheme", value)}>
-                  <SelectTrigger id="theme">
+                <FieldLabel htmlFor="entry-page">{t("settings.entryPage")}</FieldLabel>
+                <Select
+                  value={form.entryPageSlug || ENTRY_PAGE_FIRST}
+                  onValueChange={(value) => update("entryPageSlug", value === ENTRY_PAGE_FIRST ? "" : value)}
+                >
+                  <SelectTrigger id="entry-page">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={DEFAULT_THEME}>{t("settings.defaultTheme")}</SelectItem>
-                    {themes.map((plugin) => (
-                      <SelectItem key={plugin.id} value={plugin.id}>
-                        {plugin.id}
+                    <SelectItem value={ENTRY_PAGE_FIRST}>{t("settings.entryPageFirst")}</SelectItem>
+                    {(pages.data ?? []).map((page) => (
+                      <SelectItem key={page.id} value={page.slug}>
+                        {page.title}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+
+                <FieldDescription>{t("settings.entryPageHint")}</FieldDescription>
               </Field>
             </CardContent>
           </Panel>
