@@ -11,6 +11,9 @@ SELECT * FROM monitors WHERE id = ?;
 -- name: ListMonitors :many
 SELECT * FROM monitors ORDER BY id;
 
+-- name: ListMonitorsForIDs :many
+SELECT * FROM monitors WHERE id IN (sqlc.slice('monitor_ids')) ORDER BY id;
+
 -- name: ListEnabledMonitors :many
 SELECT * FROM monitors WHERE enabled = 1 ORDER BY id;
 

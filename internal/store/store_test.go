@@ -300,6 +300,91 @@ func TestDeleteCheckResultsBatchHonoursLimit(t *testing.T) {
 	}
 }
 
+func TestMonitorUnderMaintenanceScopesToLinkedMonitors(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+
+	create := func(name string) int64 {
+		t.Helper()
+		id, err := s.CreateMonitor(ctx, model.Monitor{
+			Name: name, Kind: model.KindHTTP, Target: "https://example.com",
+			IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+			Enabled: true,
+		})
+		if err != nil {
+			t.Fatalf("CreateMonitor(%s): %v", name, err)
+		}
+		return id
+	}
+	covered := create("covered")
+	other := create("other")
+
+	now := time.Now().UTC()
+	if _, err := s.CreateMaintenance(ctx, model.Maintenance{
+		Title: "Upgrade", Strategy: model.MaintenanceManual, Active: true, Timezone: "UTC",
+		MonitorIDs: []int64{covered},
+	}); err != nil {
+		t.Fatalf("create maintenance: %v", err)
+	}
+	if _, err := s.CreateMaintenance(ctx, model.Maintenance{
+		Title: "Last month", Strategy: model.MaintenanceSingle, Active: true, Timezone: "UTC",
+		StartAt: now.AddDate(0, -1, 0), EndAt: now.AddDate(0, -1, 1),
+		MonitorIDs: []int64{covered},
+	}); err != nil {
+		t.Fatalf("create maintenance: %v", err)
+	}
+	if _, err := s.CreateMaintenance(ctx, model.Maintenance{
+		Title: "Paused", Strategy: model.MaintenanceManual, Active: false, Timezone: "UTC",
+		MonitorIDs: []int64{other},
+	}); err != nil {
+		t.Fatalf("create maintenance: %v", err)
+	}
+
+	under, err := s.MonitorUnderMaintenance(ctx, covered, now)
+	if err != nil {
+		t.Fatalf("MonitorUnderMaintenance: %v", err)
+	}
+	if !under {
+		t.Error("the running window linked to the monitor must cover it")
+	}
+	under, err = s.MonitorUnderMaintenance(ctx, other, now)
+	if err != nil {
+		t.Fatalf("MonitorUnderMaintenance: %v", err)
+	}
+	if under {
+		t.Error("a paused window must not suppress, and a window of another monitor must not leak")
+	}
+}
+
+func TestListMonitorsForIDsReturnsOnlyTheSelection(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+
+	var ids []int64
+	for _, name := range []string{"a", "b", "c"} {
+		id, err := s.CreateMonitor(ctx, model.Monitor{
+			Name: name, Kind: model.KindHTTP, Target: "https://example.com",
+			IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+			Enabled: true,
+		})
+		if err != nil {
+			t.Fatalf("CreateMonitor: %v", err)
+		}
+		ids = append(ids, id)
+	}
+
+	got, err := s.ListMonitorsForIDs(ctx, []int64{ids[0], ids[2]})
+	if err != nil {
+		t.Fatalf("ListMonitorsForIDs: %v", err)
+	}
+	if len(got) != 2 || got[0].ID != ids[0] || got[1].ID != ids[2] {
+		t.Fatalf("unexpected selection %+v", got)
+	}
+	if got, err := s.ListMonitorsForIDs(ctx, nil); err != nil || got != nil {
+		t.Fatalf("an empty selection must not query: %v %+v", err, got)
+	}
+}
+
 func TestCheckResultPhasesRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)

@@ -58,6 +58,20 @@ func (s *Store) ListMonitors(ctx context.Context) ([]model.Monitor, error) {
 	return monitorsFromRows(rows), nil
 }
 
+// ListMonitorsForIDs returns the monitors among ids, in id order. A caller
+// that renders one selection asks for that selection rather than every monitor
+// the installation has.
+func (s *Store) ListMonitorsForIDs(ctx context.Context, ids []int64) ([]model.Monitor, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.queries.ListMonitorsForIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list monitors for ids: %w", err)
+	}
+	return monitorsFromRows(rows), nil
+}
+
 // ListEnabledMonitors returns the monitors the scheduler should run.
 func (s *Store) ListEnabledMonitors(ctx context.Context) ([]model.Monitor, error) {
 	rows, err := s.queries.ListEnabledMonitors(ctx)

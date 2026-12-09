@@ -403,12 +403,13 @@ func (r *Renderer) handleFeed(w http.ResponseWriter, req *http.Request) {
 	ctx := req.Context()
 	now := time.Now().UTC()
 
-	monitors, err := r.store.ListMonitors(ctx)
+	ids := monitorIDs(visibleGroups(page))
+	monitors, err := r.store.ListMonitorsForIDs(ctx, ids)
 	if err != nil {
 		r.fail(w, req, err)
 		return
 	}
-	incidents, err := r.store.ListIncidentsForMonitors(ctx, monitorIDs(visibleGroups(page)), now.AddDate(0, 0, -90), now, rssItemLimit)
+	incidents, err := r.store.ListIncidentsForMonitors(ctx, ids, now.AddDate(0, 0, -90), now, rssItemLimit)
 	if err != nil {
 		r.fail(w, req, err)
 		return
@@ -551,7 +552,7 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 	groups := visibleGroups(page)
 	ids := monitorIDs(groups)
 
-	monitors, err := r.store.ListMonitors(ctx)
+	monitors, err := r.store.ListMonitorsForIDs(ctx, ids)
 	if err != nil {
 		return pageData{}, fmt.Errorf("list monitors: %w", err)
 	}
@@ -560,7 +561,7 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 		monitorByID[m.ID] = m
 	}
 
-	states, err := r.store.ListMonitorStates(ctx)
+	states, err := r.store.ListMonitorStatesForMonitors(ctx, ids)
 	if err != nil {
 		return pageData{}, fmt.Errorf("list monitor states: %w", err)
 	}

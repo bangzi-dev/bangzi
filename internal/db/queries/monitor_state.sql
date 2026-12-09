@@ -17,5 +17,8 @@ SELECT * FROM monitor_state WHERE monitor_id = ? AND probe_id = ?;
 -- name: ListMonitorStates :many
 SELECT * FROM monitor_state ORDER BY monitor_id, probe_id;
 
+-- name: ListMonitorStatesForMonitors :many
+SELECT * FROM monitor_state WHERE monitor_id IN (sqlc.slice('monitor_ids')) ORDER BY monitor_id, probe_id;
+
 -- name: ListMonitorStatesForMonitor :many
 SELECT * FROM monitor_state WHERE monitor_id = ? ORDER BY probe_id;

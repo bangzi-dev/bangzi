@@ -407,6 +407,24 @@ func (s *Store) ListMonitorStates(ctx context.Context) ([]model.MonitorState, er
 	return out, nil
 }
 
+// ListMonitorStatesForMonitors returns the state of the given monitors at
+// every probe. A caller that renders one selection asks for that selection
+// rather than every state the installation has.
+func (s *Store) ListMonitorStatesForMonitors(ctx context.Context, ids []int64) ([]model.MonitorState, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.queries.ListMonitorStatesForMonitors(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list monitor states for monitors: %w", err)
+	}
+	out := make([]model.MonitorState, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, monitorStateFromRow(row))
+	}
+	return out, nil
+}
+
 // ListMonitorStatesForMonitor returns the state of one monitor at every probe.
 func (s *Store) ListMonitorStatesForMonitor(ctx context.Context, monitorID int64) ([]model.MonitorState, error) {
 	rows, err := s.queries.ListMonitorStatesForMonitor(ctx, monitorID)

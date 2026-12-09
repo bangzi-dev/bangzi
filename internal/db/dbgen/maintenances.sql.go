@@ -138,6 +138,54 @@ func (q *Queries) GetMaintenance(ctx context.Context, id int64) (Maintenance, er
 	return i, err
 }
 
+const listActiveMaintenancesForMonitor = `-- name: ListActiveMaintenancesForMonitor :many
+SELECT maintenances.id, maintenances.title, maintenances.description, maintenances.strategy, maintenances.active, maintenances.start_at, maintenances.end_at, maintenances.timezone, maintenances.recurrence, maintenances.weekdays, maintenances.day_of_month, maintenances.window_start, maintenances.window_end, maintenances.created_at, maintenances.updated_at FROM maintenances
+JOIN maintenance_monitors ON maintenance_monitors.maintenance_id = maintenances.id
+WHERE maintenance_monitors.monitor_id = ? AND maintenances.active = 1
+ORDER BY maintenances.id DESC
+`
+
+// A monitor asks this on every state change, so the link table answers it
+// instead of walking every window and every monitor of each one.
+func (q *Queries) ListActiveMaintenancesForMonitor(ctx context.Context, monitorID int64) ([]Maintenance, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveMaintenancesForMonitor, monitorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Maintenance{}
+	for rows.Next() {
+		var i Maintenance
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Description,
+			&i.Strategy,
+			&i.Active,
+			&i.StartAt,
+			&i.EndAt,
+			&i.Timezone,
+			&i.Recurrence,
+			&i.Weekdays,
+			&i.DayOfMonth,
+			&i.WindowStart,
+			&i.WindowEnd,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMaintenanceMonitorLinks = `-- name: ListMaintenanceMonitorLinks :many
 SELECT maintenance_id, monitor_id FROM maintenance_monitors
 `
