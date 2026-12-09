@@ -261,7 +261,7 @@ body {
   <footer class="footer">
     {{if .Footer}}<div class="footer-text">{{.Footer}}</div>{{end}}
     {{if .ShowPoweredBy}}<p>Powered by <a href="https://github.com/bangzi-dev/bangzi" rel="noopener noreferrer">Bangzi</a></p>{{end}}
-    <p>Refreshed every {{.RefreshSec}}s{{if .RSSURL}} · <a href="{{.RSSURL}}">RSS</a>{{end}}</p>
+    {{if .RefreshSec}}<p>Refreshed every {{.RefreshSec}}s{{if .RSSURL}} · <a href="{{.RSSURL}}">RSS</a>{{end}}</p>{{end}}
   </footer>
 </main>
 </body>
