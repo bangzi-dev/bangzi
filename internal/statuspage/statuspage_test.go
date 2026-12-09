@@ -946,3 +946,65 @@ func TestCertificateExpiryIsShownWhenAskedFor(t *testing.T) {
 		t.Errorf("the remaining days must render: %s", body[:min(len(body), 600)])
 	}
 }
+
+func TestDomainSlugResolvesConfiguredHosts(t *testing.T) {
+	f := newFixture(t, false)
+	f.page(t, "public", func(p *model.StatusPage) { p.Domains = []string{"status.example.com"} })
+	f.page(t, "other", func(p *model.StatusPage) { p.Domains = []string{"status.other.test"} })
+
+	if slug, ok := f.renderer.DomainSlug(context.Background(), "status.example.com"); !ok || slug != "public" {
+		t.Errorf("domain lookup = %q %v", slug, ok)
+	}
+	if slug, ok := f.renderer.DomainSlug(context.Background(), "STATUS.EXAMPLE.COM"); !ok || slug != "public" {
+		t.Errorf("a host must match regardless of case: %q %v", slug, ok)
+	}
+	if _, ok := f.renderer.DomainSlug(context.Background(), "unknown.example.com"); ok {
+		t.Error("an unknown host must not resolve")
+	}
+}
+
+func TestAnalyticsSnippetAndPolicy(t *testing.T) {
+	f := newFixture(t, false)
+	f.page(t, "google", func(p *model.StatusPage) {
+		p.AnalyticsType = "google"
+		p.AnalyticsID = "G-ABC123"
+	})
+	f.page(t, "umami", func(p *model.StatusPage) {
+		p.AnalyticsType = "umami"
+		p.AnalyticsID = "site-1"
+		p.AnalyticsScriptURL = "https://analytics.example.com/script.js"
+	})
+	f.page(t, "broken", func(p *model.StatusPage) {
+		p.AnalyticsType = "umami"
+		p.AnalyticsID = "site-1"
+		p.AnalyticsScriptURL = "http://insecure.example.com/script.js"
+	})
+
+	code, body := get(t, f.handler, "/status/google")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, "googletagmanager.com/gtag/js?id=G-ABC123") {
+		t.Error("the Google snippet must render")
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/status/umami", nil)
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "data-website-id=\"site-1\"") {
+		t.Error("the Umami snippet must render")
+	}
+	policy := rec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(policy, "https://analytics.example.com") {
+		t.Errorf("the policy must allow the analytics origin: %q", policy)
+	}
+	for _, directive := range strings.Split(policy, ";") {
+		if strings.HasPrefix(strings.TrimSpace(directive), "script-src") && strings.Contains(directive, "'unsafe-inline'") {
+			t.Errorf("a provider that needs no inline script must not be granted one: %q", policy)
+		}
+	}
+
+	if _, body := get(t, f.handler, "/status/broken"); strings.Contains(body, "insecure.example.com") {
+		t.Error("an insecure analytics script must not be emitted")
+	}
+}

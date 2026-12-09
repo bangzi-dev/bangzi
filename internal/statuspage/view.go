@@ -12,6 +12,7 @@ type pageData struct {
 	Title         string        `json:"title"`
 	Description   template.HTML `json:"description,omitempty"`
 	Footer        template.HTML `json:"footer,omitempty"`
+	Analytics     template.HTML `json:"-"`
 	LogoURL       string        `json:"logoUrl,omitempty"`
 	GeneratedAt   string        `json:"generatedAt"`
 	Overall       string        `json:"overall"`

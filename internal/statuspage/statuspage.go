@@ -52,6 +52,12 @@ const (
 	pageCSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; form-action 'none'; base-uri 'none'"
 )
 
+// analyticsCSP returns the policy additions a configured provider needs.
+func analyticsCSP(page model.StatusPage) string {
+	_, extra := analytics(page)
+	return extra
+}
+
 // Options configures a Renderer.
 type Options struct {
 	Logger *slog.Logger
@@ -70,6 +76,7 @@ type Renderer struct {
 
 	mu        sync.RWMutex
 	templates map[string]*template.Template
+	domains   domainCache
 }
 
 // New builds a Renderer. themesDir holds one directory per installed theme.
@@ -91,8 +98,24 @@ func New(st *store.Store, themesDir string, opts Options) *Renderer {
 	}
 }
 
+// handler is the routed status page endpoints plus the custom domain lookup,
+// so the server can hand a request on a configured host straight to it.
+type handler struct {
+	renderer *Renderer
+	mux      *http.ServeMux
+}
+
+func (h *handler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	h.mux.ServeHTTP(w, req)
+}
+
+// DomainSlug returns the slug of the page served on a host.
+func (h *handler) DomainSlug(ctx context.Context, host string) (string, bool) {
+	return h.renderer.DomainSlug(ctx, host)
+}
+
 // Handler routes the status page endpoints.
-func (r *Renderer) Handler() http.Handler {
+func (r *Renderer) Handler() *handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", r.handleRoot)
 	mux.HandleFunc("GET /status/{slug}", r.handlePage)
@@ -103,7 +126,7 @@ func (r *Renderer) Handler() http.Handler {
 	mux.HandleFunc("GET /status/{slug}/badge/{monitorID}", r.handleMonitorBadge)
 	mux.HandleFunc("GET /status/{slug}/rss.xml", r.handleFeed)
 	mux.HandleFunc("GET /status/{slug}/manifest.json", r.handleManifest)
-	return mux
+	return &handler{renderer: r, mux: mux}
 }
 
 // handleRoot sends a visitor to the page the installation opens on.
@@ -147,6 +170,9 @@ func (r *Renderer) handlePage(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Security-Policy", pageCSP)
+	if extra := analyticsCSP(page); extra != "" {
+		w.Header().Set("Content-Security-Policy", pageCSP+"; "+extra)
+	}
 	if !page.SearchEngineIndex {
 		w.Header().Set("X-Robots-Tag", "noindex")
 	}
@@ -557,8 +583,10 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 		}
 	}
 
+	snippet, _ := analytics(page)
 	data := pageData{
 		Title:             page.Title,
+		Analytics:         snippet,
 		Description:       RenderMarkdown(page.Description),
 		Footer:            RenderMarkdown(page.FooterText),
 		OnlyLastHeartbeat: page.ShowOnlyLastHeartbeat,

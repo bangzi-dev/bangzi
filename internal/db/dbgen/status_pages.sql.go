@@ -359,6 +359,40 @@ func (q *Queries) ListStatusPageDomainNames(ctx context.Context) ([]string, erro
 	return items, nil
 }
 
+const listStatusPageDomainSlugs = `-- name: ListStatusPageDomainSlugs :many
+SELECT d.domain, sp.slug FROM status_page_domains d
+JOIN status_pages sp ON sp.id = d.status_page_id
+ORDER BY d.domain
+`
+
+type ListStatusPageDomainSlugsRow struct {
+	Domain string `json:"domain"`
+	Slug   string `json:"slug"`
+}
+
+func (q *Queries) ListStatusPageDomainSlugs(ctx context.Context) ([]ListStatusPageDomainSlugsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStatusPageDomainSlugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStatusPageDomainSlugsRow{}
+	for rows.Next() {
+		var i ListStatusPageDomainSlugsRow
+		if err := rows.Scan(&i.Domain, &i.Slug); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStatusPageDomains = `-- name: ListStatusPageDomains :many
 SELECT id, status_page_id, domain FROM status_page_domains WHERE status_page_id = ? ORDER BY id
 `

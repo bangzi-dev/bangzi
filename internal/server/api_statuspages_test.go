@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/bangzi-dev/bangzi/internal/model"
+	"github.com/bangzi-dev/bangzi/internal/statuspage"
 )
 
 func statusPageBody(mutate func(map[string]any)) map[string]any {
@@ -468,5 +469,50 @@ func TestMaintenanceValidation(t *testing.T) {
 	})
 	if code != http.StatusCreated {
 		t.Fatalf("valid recurring window = %d (%v)", code, created)
+	}
+}
+
+// A custom domain answers with its page whatever path the visitor asked for,
+// and a host nobody configured falls through to the console.
+func TestCustomDomainServesItsPage(t *testing.T) {
+	s := newDevAuthServer(t, true, true)
+	monitorID := seedMonitor(t, s, "api")
+
+	_, created := call(t, s, http.MethodPost, "/api/v1/status-pages", statusPageBody(func(b map[string]any) {
+		b["slug"] = "public"
+		b["domains"] = []any{"status.example.com"}
+		b["groups"] = []any{map[string]any{"name": "Core", "visible": true, "monitors": []any{
+			map[string]any{"monitorId": monitorID},
+		}}}
+	}))
+	if created["id"] == nil {
+		t.Fatalf("create page: %v", created)
+	}
+
+	renderer := statuspage.New(s.deps.Store, t.TempDir(), statuspage.Options{})
+	s.deps.StatusPage = renderer.Handler()
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Host = "status.example.com"
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<title>Public status</title>") {
+		t.Fatalf("custom domain root = %d %s", rec.Code, rec.Body.String()[:min(len(rec.Body.String()), 200)])
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/data.json", nil)
+	req.Host = "status.example.com"
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"title"`) {
+		t.Fatalf("custom domain data = %d", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Host = "console.example.com"
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if strings.Contains(rec.Body.String(), "<title>Public status</title>") {
+		t.Error("an unknown host must not be answered with a status page")
 	}
 }

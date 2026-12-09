@@ -71,6 +71,11 @@ SELECT * FROM status_page_domains WHERE status_page_id = ? ORDER BY id;
 -- name: ListStatusPageDomainNames :many
 SELECT domain FROM status_page_domains ORDER BY domain;
 
+-- name: ListStatusPageDomainSlugs :many
+SELECT d.domain, sp.slug FROM status_page_domains d
+JOIN status_pages sp ON sp.id = d.status_page_id
+ORDER BY d.domain;
+
 -- name: CreateStatusPageDomain :execlastid
 INSERT INTO status_page_domains (status_page_id, domain) VALUES (?, ?);
 

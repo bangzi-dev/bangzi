@@ -162,14 +162,18 @@ func (s *Store) DeleteStatusPage(ctx context.Context, id int64) error {
 	return s.queries.DeleteStatusPage(ctx, id)
 }
 
-// ListStatusPageDomains returns every custom domain in use, which is what host
-// based routing has to match against.
-func (s *Store) ListStatusPageDomains(ctx context.Context) ([]string, error) {
-	rows, err := s.queries.ListStatusPageDomainNames(ctx)
+// ListStatusPageDomainSlugs maps every custom domain to the slug of the page
+// served on it, which is what host based routing matches against.
+func (s *Store) ListStatusPageDomainSlugs(ctx context.Context) (map[string]string, error) {
+	rows, err := s.queries.ListStatusPageDomainSlugs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list status page domains: %w", err)
 	}
-	return rows, nil
+	out := make(map[string]string, len(rows))
+	for _, row := range rows {
+		out[strings.ToLower(row.Domain)] = row.Slug
+	}
+	return out, nil
 }
 
 // hydrate attaches the groups, monitors and domains of a page.
