@@ -21,6 +21,7 @@ export function monitorConfigSchema(kind: MonitorKind, t: Translate): JsonSchema
           followRedirects: { type: "boolean", default: true, title: t("monitors.followRedirects") },
           insecureSkipVerify: { type: "boolean", default: false, title: t("monitors.insecureSkipVerify") },
           certExpiryDays: { type: "integer", title: t("monitors.certExpiryDays") },
+          domainExpiryDays: { type: "integer", title: t("monitors.domainExpiryDays") },
           headers: { type: "object", title: t("channels.headers") },
           body: { type: "string", title: t("monitors.body"), description: t("monitors.bodyHint") },
           keyword: { type: "string", title: t("monitors.keyword"), description: t("monitors.keywordHint") },

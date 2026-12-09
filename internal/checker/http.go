@@ -131,7 +131,18 @@ func withCert(r Result, resp *http.Response) Result {
 	return r
 }
 
-type httpChecker struct{}
+type httpChecker struct {
+	// rdap is nil in the built-in registry, which then uses the default client.
+	rdap *rdapClient
+}
+
+// rdapClient returns the client this checker was built with, or the shared one.
+func (c httpChecker) rdapClient() *rdapClient {
+	if c.rdap != nil {
+		return c.rdap
+	}
+	return defaultRDAP
+}
 
 type httpOptions struct {
 	Method             string            `json:"method"`
@@ -145,6 +156,7 @@ type httpOptions struct {
 	FollowRedirects    *bool             `json:"followRedirects"`
 	InsecureSkipVerify bool              `json:"insecureSkipVerify"`
 	CertExpiryDays     int               `json:"certExpiryDays"`
+	DomainExpiryDays   int               `json:"domainExpiryDays"`
 }
 
 func (o httpOptions) method() string {
@@ -158,7 +170,7 @@ func (o httpOptions) followRedirects() bool {
 	return o.FollowRedirects == nil || *o.FollowRedirects
 }
 
-func (httpChecker) Check(ctx context.Context, req Request) Result {
+func (c httpChecker) Check(ctx context.Context, req Request) Result {
 	start := time.Now()
 	ctx, cancel := withTimeout(ctx, req)
 	defer cancel()
@@ -236,6 +248,9 @@ func (httpChecker) Check(ctx context.Context, req Request) Result {
 	// service that is up.
 	result := success(start, latency, &code)
 	applyCertWarning(&result, resp, opts.CertExpiryDays)
+	// The lookup is a second network round trip and runs after the latency has
+	// been measured, so it never inflates what the monitor reports.
+	applyDomainWarning(ctx, &result, httpReq.URL, opts.DomainExpiryDays, c.rdapClient())
 	return withCert(withPhases(result, phases), resp)
 }
 

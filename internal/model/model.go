@@ -92,6 +92,9 @@ type CheckResult struct {
 	// CertNotAfter is when the certificate of an HTTPS target expires; nil when
 	// the check never reached TLS.
 	CertNotAfter *time.Time `json:"certNotAfter,omitempty"`
+	// DomainNotAfter is when the registration of the target's domain expires;
+	// nil when the monitor does not ask for a lookup.
+	DomainNotAfter *time.Time `json:"domainNotAfter,omitempty"`
 }
 
 // Incident is a period during which a monitor was down at one probe.
@@ -241,6 +244,8 @@ type CheckOutcome struct {
 	Phases     *CheckPhases `json:"phases,omitempty"`
 	// CertNotAfter is when the certificate of an HTTPS target expires.
 	CertNotAfter *time.Time `json:"certNotAfter,omitempty"`
+	// DomainNotAfter is when the registration of the target's domain expires.
+	DomainNotAfter *time.Time `json:"domainNotAfter,omitempty"`
 	// Warning reports a condition that does not fail the check, such as a
 	// certificate that expires within the configured threshold.
 	Warning string `json:"warning,omitempty"`

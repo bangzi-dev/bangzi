@@ -1,7 +1,8 @@
 -- name: InsertCheckResult :exec
 INSERT INTO check_results (monitor_id, probe_id, ts, ok, latency_ms, status_code, message,
-                           dns_ms, connect_ms, tls_ms, transfer_ms, cert_not_after)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                           dns_ms, connect_ms, tls_ms, transfer_ms, cert_not_after,
+                           domain_not_after)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListCheckResults :many
 SELECT * FROM check_results
@@ -26,6 +27,15 @@ SELECT outer_results.monitor_id, outer_results.cert_not_after FROM check_results
 WHERE outer_results.id IN (
     SELECT MAX(inner_results.id) FROM check_results AS inner_results
     WHERE inner_results.monitor_id IN (sqlc.slice('monitor_ids')) AND inner_results.cert_not_after IS NOT NULL
+    GROUP BY inner_results.monitor_id
+);
+
+-- The registration seen by the newest check of each monitor that looked one up.
+-- name: LatestDomainExpiryForMonitors :many
+SELECT outer_results.monitor_id, outer_results.domain_not_after FROM check_results AS outer_results
+WHERE outer_results.id IN (
+    SELECT MAX(inner_results.id) FROM check_results AS inner_results
+    WHERE inner_results.monitor_id IN (sqlc.slice('monitor_ids')) AND inner_results.domain_not_after IS NOT NULL
     GROUP BY inner_results.monitor_id
 );
 

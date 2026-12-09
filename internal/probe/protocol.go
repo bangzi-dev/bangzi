@@ -83,6 +83,8 @@ type Result struct {
 	Phases     *model.CheckPhases `json:"phases,omitempty"`
 	// CertNotAfter is when the certificate of an HTTPS target expires.
 	CertNotAfter *time.Time `json:"certNotAfter,omitempty"`
+	// DomainNotAfter is when the registration of the target's domain expires.
+	DomainNotAfter *time.Time `json:"domainNotAfter,omitempty"`
 	// Warning is a condition the check found without failing, such as a
 	// certificate that expires soon.
 	Warning string `json:"warning,omitempty"`

@@ -45,6 +45,9 @@ type Result struct {
 	WarningKind      string
 	WarningExpiresAt *time.Time
 	WarningBand      int
+	// DomainNotAfter is when the registration of the target's domain expires,
+	// whether or not that is close enough to warn about.
+	DomainNotAfter *time.Time
 }
 
 // Checker executes one kind of check. It must never panic and must always

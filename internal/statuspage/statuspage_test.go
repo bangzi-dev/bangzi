@@ -947,6 +947,34 @@ func TestCertificateExpiryIsShownWhenAskedFor(t *testing.T) {
 	}
 }
 
+func TestDomainExpiryIsShownAndWinsWhenEarlier(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+	latency := int64(3)
+	now := time.Now().UTC()
+	cert := now.AddDate(0, 1, 0)
+	domain := now.AddDate(0, 0, 4)
+	if err := f.store.InsertCheckResult(ctx, model.CheckResult{
+		MonitorID: f.monitorID, ProbeID: model.LocalProbeID,
+		At: now, OK: true, LatencyMs: &latency, CertNotAfter: &cert, DomainNotAfter: &domain,
+	}); err != nil {
+		t.Fatalf("insert result: %v", err)
+	}
+
+	f.page(t, "certs", func(p *model.StatusPage) { p.ShowCertificateExpiry = true })
+
+	code, body := get(t, f.handler, "/status/certs")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, "Domain expires in 3 day(s)") && !strings.Contains(body, "Domain expires in 4 day(s)") {
+		t.Errorf("the registration, which expires first, should be shown: %s", body[:min(len(body), 800)])
+	}
+	if strings.Contains(body, "Certificate expires") {
+		t.Error("one expiry line is enough; the later certificate should not also appear")
+	}
+}
+
 func TestDomainSlugResolvesConfiguredHosts(t *testing.T) {
 	f := newFixture(t, false)
 	f.page(t, "public", func(p *model.StatusPage) { p.Domains = []string{"status.example.com"} })

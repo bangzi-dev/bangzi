@@ -582,9 +582,16 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 	allowed := probeFilter(page.ProbeScope)
 	barDays := clampInt(page.BarDays, 1, maxBarDays, defaultBarDays)
 
-	var certExpiry map[int64]time.Time
+	var (
+		certExpiry   map[int64]time.Time
+		domainExpiry map[int64]time.Time
+	)
 	if page.ShowCertificateExpiry {
 		certExpiry, err = r.store.LatestCertExpiryForMonitors(ctx, ids)
+		if err != nil {
+			return pageData{}, err
+		}
+		domainExpiry, err = r.store.LatestDomainExpiryForMonitors(ctx, ids)
 		if err != nil {
 			return pageData{}, err
 		}
@@ -721,8 +728,11 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 					}
 				}
 			}
-			if notAfter, ok := certExpiry[monitor.ID]; ok {
+			// A certificate and a registration are the same question to a
+			// visitor, so the one that runs out first is the one shown.
+			if notAfter, subject, ok := soonestExpiry(certExpiry[monitor.ID], domainExpiry[monitor.ID]); ok {
 				row.CertDays = int(now.Sub(notAfter).Hours() / -24)
+				row.CertSubject = subject
 				row.HasCert = true
 			}
 			row.Uptime, row.HasUptime = monitorUptime(pointsByMonitor[monitor.ID], allowed)
@@ -1197,5 +1207,22 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(payload); err != nil {
 		return
+	}
+}
+
+// soonestExpiry picks the earlier of a certificate and a registration expiry,
+// naming which one it is. A zero time means that source said nothing.
+func soonestExpiry(cert, domain time.Time) (time.Time, string, bool) {
+	switch {
+	case cert.IsZero() && domain.IsZero():
+		return time.Time{}, "", false
+	case domain.IsZero():
+		return cert, "Certificate", true
+	case cert.IsZero():
+		return domain, "Domain", true
+	case domain.Before(cert):
+		return domain, "Domain", true
+	default:
+		return cert, "Certificate", true
 	}
 }

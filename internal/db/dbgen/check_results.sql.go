@@ -188,23 +188,25 @@ func (q *Queries) DeleteCheckResultsOnDay(ctx context.Context, arg DeleteCheckRe
 
 const insertCheckResult = `-- name: InsertCheckResult :exec
 INSERT INTO check_results (monitor_id, probe_id, ts, ok, latency_ms, status_code, message,
-                           dns_ms, connect_ms, tls_ms, transfer_ms, cert_not_after)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                           dns_ms, connect_ms, tls_ms, transfer_ms, cert_not_after,
+                           domain_not_after)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertCheckResultParams struct {
-	MonitorID    int64   `json:"monitor_id"`
-	ProbeID      string  `json:"probe_id"`
-	Ts           string  `json:"ts"`
-	Ok           int64   `json:"ok"`
-	LatencyMs    *int64  `json:"latency_ms"`
-	StatusCode   *int64  `json:"status_code"`
-	Message      string  `json:"message"`
-	DnsMs        *int64  `json:"dns_ms"`
-	ConnectMs    *int64  `json:"connect_ms"`
-	TlsMs        *int64  `json:"tls_ms"`
-	TransferMs   *int64  `json:"transfer_ms"`
-	CertNotAfter *string `json:"cert_not_after"`
+	MonitorID      int64   `json:"monitor_id"`
+	ProbeID        string  `json:"probe_id"`
+	Ts             string  `json:"ts"`
+	Ok             int64   `json:"ok"`
+	LatencyMs      *int64  `json:"latency_ms"`
+	StatusCode     *int64  `json:"status_code"`
+	Message        string  `json:"message"`
+	DnsMs          *int64  `json:"dns_ms"`
+	ConnectMs      *int64  `json:"connect_ms"`
+	TlsMs          *int64  `json:"tls_ms"`
+	TransferMs     *int64  `json:"transfer_ms"`
+	CertNotAfter   *string `json:"cert_not_after"`
+	DomainNotAfter *string `json:"domain_not_after"`
 }
 
 func (q *Queries) InsertCheckResult(ctx context.Context, arg InsertCheckResultParams) error {
@@ -221,6 +223,7 @@ func (q *Queries) InsertCheckResult(ctx context.Context, arg InsertCheckResultPa
 		arg.TlsMs,
 		arg.TransferMs,
 		arg.CertNotAfter,
+		arg.DomainNotAfter,
 	)
 	return err
 }
@@ -335,6 +338,54 @@ func (q *Queries) LatestCertExpiryForMonitors(ctx context.Context, monitorIds []
 	return items, nil
 }
 
+const latestDomainExpiryForMonitors = `-- name: LatestDomainExpiryForMonitors :many
+SELECT outer_results.monitor_id, outer_results.domain_not_after FROM check_results AS outer_results
+WHERE outer_results.id IN (
+    SELECT MAX(inner_results.id) FROM check_results AS inner_results
+    WHERE inner_results.monitor_id IN (/*SLICE:monitor_ids*/?) AND inner_results.domain_not_after IS NOT NULL
+    GROUP BY inner_results.monitor_id
+)
+`
+
+type LatestDomainExpiryForMonitorsRow struct {
+	MonitorID      int64   `json:"monitor_id"`
+	DomainNotAfter *string `json:"domain_not_after"`
+}
+
+// The registration seen by the newest check of each monitor that looked one up.
+func (q *Queries) LatestDomainExpiryForMonitors(ctx context.Context, monitorIds []int64) ([]LatestDomainExpiryForMonitorsRow, error) {
+	query := latestDomainExpiryForMonitors
+	var queryParams []interface{}
+	if len(monitorIds) > 0 {
+		for _, v := range monitorIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:monitor_ids*/?", strings.Repeat(",?", len(monitorIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:monitor_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LatestDomainExpiryForMonitorsRow{}
+	for rows.Next() {
+		var i LatestDomainExpiryForMonitorsRow
+		if err := rows.Scan(&i.MonitorID, &i.DomainNotAfter); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCheckResultDaysBefore = `-- name: ListCheckResultDaysBefore :many
 SELECT DISTINCT substr(ts, 1, 10) AS day FROM check_results WHERE ts < ? ORDER BY day
 `
@@ -365,7 +416,7 @@ func (q *Queries) ListCheckResultDaysBefore(ctx context.Context, ts string) ([]s
 }
 
 const listCheckResults = `-- name: ListCheckResults :many
-SELECT id, monitor_id, probe_id, ts, ok, latency_ms, status_code, message, dns_ms, connect_ms, tls_ms, transfer_ms, cert_not_after FROM check_results
+SELECT id, monitor_id, probe_id, ts, ok, latency_ms, status_code, message, dns_ms, connect_ms, tls_ms, transfer_ms, cert_not_after, domain_not_after FROM check_results
 WHERE monitor_id = ? AND probe_id = ? AND ts >= ? AND ts < ?
 ORDER BY ts DESC
 LIMIT ?
@@ -408,6 +459,7 @@ func (q *Queries) ListCheckResults(ctx context.Context, arg ListCheckResultsPara
 			&i.TlsMs,
 			&i.TransferMs,
 			&i.CertNotAfter,
+			&i.DomainNotAfter,
 		); err != nil {
 			return nil, err
 		}

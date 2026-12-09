@@ -19,14 +19,15 @@ func (s *Store) InsertCheckResult(ctx context.Context, r model.CheckResult) erro
 		r.ProbeID = model.LocalProbeID
 	}
 	params := dbgen.InsertCheckResultParams{
-		MonitorID:    r.MonitorID,
-		ProbeID:      r.ProbeID,
-		Ts:           fmtTime(r.At),
-		Ok:           boolToInt(r.OK),
-		LatencyMs:    r.LatencyMs,
-		StatusCode:   intPtrToInt64(r.StatusCode),
-		Message:      r.Message,
-		CertNotAfter: fmtTimePtr(r.CertNotAfter),
+		MonitorID:      r.MonitorID,
+		ProbeID:        r.ProbeID,
+		Ts:             fmtTime(r.At),
+		Ok:             boolToInt(r.OK),
+		LatencyMs:      r.LatencyMs,
+		StatusCode:     intPtrToInt64(r.StatusCode),
+		Message:        r.Message,
+		CertNotAfter:   fmtTimePtr(r.CertNotAfter),
+		DomainNotAfter: fmtTimePtr(r.DomainNotAfter),
 	}
 	if r.Phases != nil {
 		params.DnsMs = r.Phases.DNSMs
@@ -227,6 +228,28 @@ func (s *Store) FirstCheckResultAt(ctx context.Context, monitorID int64, probeID
 		return rolledStart, nil
 	}
 	return first, nil
+}
+
+// LatestDomainExpiryForMonitors returns, per monitor, the registration expiry
+// the newest lookup saw. Monitors that never looked one up are absent.
+func (s *Store) LatestDomainExpiryForMonitors(ctx context.Context, monitorIDs []int64) (map[int64]time.Time, error) {
+	if len(monitorIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.queries.LatestDomainExpiryForMonitors(ctx, monitorIDs)
+	if err != nil {
+		return nil, fmt.Errorf("latest domain expiry: %w", err)
+	}
+	out := make(map[int64]time.Time, len(rows))
+	for _, row := range rows {
+		if row.DomainNotAfter == nil {
+			continue
+		}
+		if parsed := parseTime(*row.DomainNotAfter); !parsed.IsZero() {
+			out[row.MonitorID] = parsed
+		}
+	}
+	return out, nil
 }
 
 // LatencySeries returns availability and latency aggregated into fixed buckets.
@@ -555,15 +578,16 @@ func (s *Store) ListMonitorStatesForMonitor(ctx context.Context, monitorID int64
 
 func checkResultFromRow(row dbgen.CheckResult) model.CheckResult {
 	out := model.CheckResult{
-		ID:           row.ID,
-		MonitorID:    row.MonitorID,
-		ProbeID:      row.ProbeID,
-		At:           parseTime(row.Ts),
-		OK:           intToBool(row.Ok),
-		LatencyMs:    row.LatencyMs,
-		StatusCode:   intPtr(row.StatusCode),
-		Message:      row.Message,
-		CertNotAfter: parseTimePtr(row.CertNotAfter),
+		ID:             row.ID,
+		MonitorID:      row.MonitorID,
+		ProbeID:        row.ProbeID,
+		At:             parseTime(row.Ts),
+		OK:             intToBool(row.Ok),
+		LatencyMs:      row.LatencyMs,
+		StatusCode:     intPtr(row.StatusCode),
+		Message:        row.Message,
+		CertNotAfter:   parseTimePtr(row.CertNotAfter),
+		DomainNotAfter: parseTimePtr(row.DomainNotAfter),
 	}
 	if row.DnsMs != nil || row.ConnectMs != nil || row.TlsMs != nil || row.TransferMs != nil {
 		out.Phases = &model.CheckPhases{

@@ -58,10 +58,12 @@ type monitorView struct {
 	// CertDays is how many days the certificate of an HTTPS target is still
 	// valid for, negative once it has expired; HasCert says whether anything
 	// was recorded at all.
-	CertDays int       `json:"certDays,omitempty"`
-	HasCert  bool      `json:"hasCert,omitempty"`
-	Days     []dayBar  `json:"days,omitempty"`
-	Beats    []beatBar `json:"beats,omitempty"`
+	CertDays int  `json:"certDays,omitempty"`
+	HasCert  bool `json:"hasCert,omitempty"`
+	// CertSubject names what CertDays counts down: "Certificate" or "Domain".
+	CertSubject string    `json:"certSubject,omitempty"`
+	Days        []dayBar  `json:"days,omitempty"`
+	Beats       []beatBar `json:"beats,omitempty"`
 }
 
 // dayBar is one day of the availability strip.
