@@ -70,3 +70,23 @@ FROM check_results
 WHERE monitor_id = ? AND probe_id = ? AND ts >= ? AND ts < ?
 GROUP BY day
 ORDER BY day;
+
+-- The status page renders every monitor of a page at once, so the same
+-- aggregates are asked for a set of monitors rather than one at a time.
+-- name: UptimeSummaryForMonitors :many
+SELECT monitor_id, probe_id,
+       COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count
+FROM check_results
+WHERE monitor_id IN (sqlc.slice('monitor_ids')) AND ts >= ? AND ts < ?
+GROUP BY monitor_id, probe_id;
+
+-- name: DailyUptimeForMonitors :many
+SELECT monitor_id, probe_id,
+       substr(ts, 1, 10) AS day,
+       COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count
+FROM check_results
+WHERE monitor_id IN (sqlc.slice('monitor_ids')) AND ts >= ? AND ts < ?
+GROUP BY monitor_id, probe_id, day
+ORDER BY monitor_id, probe_id, day;

@@ -219,6 +219,120 @@ func (s *Store) DailyUptime(ctx context.Context, monitorID int64, probeID string
 	return out, nil
 }
 
+// UptimeSummaryForMonitors aggregates availability for a set of monitors across
+// every probe, which is what a status page needs to render in one round trip.
+func (s *Store) UptimeSummaryForMonitors(ctx context.Context, monitorIDs []int64, from, to time.Time) ([]UptimePoint, error) {
+	if len(monitorIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.queries.UptimeSummaryForMonitors(ctx, dbgen.UptimeSummaryForMonitorsParams{
+		MonitorIds: monitorIDs,
+		Ts:         fmtTime(from),
+		Ts_2:       fmtTime(to),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("uptime summary for monitors: %w", err)
+	}
+	out := make([]UptimePoint, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, UptimePoint{
+			MonitorID: row.MonitorID,
+			ProbeID:   row.ProbeID,
+			Total:     int(row.Total),
+			OK:        int(row.OkCount),
+		})
+	}
+	return out, nil
+}
+
+// DailyPoint is one day of availability for one monitor at one probe.
+type DailyPoint struct {
+	MonitorID int64
+	ProbeID   string
+	Day       string
+	Total     int
+	OK        int
+}
+
+// DailyUptimeForMonitors returns the daily availability of a set of monitors
+// across every probe.
+func (s *Store) DailyUptimeForMonitors(ctx context.Context, monitorIDs []int64, from, to time.Time) ([]DailyPoint, error) {
+	if len(monitorIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.queries.DailyUptimeForMonitors(ctx, dbgen.DailyUptimeForMonitorsParams{
+		MonitorIds: monitorIDs,
+		Ts:         fmtTime(from),
+		Ts_2:       fmtTime(to),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("daily uptime for monitors: %w", err)
+	}
+	out := make([]DailyPoint, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, DailyPoint{
+			MonitorID: row.MonitorID,
+			ProbeID:   row.ProbeID,
+			Day:       row.Day,
+			Total:     int(row.Total),
+			OK:        int(row.OkCount),
+		})
+	}
+	return out, nil
+}
+
+// RecentBeatsForMonitors returns the newest checks of a set of monitors, at
+// most limit per monitor and probe, newest first.
+//
+// This one is hand-written because the generated layer cannot express a window
+// function whose result is filtered outside the subquery, and asking per
+// monitor would turn one page render into one query per monitor.
+func (s *Store) RecentBeatsForMonitors(ctx context.Context, monitorIDs []int64, from, to time.Time, limit int) ([]model.CheckResult, error) {
+	if len(monitorIDs) == 0 || limit <= 0 {
+		return nil, nil
+	}
+	args := make([]any, 0, len(monitorIDs)+3)
+	for _, id := range monitorIDs {
+		args = append(args, id)
+	}
+	args = append(args, fmtTime(from), fmtTime(to), limit)
+
+	query := `SELECT monitor_id, probe_id, ts, ok, latency_ms, message FROM (
+	    SELECT monitor_id, probe_id, ts, ok, latency_ms, message,
+	           ROW_NUMBER() OVER (PARTITION BY monitor_id, probe_id ORDER BY ts DESC) AS rn
+	    FROM check_results
+	    WHERE monitor_id IN (` + placeholders(len(monitorIDs)) + `) AND ts >= ? AND ts < ?
+	) WHERE rn <= ?
+	ORDER BY monitor_id, probe_id, ts DESC`
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("recent beats for monitors: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]model.CheckResult, 0, limit)
+	for rows.Next() {
+		var (
+			result    model.CheckResult
+			ts        string
+			ok        int64
+			latencyMs *int64
+		)
+		if err := rows.Scan(&result.MonitorID, &result.ProbeID, &ts, &ok, &latencyMs, &result.Message); err != nil {
+			return nil, fmt.Errorf("scan recent beat: %w", err)
+		}
+		result.At = parseTime(ts)
+		result.OK = intToBool(ok)
+		result.LatencyMs = latencyMs
+		out = append(out, result)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read recent beats: %w", err)
+	}
+	return out, nil
+}
+
 // UpsertMonitorState writes the rolling state of a monitor at one probe.
 func (s *Store) UpsertMonitorState(ctx context.Context, st model.MonitorState) error {
 	return s.queries.UpsertMonitorState(ctx, dbgen.UpsertMonitorStateParams{

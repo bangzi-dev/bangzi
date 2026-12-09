@@ -151,6 +151,48 @@ func (s *Store) ListRecentIncidents(ctx context.Context, limit int64) ([]model.I
 	return incidentsFromRows(rows), nil
 }
 
+// ListIncidentsForMonitors returns the incidents of a set of monitors that
+// overlap [from, to), newest first.
+func (s *Store) ListIncidentsForMonitors(ctx context.Context, monitorIDs []int64, from, to time.Time, limit int64) ([]model.Incident, error) {
+	if len(monitorIDs) == 0 {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	fromText := fmtTime(from)
+	rows, err := s.queries.ListIncidentsForMonitors(ctx, dbgen.ListIncidentsForMonitorsParams{
+		MonitorIds: monitorIDs,
+		StartedAt:  fmtTime(to),
+		ResolvedAt: &fromText,
+		Limit:      limit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list incidents for monitors: %w", err)
+	}
+	return incidentsFromRows(rows), nil
+}
+
+// ListIncidentHistoryForMonitors returns one page of incident history, walking
+// backwards from the cursor.
+func (s *Store) ListIncidentHistoryForMonitors(ctx context.Context, monitorIDs []int64, before time.Time, limit int64) ([]model.Incident, error) {
+	if len(monitorIDs) == 0 {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 10
+	}
+	rows, err := s.queries.ListIncidentHistoryForMonitors(ctx, dbgen.ListIncidentHistoryForMonitorsParams{
+		MonitorIds: monitorIDs,
+		StartedAt:  fmtTime(before),
+		Limit:      limit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list incident history: %w", err)
+	}
+	return incidentsFromRows(rows), nil
+}
+
 // DeleteIncidentsBefore prunes resolved incidents older than cutoff.
 func (s *Store) DeleteIncidentsBefore(ctx context.Context, cutoff time.Time) (int64, error) {
 	return s.queries.DeleteIncidentsBefore(ctx, fmtTimePtr(&cutoff))

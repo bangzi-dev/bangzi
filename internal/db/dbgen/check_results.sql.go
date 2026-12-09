@@ -7,6 +7,7 @@ package dbgen
 
 import (
 	"context"
+	"strings"
 )
 
 const availabilityForMonitor = `-- name: AvailabilityForMonitor :one
@@ -49,6 +50,72 @@ func (q *Queries) CountCheckResults(ctx context.Context) (int64, error) {
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const dailyUptimeForMonitors = `-- name: DailyUptimeForMonitors :many
+SELECT monitor_id, probe_id,
+       substr(ts, 1, 10) AS day,
+       COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count
+FROM check_results
+WHERE monitor_id IN (/*SLICE:monitor_ids*/?) AND ts >= ? AND ts < ?
+GROUP BY monitor_id, probe_id, day
+ORDER BY monitor_id, probe_id, day
+`
+
+type DailyUptimeForMonitorsParams struct {
+	MonitorIds []int64 `json:"monitor_ids"`
+	Ts         string  `json:"ts"`
+	Ts_2       string  `json:"ts_2"`
+}
+
+type DailyUptimeForMonitorsRow struct {
+	MonitorID int64  `json:"monitor_id"`
+	ProbeID   string `json:"probe_id"`
+	Day       string `json:"day"`
+	Total     int64  `json:"total"`
+	OkCount   int64  `json:"ok_count"`
+}
+
+func (q *Queries) DailyUptimeForMonitors(ctx context.Context, arg DailyUptimeForMonitorsParams) ([]DailyUptimeForMonitorsRow, error) {
+	query := dailyUptimeForMonitors
+	var queryParams []interface{}
+	if len(arg.MonitorIds) > 0 {
+		for _, v := range arg.MonitorIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:monitor_ids*/?", strings.Repeat(",?", len(arg.MonitorIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:monitor_ids*/?", "NULL", 1)
+	}
+	queryParams = append(queryParams, arg.Ts)
+	queryParams = append(queryParams, arg.Ts_2)
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DailyUptimeForMonitorsRow{}
+	for rows.Next() {
+		var i DailyUptimeForMonitorsRow
+		if err := rows.Scan(
+			&i.MonitorID,
+			&i.ProbeID,
+			&i.Day,
+			&i.Total,
+			&i.OkCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const dailyUptimeSeries = `-- name: DailyUptimeSeries :many
@@ -430,4 +497,68 @@ func (q *Queries) UptimeSummaryForMonitor(ctx context.Context, arg UptimeSummary
 		&i.AvgLatencyMs,
 	)
 	return i, err
+}
+
+const uptimeSummaryForMonitors = `-- name: UptimeSummaryForMonitors :many
+SELECT monitor_id, probe_id,
+       COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count
+FROM check_results
+WHERE monitor_id IN (/*SLICE:monitor_ids*/?) AND ts >= ? AND ts < ?
+GROUP BY monitor_id, probe_id
+`
+
+type UptimeSummaryForMonitorsParams struct {
+	MonitorIds []int64 `json:"monitor_ids"`
+	Ts         string  `json:"ts"`
+	Ts_2       string  `json:"ts_2"`
+}
+
+type UptimeSummaryForMonitorsRow struct {
+	MonitorID int64  `json:"monitor_id"`
+	ProbeID   string `json:"probe_id"`
+	Total     int64  `json:"total"`
+	OkCount   int64  `json:"ok_count"`
+}
+
+// The status page renders every monitor of a page at once, so the same
+// aggregates are asked for a set of monitors rather than one at a time.
+func (q *Queries) UptimeSummaryForMonitors(ctx context.Context, arg UptimeSummaryForMonitorsParams) ([]UptimeSummaryForMonitorsRow, error) {
+	query := uptimeSummaryForMonitors
+	var queryParams []interface{}
+	if len(arg.MonitorIds) > 0 {
+		for _, v := range arg.MonitorIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:monitor_ids*/?", strings.Repeat(",?", len(arg.MonitorIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:monitor_ids*/?", "NULL", 1)
+	}
+	queryParams = append(queryParams, arg.Ts)
+	queryParams = append(queryParams, arg.Ts_2)
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UptimeSummaryForMonitorsRow{}
+	for rows.Next() {
+		var i UptimeSummaryForMonitorsRow
+		if err := rows.Scan(
+			&i.MonitorID,
+			&i.ProbeID,
+			&i.Total,
+			&i.OkCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

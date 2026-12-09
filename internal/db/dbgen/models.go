@@ -132,6 +132,59 @@ type Setting struct {
 	Value string `json:"value"`
 }
 
+type StatusPage struct {
+	ID                    int64  `json:"id"`
+	Slug                  string `json:"slug"`
+	Title                 string `json:"title"`
+	Description           string `json:"description"`
+	FooterText            string `json:"footer_text"`
+	Logo                  []byte `json:"logo"`
+	LogoMime              string `json:"logo_mime"`
+	ThemeID               string `json:"theme_id"`
+	ColorScheme           string `json:"color_scheme"`
+	Published             int64  `json:"published"`
+	SearchEngineIndex     int64  `json:"search_engine_index"`
+	PasswordHash          string `json:"password_hash"`
+	ShowTags              int64  `json:"show_tags"`
+	ShowPoweredBy         int64  `json:"show_powered_by"`
+	ShowCertificateExpiry int64  `json:"show_certificate_expiry"`
+	ShowOnlyLastHeartbeat int64  `json:"show_only_last_heartbeat"`
+	BarMode               string `json:"bar_mode"`
+	BarDays               int64  `json:"bar_days"`
+	ProbeScope            string `json:"probe_scope"`
+	AutoRefreshSec        int64  `json:"auto_refresh_sec"`
+	CustomCss             string `json:"custom_css"`
+	AnalyticsType         string `json:"analytics_type"`
+	AnalyticsID           string `json:"analytics_id"`
+	AnalyticsScriptUrl    string `json:"analytics_script_url"`
+	RssTitle              string `json:"rss_title"`
+	CreatedAt             string `json:"created_at"`
+	UpdatedAt             string `json:"updated_at"`
+}
+
+type StatusPageDomain struct {
+	ID           int64  `json:"id"`
+	StatusPageID int64  `json:"status_page_id"`
+	Domain       string `json:"domain"`
+}
+
+type StatusPageGroup struct {
+	ID           int64  `json:"id"`
+	StatusPageID int64  `json:"status_page_id"`
+	Name         string `json:"name"`
+	Weight       int64  `json:"weight"`
+	Visible      int64  `json:"visible"`
+}
+
+type StatusPageMonitor struct {
+	ID         int64  `json:"id"`
+	GroupID    int64  `json:"group_id"`
+	MonitorID  int64  `json:"monitor_id"`
+	Weight     int64  `json:"weight"`
+	CustomName string `json:"custom_name"`
+	LinkUrl    string `json:"link_url"`
+}
+
 type User struct {
 	ID           int64  `json:"id"`
 	Username     string `json:"username"`
