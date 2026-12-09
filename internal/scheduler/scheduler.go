@@ -419,14 +419,15 @@ func (s *Scheduler) recordSkipped(ctx context.Context, m model.Monitor, probeID 
 
 func (s *Scheduler) process(ctx context.Context, m model.Monitor, probeID string, outcome model.CheckOutcome, now time.Time) error {
 	result := model.CheckResult{
-		MonitorID:    m.ID,
-		ProbeID:      probeID,
-		At:           now,
-		OK:           outcome.OK,
-		StatusCode:   outcome.StatusCode,
-		Message:      outcome.Message,
-		Phases:       outcome.Phases,
-		CertNotAfter: outcome.CertNotAfter,
+		MonitorID:      m.ID,
+		ProbeID:        probeID,
+		At:             now,
+		OK:             outcome.OK,
+		StatusCode:     outcome.StatusCode,
+		Message:        outcome.Message,
+		Phases:         outcome.Phases,
+		CertNotAfter:   outcome.CertNotAfter,
+		DomainNotAfter: outcome.DomainNotAfter,
 	}
 	// A warning is part of the history: it is why a monitor reads "up" while
 	// the operator still has something to do about it.

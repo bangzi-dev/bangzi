@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -593,4 +594,31 @@ func TestCertWarningSurvivesARestart(t *testing.T) {
 	}
 }
 
-func timePtr(t time.Time) *time.Time { return &t }
+// A registration is its own condition, so it is announced as one.
+func TestDomainWarningUsesItsOwnEventType(t *testing.T) {
+	ctx := context.Background()
+	sched, _, sink, m := newHarness(t, []checker.Result{ok()}, 1)
+
+	expires := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 5, 12, 10, 0, 0, 0, time.UTC)
+	outcome := model.CheckOutcome{
+		OK: true, LatencyMs: 8,
+		Warning:          "http: domain example.com registration expires in 20 day(s)",
+		WarningKind:      model.WarningDomain,
+		WarningExpiresAt: &expires,
+		WarningBand:      30,
+	}
+	if err := sched.ProcessResultAt(ctx, m, model.LocalProbeID, outcome, at); err != nil {
+		t.Fatalf("ProcessResultAt: %v", err)
+	}
+	events := sink.snapshot()
+	if len(events) != 1 {
+		t.Fatalf("expected one event, got %d", len(events))
+	}
+	if events[0].Type != model.EventDomainExpiring {
+		t.Errorf("event type = %s, want %s", events[0].Type, model.EventDomainExpiring)
+	}
+	if !strings.Contains(events[0].Check.Warning, "example.com") {
+		t.Errorf("the event should carry the warning, got %q", events[0].Check.Warning)
+	}
+}

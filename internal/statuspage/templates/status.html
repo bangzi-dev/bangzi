@@ -221,7 +221,7 @@ body {
       <p class="monitor-uptime">
         {{if .HasUptime}}{{percent .Uptime}} uptime over the last 24 hours{{else}}no data yet{{end}}
       </p>
-      {{if .HasCert}}<p class="monitor-cert{{if lt .CertDays 0}} expired{{else if lt .CertDays 14}} soon{{end}}">{{if lt .CertDays 0}}Certificate expired {{.CertDays}} days ago{{else}}Certificate expires in {{.CertDays}} day(s){{end}}</p>{{end}}
+      {{if .HasCert}}<p class="monitor-cert{{if lt .CertDays 0}} expired{{else if lt .CertDays 14}} soon{{end}}">{{if lt .CertDays 0}}{{.CertSubject}} expired {{.CertDays}} days ago{{else}}{{.CertSubject}} expires in {{.CertDays}} day(s){{end}}</p>{{end}}
       {{if and (eq .Status "down") .LastMessage}}<p class="monitor-message">{{.LastMessage}}</p>{{end}}
     </article>
     {{end}}

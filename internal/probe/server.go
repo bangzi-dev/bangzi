@@ -228,6 +228,7 @@ func (s *Server) handleResults(w http.ResponseWriter, r *http.Request, probe sto
 			Message:          result.Message,
 			Phases:           result.Phases,
 			CertNotAfter:     result.CertNotAfter,
+			DomainNotAfter:   result.DomainNotAfter,
 			Warning:          result.Warning,
 			WarningKind:      result.WarningKind,
 			WarningExpiresAt: result.WarningExpiresAt,
