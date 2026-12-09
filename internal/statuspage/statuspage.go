@@ -492,6 +492,14 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 	allowed := probeFilter(page.ProbeScope)
 	barDays := clampInt(page.BarDays, 1, maxBarDays, defaultBarDays)
 
+	var certExpiry map[int64]time.Time
+	if page.ShowCertificateExpiry {
+		certExpiry, err = r.store.LatestCertExpiryForMonitors(ctx, ids)
+		if err != nil {
+			return pageData{}, err
+		}
+	}
+
 	onPage := make(map[int64]struct{}, len(ids))
 	for _, id := range ids {
 		onPage[id] = struct{}{}
@@ -620,6 +628,10 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 						worst = model.StatusPending
 					}
 				}
+			}
+			if notAfter, ok := certExpiry[monitor.ID]; ok {
+				row.CertDays = int(now.Sub(notAfter).Hours() / -24)
+				row.HasCert = true
 			}
 			row.Uptime, row.HasUptime = monitorUptime(pointsByMonitor[monitor.ID], allowed)
 			if beatsByMonitor != nil {

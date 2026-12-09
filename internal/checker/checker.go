@@ -34,6 +34,9 @@ type Result struct {
 	Message    string // human-readable failure reason, empty when OK
 	// Phases splits an HTTP request into DNS, connect, TLS and transfer time.
 	Phases *model.CheckPhases
+	// CertNotAfter is when the leaf certificate of an HTTPS target expires,
+	// which the status page shows without having to make its own connection.
+	CertNotAfter *time.Time
 }
 
 // Checker executes one kind of check. It must never panic and must always

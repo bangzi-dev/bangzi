@@ -81,6 +81,8 @@ type Result struct {
 	StatusCode *int               `json:"statusCode,omitempty"`
 	Message    string             `json:"message,omitempty"`
 	Phases     *model.CheckPhases `json:"phases,omitempty"`
+	// CertNotAfter is when the certificate of an HTTPS target expires.
+	CertNotAfter *time.Time `json:"certNotAfter,omitempty"`
 }
 
 // ResultsRequest is a batch of outcomes, including any buffered while the

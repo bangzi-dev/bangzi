@@ -121,6 +121,16 @@ func withPhases(r Result, phases *model.CheckPhases) Result {
 	return r
 }
 
+// withCert records when the certificate of the target expires. A response that
+// never reached TLS has none, which is not a failure by itself.
+func withCert(r Result, resp *http.Response) Result {
+	if resp != nil && resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
+		notAfter := resp.TLS.PeerCertificates[0].NotAfter
+		r.CertNotAfter = &notAfter
+	}
+	return r
+}
+
 type httpChecker struct{}
 
 type httpOptions struct {
@@ -202,29 +212,29 @@ func (httpChecker) Check(ctx context.Context, req Request) Result {
 
 	if readErr != nil {
 		if isTimeout(ctx, readErr) {
-			return withPhases(failure(start, latency, &code, "http: %s", timeoutMessage(req)), phases)
+			return withCert(withPhases(failure(start, latency, &code, "http: %s", timeoutMessage(req)), phases), resp)
 		}
-		return withPhases(failure(start, latency, &code, "http: reading response body failed: %v", readErr), phases)
+		return withCert(withPhases(failure(start, latency, &code, "http: reading response body failed: %v", readErr), phases), resp)
 	}
 
 	if !opts.ExpectedStatus.matches(code) {
-		return withPhases(failure(start, latency, &code, "http: unexpected status %d (expected %s)", code, opts.ExpectedStatus.label()), phases)
+		return withCert(withPhases(failure(start, latency, &code, "http: unexpected status %d (expected %s)", code, opts.ExpectedStatus.label()), phases), resp)
 	}
 	if opts.Keyword != "" && !strings.Contains(string(raw), opts.Keyword) {
-		return withPhases(failure(start, latency, &code, "http: keyword %q not found in response body", opts.Keyword), phases)
+		return withCert(withPhases(failure(start, latency, &code, "http: keyword %q not found in response body", opts.Keyword), phases), resp)
 	}
 	if opts.KeywordAbsent != "" && strings.Contains(string(raw), opts.KeywordAbsent) {
-		return withPhases(failure(start, latency, &code, "http: forbidden keyword %q present in response body", opts.KeywordAbsent), phases)
+		return withCert(withPhases(failure(start, latency, &code, "http: forbidden keyword %q present in response body", opts.KeywordAbsent), phases), resp)
 	}
 	if opts.JSONPath != "" {
 		if msg := checkJSONPath(raw, opts); msg != "" {
-			return withPhases(failure(start, latency, &code, "%s", msg), phases)
+			return withCert(withPhases(failure(start, latency, &code, "%s", msg), phases), resp)
 		}
 	}
 	if msg := checkCertExpiry(resp, opts.CertExpiryDays); msg != "" {
-		return withPhases(failure(start, latency, &code, "%s", msg), phases)
+		return withCert(withPhases(failure(start, latency, &code, "%s", msg), phases), resp)
 	}
-	return withPhases(success(start, latency, &code), phases)
+	return withCert(withPhases(success(start, latency, &code), phases), resp)
 }
 
 func checkJSONPath(raw []byte, opts httpOptions) string {

@@ -89,6 +89,9 @@ type CheckResult struct {
 	StatusCode *int         `json:"statusCode,omitempty"`
 	Message    string       `json:"message,omitempty"`
 	Phases     *CheckPhases `json:"phases,omitempty"`
+	// CertNotAfter is when the certificate of an HTTPS target expires; nil when
+	// the check never reached TLS.
+	CertNotAfter *time.Time `json:"certNotAfter,omitempty"`
 }
 
 // Incident is a period during which a monitor was down at one probe.
@@ -224,6 +227,8 @@ type CheckOutcome struct {
 	StatusCode *int         `json:"statusCode,omitempty"`
 	Message    string       `json:"message,omitempty"`
 	Phases     *CheckPhases `json:"phases,omitempty"`
+	// CertNotAfter is when the certificate of an HTTPS target expires.
+	CertNotAfter *time.Time `json:"certNotAfter,omitempty"`
 }
 
 // ErrCheckNotPerformed marks a failed check that produced no verdict about the

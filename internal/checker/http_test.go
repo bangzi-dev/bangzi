@@ -247,3 +247,23 @@ func TestExpectedStatusRejectsInvertedRange(t *testing.T) {
 		t.Fatal("expected an inverted range to be rejected")
 	}
 }
+
+// The status page shows when a certificate expires, so the checker has to hand
+// the instant back even when nothing about the check depends on it.
+func TestHTTPReportsCertificateExpiry(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	res := httpCheck(t, srv.URL, map[string]any{"insecureSkipVerify": true}, 2*time.Second)
+	if !res.OK {
+		t.Fatalf("check failed: %s", res.Message)
+	}
+	if res.CertNotAfter == nil {
+		t.Fatal("the certificate expiry was not reported")
+	}
+	if !res.CertNotAfter.After(time.Now()) {
+		t.Errorf("expiry = %s, want a future instant", res.CertNotAfter)
+	}
+}

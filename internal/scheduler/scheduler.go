@@ -309,11 +309,12 @@ func (s *Scheduler) execute(ctx context.Context, m model.Monitor) (model.CheckOu
 			Timeout:   timeout,
 		})
 		return model.CheckOutcome{
-			OK:         result.OK,
-			LatencyMs:  result.LatencyMs,
-			StatusCode: result.StatusCode,
-			Message:    result.Message,
-			Phases:     result.Phases,
+			OK:           result.OK,
+			LatencyMs:    result.LatencyMs,
+			StatusCode:   result.StatusCode,
+			Message:      result.Message,
+			Phases:       result.Phases,
+			CertNotAfter: result.CertNotAfter,
 		}, nil
 	}
 }
@@ -380,13 +381,14 @@ func (s *Scheduler) recordSkipped(ctx context.Context, m model.Monitor, probeID 
 
 func (s *Scheduler) process(ctx context.Context, m model.Monitor, probeID string, outcome model.CheckOutcome, now time.Time) error {
 	result := model.CheckResult{
-		MonitorID:  m.ID,
-		ProbeID:    probeID,
-		At:         now,
-		OK:         outcome.OK,
-		StatusCode: outcome.StatusCode,
-		Message:    outcome.Message,
-		Phases:     outcome.Phases,
+		MonitorID:    m.ID,
+		ProbeID:      probeID,
+		At:           now,
+		OK:           outcome.OK,
+		StatusCode:   outcome.StatusCode,
+		Message:      outcome.Message,
+		Phases:       outcome.Phases,
+		CertNotAfter: outcome.CertNotAfter,
 	}
 	// A sub-millisecond check is still a measurement, so the value is kept
 	// rather than dropped for being zero.

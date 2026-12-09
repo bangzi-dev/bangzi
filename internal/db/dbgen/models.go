@@ -5,18 +5,19 @@
 package dbgen
 
 type CheckResult struct {
-	ID         int64  `json:"id"`
-	MonitorID  int64  `json:"monitor_id"`
-	ProbeID    string `json:"probe_id"`
-	Ts         string `json:"ts"`
-	Ok         int64  `json:"ok"`
-	LatencyMs  *int64 `json:"latency_ms"`
-	StatusCode *int64 `json:"status_code"`
-	Message    string `json:"message"`
-	DnsMs      *int64 `json:"dns_ms"`
-	ConnectMs  *int64 `json:"connect_ms"`
-	TlsMs      *int64 `json:"tls_ms"`
-	TransferMs *int64 `json:"transfer_ms"`
+	ID           int64   `json:"id"`
+	MonitorID    int64   `json:"monitor_id"`
+	ProbeID      string  `json:"probe_id"`
+	Ts           string  `json:"ts"`
+	Ok           int64   `json:"ok"`
+	LatencyMs    *int64  `json:"latency_ms"`
+	StatusCode   *int64  `json:"status_code"`
+	Message      string  `json:"message"`
+	DnsMs        *int64  `json:"dns_ms"`
+	ConnectMs    *int64  `json:"connect_ms"`
+	TlsMs        *int64  `json:"tls_ms"`
+	TransferMs   *int64  `json:"transfer_ms"`
+	CertNotAfter *string `json:"cert_not_after"`
 }
 
 type ConfigSecret struct {

@@ -105,6 +105,9 @@ body {
 .monitor-uptime, .monitor-message, .monitor-target, .monitor-tags { color: var(--bangzi-muted, var(--fallback-muted)); font-size: .8rem; margin: 0; }
 .monitor-target { word-break: break-all; }
 .monitor-tags { margin-top: .15rem; }
+.monitor-cert { color: var(--bangzi-muted, var(--fallback-muted)); font-size: .8rem; margin: 0; }
+.monitor-cert.soon { color: var(--bangzi-degraded, var(--fallback-degraded)); }
+.monitor-cert.expired { color: var(--bangzi-down, var(--fallback-down)); }
 .tag { display: inline-block; border: 1px solid var(--bangzi-border, var(--fallback-border)); border-radius: 999px; padding: 0 .4rem; margin-right: .25rem; font-size: .7rem; }
 .uptime-bar { display: flex; gap: 2px; height: 26px; margin: .75rem 0 .35rem; }
 .uptime-bar-segment { flex: 1; min-width: 2px; border-radius: 2px; background: var(--bangzi-none, var(--fallback-none)); }
@@ -217,6 +220,7 @@ body {
       <p class="monitor-uptime">
         {{if .HasUptime}}{{percent .Uptime}} uptime over the last 24 hours{{else}}no data yet{{end}}
       </p>
+      {{if .HasCert}}<p class="monitor-cert{{if lt .CertDays 0}} expired{{else if lt .CertDays 14}} soon{{end}}">{{if lt .CertDays 0}}Certificate expired {{.CertDays}} days ago{{else}}Certificate expires in {{.CertDays}} day(s){{end}}</p>{{end}}
       {{if and (eq .Status "down") .LastMessage}}<p class="monitor-message">{{.LastMessage}}</p>{{end}}
     </article>
     {{end}}

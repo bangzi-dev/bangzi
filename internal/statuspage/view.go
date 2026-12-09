@@ -53,9 +53,14 @@ type monitorView struct {
 	Tags        []string `json:"tags,omitempty"`
 	// Maintenance marks a monitor inside a planned window, where a failure is
 	// expected and must not read as an outage.
-	Maintenance bool      `json:"maintenance,omitempty"`
-	Days        []dayBar  `json:"days,omitempty"`
-	Beats       []beatBar `json:"beats,omitempty"`
+	Maintenance bool `json:"maintenance,omitempty"`
+	// CertDays is how many days the certificate of an HTTPS target is still
+	// valid for, negative once it has expired; HasCert says whether anything
+	// was recorded at all.
+	CertDays int       `json:"certDays,omitempty"`
+	HasCert  bool      `json:"hasCert,omitempty"`
+	Days     []dayBar  `json:"days,omitempty"`
+	Beats    []beatBar `json:"beats,omitempty"`
 }
 
 // dayBar is one day of the availability strip.

@@ -919,3 +919,30 @@ func TestHistoryPagesBackwards(t *testing.T) {
 		t.Error("the last page must not offer another one")
 	}
 }
+
+func TestCertificateExpiryIsShownWhenAskedFor(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+	notAfter := time.Now().UTC().Add(9 * 24 * time.Hour)
+	latency := int64(3)
+	if err := f.store.InsertCheckResult(ctx, model.CheckResult{
+		MonitorID: f.monitorID, ProbeID: model.LocalProbeID,
+		At: time.Now().UTC(), OK: true, LatencyMs: &latency, CertNotAfter: &notAfter,
+	}); err != nil {
+		t.Fatalf("insert result: %v", err)
+	}
+
+	f.page(t, "plain", nil)
+	f.page(t, "certs", func(p *model.StatusPage) { p.ShowCertificateExpiry = true })
+
+	if _, body := get(t, f.handler, "/status/plain"); strings.Contains(body, "Certificate expires") {
+		t.Error("a page that does not ask for it must not show certificate expiry")
+	}
+	code, body := get(t, f.handler, "/status/certs")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, "Certificate expires in 8 day(s)") && !strings.Contains(body, "Certificate expires in 9 day(s)") {
+		t.Errorf("the remaining days must render: %s", body[:min(len(body), 600)])
+	}
+}
