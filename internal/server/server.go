@@ -231,6 +231,15 @@ func (s *Server) routes() {
 	m.Handle("POST /api/v1/probes", s.authenticated(s.handleRegisterProbe))
 	m.Handle("DELETE /api/v1/probes/{id}", s.authenticated(s.handleDeleteProbe))
 
+	m.Handle("GET /api/v1/status-pages", s.authenticated(s.handleListStatusPages))
+	m.Handle("POST /api/v1/status-pages", s.authenticated(s.handleCreateStatusPage))
+	m.Handle("GET /api/v1/status-pages/{id}", s.authenticated(s.handleGetStatusPage))
+	m.Handle("PUT /api/v1/status-pages/{id}", s.authenticated(s.handleUpdateStatusPage))
+	m.Handle("DELETE /api/v1/status-pages/{id}", s.authenticated(s.handleDeleteStatusPage))
+	m.Handle("GET /api/v1/status-pages/{id}/logo", s.authenticated(s.handleGetStatusPageLogo))
+	m.Handle("POST /api/v1/status-pages/{id}/logo", s.authenticated(s.handleUploadStatusPageLogo))
+	m.Handle("DELETE /api/v1/status-pages/{id}/logo", s.authenticated(s.handleDeleteStatusPageLogo))
+
 	m.HandleFunc("POST /push/{token}", s.handlePush)
 	m.HandleFunc("GET /push/{token}", s.handlePush)
 
