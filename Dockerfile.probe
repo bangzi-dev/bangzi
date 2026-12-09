@@ -2,25 +2,21 @@
 
 # The probe image deliberately carries no server code: it is installed on
 # whatever small machine the operator has, so a smaller attack surface is worth
-# the separate build.
-FROM golang:1.27 AS build
-WORKDIR /src
-COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
-COPY . .
-ARG VERSION=dev
-ARG COMMIT=
-ARG DATE=
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath \
-      -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" \
-      -o /out/bangzi-probe ./cmd/bangzi-probe
-
-FROM gcr.io/distroless/static-debian12:nonroot
+# the separate build. Like the server image it copies a prebuilt binary rather
+# than compiling one, for the reason spelled out in the Dockerfile, and it takes
+# the same BASE_IMAGE override for the same reason.
+ARG BASE_IMAGE=gcr.io/distroless/static-debian13:nonroot
+FROM ${BASE_IMAGE}
 WORKDIR /
-COPY --from=build /out/bangzi-probe /bangzi-probe
+ARG TARGETPLATFORM
+COPY --chown=65532:65532 --link ${TARGETPLATFORM}/bangzi-probe /bangzi-probe
+# The agent writes plugins/ and results.jsonl under the data directory, so the
+# same ownership rule applies: without this the anonymous volume arrives
+# root-owned and a `docker run` of the probe fails on its first MkdirAll.
+COPY --chown=65532:65532 --link docker/data /data
 ENV BANGZI_PROBE_DATA_DIR=/data
 VOLUME ["/data"]
-USER nonroot:nonroot
+# Numeric, for the reason in the Dockerfile: an overridable base has no name to
+# resolve against.
+USER 65532:65532
 ENTRYPOINT ["/bangzi-probe"]

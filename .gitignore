@@ -3,6 +3,7 @@
 /bangzi-probe
 /dist/
 /data/
+/.imagectx/
 /web/dist/
 /internal/server/webui/dist/*
 !/internal/server/webui/dist/.gitkeep

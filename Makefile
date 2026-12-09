@@ -21,6 +21,17 @@ DEV_AUTOLOGIN ?= 0
 ADMIN_PASS ?= $(DEV_PASSWORD)
 URL        ?=
 IMAGE      ?= 1
+# The Dockerfiles read the binary out of a $TARGETPLATFORM directory, which is the
+# layout GoReleaser stages its docker context in. So the image build stages the same
+# layout locally and one Dockerfile serves both paths.
+GOARCH     ?= $(shell go env GOARCH)
+PLATFORM   := linux/$(GOARCH)
+IMAGE_CTX  ?= .imagectx
+# Unset means the Dockerfile's own default base. Point it at a mirror when gcr.io is
+# unreachable from here, or at something with a shell when the image needs debugging:
+#   make image BASE_IMAGE=docker.io/library/alpine:3.20
+BASE_IMAGE ?=
+BASE_ARG   := $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE),)
 GO_TEST_FLAGS ?= -count=1
 URLS       ?= https://cdn.jsdelivr.net/gh/bangzi-dev/plugins@main/registry.json https://no-such-host.invalid/registry.json http://127.0.0.1:9/registry.json
 
@@ -33,7 +44,7 @@ export ADDR API DATA BIN PID LOG COOKIE ADMIN_USER ADMIN_PASS URL URLS DEV_PASSW
 # `make run ADDR=0.0.0.0:8080 DEV_PASSWORD=` to opt out of both conveniences.
 DEV_ENV := BANGZI_DEV_PASSWORD=$(DEV_PASSWORD) BANGZI_DEV_AUTOLOGIN=$(DEV_AUTOLOGIN)
 
-.PHONY: help web embed build check ci image run run-bg stop stop-all market-index market-failures
+.PHONY: help web embed build probe check ci image run run-bg stop stop-all market-index market-failures
 
 help: ## List the available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9_-]+:.*## / {printf "  %-17s %s\n", $$1, $$2}' Makefile
@@ -45,8 +56,17 @@ embed: web ## Copy web/dist into the directory the Go binary embeds
 	@rm -rf $(EMBED)/assets
 	@cp -R web/dist/. $(EMBED)/
 
+# CGO and the host OS are the defaults for `make build`, but an image needs a linux
+# binary, so the image target asks for one. Without this a macOS host happily packs a
+# Mach-O into a linux/ image, which is exactly what the linux-only CI never caught.
+IMAGE_GOENV := GOOS=linux GOARCH=$(GOARCH) CGO_ENABLED=0
+GO_BUILD_ENV ?=
+
 build: embed ## Build the single-binary server
-	go build -o $(BIN) ./cmd/bangzi
+	$(GO_BUILD_ENV) go build -o $(BIN) ./cmd/bangzi
+
+probe: embed ## Build the probe binary, which the probe image copies in
+	$(GO_BUILD_ENV) go build -o bangzi-probe ./cmd/bangzi-probe
 
 check: ## Formatting, vet, backend tests, web typecheck and tests
 	@test -z "$$(gofmt -l cmd internal)" || { echo "run: gofmt -w cmd internal"; gofmt -l cmd internal; exit 1; }
@@ -67,9 +87,16 @@ else
 	@echo "IMAGE=0; skipped the container smoke test"
 endif
 
-image: ## Build the container image and run the healthcheck against it
+image: ## Build both container images and run the healthcheck against the server
 	@command -v docker >/dev/null 2>&1 || { echo "docker is not installed; make ci IMAGE=0 skips this"; exit 1; }
-	docker build -t bangzi:ci .
+	$(MAKE) --no-print-directory build probe GO_BUILD_ENV="$(IMAGE_GOENV)"
+	@rm -rf $(IMAGE_CTX) && mkdir -p $(IMAGE_CTX)/$(PLATFORM) $(IMAGE_CTX)/docker
+	@cp $(BIN) $(IMAGE_CTX)/$(PLATFORM)/bangzi
+	@cp bangzi-probe $(IMAGE_CTX)/$(PLATFORM)/bangzi-probe
+	@cp -R docker/data $(IMAGE_CTX)/docker/
+	docker build --platform=$(PLATFORM) $(BASE_ARG) -f Dockerfile -t bangzi:ci $(IMAGE_CTX)
+	docker build --platform=$(PLATFORM) $(BASE_ARG) -f Dockerfile.probe -t bangzi-probe:ci $(IMAGE_CTX)
+	docker run --rm bangzi-probe:ci version
 	@docker rm -f bangzi-ci-check >/dev/null 2>&1 || true
 	docker run -d --name bangzi-ci-check bangzi:ci
 	@ok=0; \

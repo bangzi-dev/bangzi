@@ -70,70 +70,75 @@ changelog:
   filters:
     exclude: ["^docs:", "^test:", "^chore:"]
 
-dockers:
-  - image_templates:
-      - "ghcr.io/bangzi-dev/bangzi:{{ .Version }}-amd64"
-    use: buildx
-    dockerfile: Dockerfile
-    build_flag_templates:
-      - "--platform=linux/amd64"
-      - "--build-arg=VERSION={{ .Version }}"
-      - "--build-arg=COMMIT={{ .Commit }}"
-      - "--build-arg=DATE={{ .Date }}"
-    goos: linux
-    goarch: amd64
-  - image_templates:
-      - "ghcr.io/bangzi-dev/bangzi:{{ .Version }}-arm64"
-    use: buildx
-    dockerfile: Dockerfile
-    build_flag_templates:
-      - "--platform=linux/arm64"
-      - "--build-arg=VERSION={{ .Version }}"
-      - "--build-arg=COMMIT={{ .Commit }}"
-      - "--build-arg=DATE={{ .Date }}"
-    goos: linux
-    goarch: arm64
+# ghcr and GitHub both answer with a 5xx now and then, and a run that dies on the
+# third image has to be cut again by hand. v2.15.3 moved this to the root, where it
+# covers every pipe that can retry.
+retry:
+  attempts: 3
+  delay: 10s
+  max_delay: 2m
 
-  - image_templates:
-      - "ghcr.io/bangzi-dev/bangzi-probe:{{ .Version }}-amd64"
-    use: buildx
-    dockerfile: Dockerfile.probe
-    build_flag_templates:
-      - "--platform=linux/amd64"
-      - "--build-arg=VERSION={{ .Version }}"
-      - "--build-arg=COMMIT={{ .Commit }}"
-      - "--build-arg=DATE={{ .Date }}"
-    goos: linux
-    goarch: amd64
-  - image_templates:
-      - "ghcr.io/bangzi-dev/bangzi-probe:{{ .Version }}-arm64"
-    use: buildx
-    dockerfile: Dockerfile.probe
-    build_flag_templates:
-      - "--platform=linux/arm64"
-      - "--build-arg=VERSION={{ .Version }}"
-      - "--build-arg=COMMIT={{ .Commit }}"
-      - "--build-arg=DATE={{ .Date }}"
-    goos: linux
-    goarch: arm64
+# One entry per image, one buildx run per image: buildx produces the multi-platform
+# manifest as it pushes, so there is no separate docker_manifests pass left to keep in
+# sync. That also means the images are built during publish, which is why
+# `goreleaser release --snapshot` is the way to check a Dockerfile without pushing.
+#
+# The binaries come from the builds section, so the Dockerfiles copy a file rather than
+# compiling one, and they read it from $TARGETPLATFORM, which is where this pipe stages
+# it. docker/data has to be listed as an extra file because the context holds nothing
+# else from the source tree.
+#
+# SBOMs stay off until the pipeline has shipped once: dockers_v2 asks the builder for
+# them by default, and that is a failure mode the release path does not need yet.
+dockers_v2:
+  - id: bangzi
+    ids: [bangzi]
+    images:
+      - ghcr.io/bangzi-dev/bangzi
+    tags:
+      - "v{{ .Version }}"
+      - "v{{ .Major }}.{{ .Minor }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    extra_files:
+      - docker/data
+    sbom: false
+    labels:
+      "org.opencontainers.image.title": "bangzi"
+      "org.opencontainers.image.description": "Self-hosted uptime monitor with a plugin ecosystem"
+      "org.opencontainers.image.url": "https://github.com/bangzi-dev/bangzi"
+      "org.opencontainers.image.source": "{{ .GitURL }}"
+      "org.opencontainers.image.version": "{{ .Version }}"
+      "org.opencontainers.image.revision": "{{ .FullCommit }}"
+      "org.opencontainers.image.created": "{{ .Date }}"
+      "org.opencontainers.image.licenses": "Apache-2.0"
 
-docker_manifests:
-  - name_template: "ghcr.io/bangzi-dev/bangzi:{{ .Version }}"
-    image_templates:
-      - "ghcr.io/bangzi-dev/bangzi:{{ .Version }}-amd64"
-      - "ghcr.io/bangzi-dev/bangzi:{{ .Version }}-arm64"
-  - name_template: "ghcr.io/bangzi-dev/bangzi:latest"
-    image_templates:
-      - "ghcr.io/bangzi-dev/bangzi:{{ .Version }}-amd64"
-      - "ghcr.io/bangzi-dev/bangzi:{{ .Version }}-arm64"
-  - name_template: "ghcr.io/bangzi-dev/bangzi-probe:{{ .Version }}"
-    image_templates:
-      - "ghcr.io/bangzi-dev/bangzi-probe:{{ .Version }}-amd64"
-      - "ghcr.io/bangzi-dev/bangzi-probe:{{ .Version }}-arm64"
-  - name_template: "ghcr.io/bangzi-dev/bangzi-probe:latest"
-    image_templates:
-      - "ghcr.io/bangzi-dev/bangzi-probe:{{ .Version }}-amd64"
-      - "ghcr.io/bangzi-dev/bangzi-probe:{{ .Version }}-arm64"
+  - id: bangzi-probe
+    ids: [bangzi-probe]
+    dockerfile: Dockerfile.probe
+    images:
+      - ghcr.io/bangzi-dev/bangzi-probe
+    tags:
+      - "v{{ .Version }}"
+      - "v{{ .Major }}.{{ .Minor }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    extra_files:
+      - docker/data
+    sbom: false
+    labels:
+      "org.opencontainers.image.title": "bangzi-probe"
+      "org.opencontainers.image.description": "Distributed probe for a bangzi monitor"
+      "org.opencontainers.image.url": "https://github.com/bangzi-dev/bangzi"
+      "org.opencontainers.image.source": "{{ .GitURL }}"
+      "org.opencontainers.image.version": "{{ .Version }}"
+      "org.opencontainers.image.revision": "{{ .FullCommit }}"
+      "org.opencontainers.image.created": "{{ .Date }}"
+      "org.opencontainers.image.licenses": "Apache-2.0"
 
 release:
   draft: false

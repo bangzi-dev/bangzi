@@ -8,26 +8,37 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
+  # A tag push gives you no way to retry. If GoReleaser dies halfway through pushing
+  # images, the tag is already out there and the only move is to delete it and cut it
+  # again. Dispatching with the tag name re-runs the same release off the same commit.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to release, e.g. v0.0.1
+        required: true
+        type: string
 
 # No cancel-in-progress: a run that got halfway through pushing images and
 # files is worse to reason about than two runs, and the second one is the only
-# way to retry anyway.
+# way to retry anyway. ref_name is the tag on a push, so a dispatch for v0.0.1
+# queues behind the tag's own run rather than racing it.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
+# id-token is deliberately absent: nothing here mints an attestation, and a grant
+# nobody uses is a grant worth dropping. Add it back with the signing step.
 permissions:
   contents: write # read the tag history and create the release
   packages: write # push to ghcr.io
-  id-token: write # artifact attestations
 
 jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
-    # The arm64 image stages run under QEMU, which is the slow part of this job
-    # by a wide margin. A native arm64 runner (with goreleaser's --partial flow
-    # to merge the two halves) is what to reach for if this stops fitting.
+    # Nothing compiles under QEMU any more — the images copy binaries GoReleaser
+    # already cross-compiled — so the whole job is builds, a handful of COPY
+    # layers, and the upload.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -35,9 +46,17 @@ jobs:
           # GoReleaser builds the changelog from the previous tag, and a shallow
           # clone has none of it.
           fetch-depth: 0
+          # A dispatch runs off the default branch, so the named tag has to be checked
+          # out explicitly; on a tag push github.ref already points at it.
+          ref: ${{ inputs.tag || github.ref }}
+          # GoReleaser reads git history and publishes through the API, never with a
+          # git push, so the token has no business staying in .git/config.
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.27"
+          # go.mod carries the patch level (1.27.4), and the images now ship whatever
+          # this toolchain compiles, so the pin lives in one file.
+          go-version-file: go.mod
           cache: true
       # Unlike the Dockerfile, GoReleaser has no frontend stage, and the embed
       # cannot tell the difference: a fresh checkout holds only dist/.gitkeep,
@@ -52,8 +71,10 @@ jobs:
         run: cd web && bun install --frozen-lockfile
       - name: Build the SPA into the embed directory
         run: make embed
-      # .goreleaser.yaml pins --platform=linux/arm64 for two of its four image
-      # builds, and an amd64 runner only gets there through binfmt.
+      # dockers_v2 builds linux/amd64 and linux/arm64 in a single buildx run, and an
+      # amd64 runner only reaches the second one through binfmt. Native arm64 runners
+      # are the alternative, but they mean splitting the release across jobs and merging
+      # the manifests by hand.
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
       # The builds go out through buildx with use: buildx, so the builder needs
@@ -68,6 +89,8 @@ jobs:
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --clean
+          # Matched to the job's timeout-minutes so GoReleaser stops itself and prints
+          # its own report instead of being killed mid-push by the runner.
+          args: release --clean --timeout=60m
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
