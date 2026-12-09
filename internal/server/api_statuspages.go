@@ -169,7 +169,7 @@ func toStatusPageView(page model.StatusPage) statusPageView {
 }
 
 func (s *Server) handleListStatusPages(w http.ResponseWriter, r *http.Request) {
-	pages, err := s.deps.Store.ListStatusPages(r.Context())
+	pages, err := s.deps.Store.ListStatusPagesWithLayout(r.Context())
 	if err != nil {
 		writeStoreError(w, err, "status pages")
 		return

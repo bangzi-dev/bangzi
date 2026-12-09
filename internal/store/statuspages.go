@@ -101,6 +101,21 @@ func (s *Store) ListStatusPages(ctx context.Context) ([]model.StatusPage, error)
 	return out, nil
 }
 
+// ListStatusPagesWithLayout returns every page with its groups, monitors and
+// domains, which is what the console lists and edits.
+func (s *Store) ListStatusPagesWithLayout(ctx context.Context) ([]model.StatusPage, error) {
+	pages, err := s.ListStatusPages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i, page := range pages {
+		if pages[i], err = s.hydrate(ctx, page); err != nil {
+			return nil, err
+		}
+	}
+	return pages, nil
+}
+
 // CountStatusPages returns how many pages exist.
 func (s *Store) CountStatusPages(ctx context.Context) (int64, error) {
 	return s.queries.CountStatusPages(ctx)

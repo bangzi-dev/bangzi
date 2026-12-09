@@ -162,7 +162,7 @@ body {
     {{if .LogoURL}}<img class="status-logo" src="{{.LogoURL}}" alt="">{{end}}
     <h1>{{.Title}}</h1>
     {{if .Description}}<div class="status-description">{{.Description}}</div>{{end}}
-    <p class="status-updated">Updated {{.GeneratedAt}} · {{.Timezone}}</p>
+    <p class="status-updated">Updated {{stamp .Timezone .GeneratedAt}}</p>
   </header>
 
   <p class="status-banner {{.Overall}}">
@@ -179,7 +179,7 @@ body {
     <div class="announcement {{.Style}}{{if .Pinned}} pinned{{end}}">
       <p class="announcement-title">{{.Title}}</p>
       {{if .Content}}<div class="announcement-body">{{.Content}}</div>{{end}}
-      <p class="announcement-time">{{.StartedAt}}{{if .EndedAt}} → {{.EndedAt}}{{end}}</p>
+      <p class="announcement-time">{{stamp $.Timezone .StartedAt}}{{if .EndedAt}} → {{stamp $.Timezone .EndedAt}}{{end}}</p>
     </div>
     {{end}}
   </section>
@@ -235,7 +235,7 @@ body {
     <div class="incident">
       <p class="incident-title">{{.MonitorName}}</p>
       {{if .Error}}<p class="incident-body">{{.Error}}</p>{{end}}
-      <p class="incident-time">Down for {{.Since}} · started {{.StartedAt}}{{if .ProbeID}} · {{.ProbeID}}{{end}}</p>
+      <p class="incident-time">Down for {{.Since}} · started {{stamp $.Timezone .StartedAt}}{{if .ProbeID}} · {{.ProbeID}}{{end}}</p>
     </div>
     {{end}}
   </section>
@@ -250,7 +250,7 @@ body {
     <div class="incident">
       <p class="incident-title">{{.Title}}</p>
       {{if .Detail}}<p class="incident-body">{{.Detail}}</p>{{end}}
-      <p class="incident-time">{{.StartedAt}}{{if .Duration}} · lasted {{.Duration}}{{end}}</p>
+      <p class="incident-time">{{stamp $.Timezone .StartedAt}}{{if .Duration}} · lasted {{.Duration}}{{end}}</p>
     </div>
     {{end}}
     {{end}}

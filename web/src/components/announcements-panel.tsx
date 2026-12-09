@@ -29,6 +29,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
 import { DANGER_ACTION, ROW_ACTION } from "@/lib/styles";
 import type { AnnouncementStyle, PageAnnouncement, PageAnnouncementInput } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
@@ -51,7 +52,7 @@ function emptyAnnouncement(): PageAnnouncementInput {
 
 /** The announcements of one page: what an operator writes on it by hand. */
 export function AnnouncementsPanel({ pageId }: { pageId: number }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const items = useAsync(() => api.announcements(pageId), [pageId]);
   const [editing, setEditing] = useState<PageAnnouncement | undefined>(undefined);
   const [formOpen, setFormOpen] = useState(false);
@@ -74,7 +75,7 @@ export function AnnouncementsPanel({ pageId }: { pageId: number }) {
 
   return (
     <Panel>
-      <CardHeader className="flex-row items-center justify-between">
+      <CardHeader className="flex items-center justify-between">
         <CardTitle>{t("announcements.title")}</CardTitle>
         <Button
           size="sm"
@@ -104,8 +105,8 @@ export function AnnouncementsPanel({ pageId }: { pageId: number }) {
                   {announcement.active ? t("announcements.visible") : t("announcements.hidden")}
                 </span>
                 {" · "}
-                {announcement.startedAt}
-                {announcement.endedAt ? ` → ${announcement.endedAt}` : ""}
+                {formatDateTime(announcement.startedAt, locale)}
+                {announcement.endedAt ? ` → ${formatDateTime(announcement.endedAt, locale)}` : ""}
               </p>
             </div>
             <Badge variant="outline">{t(`announcements.style.${announcement.style}`)}</Badge>

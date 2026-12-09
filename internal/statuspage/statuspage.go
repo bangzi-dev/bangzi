@@ -877,9 +877,14 @@ func (r *Renderer) history(
 
 // maintenanceSchedule renders the window in the one line a visitor needs.
 func maintenanceSchedule(m model.Maintenance) string {
+	location, err := time.LoadLocation(m.Timezone)
+	if err != nil || m.Timezone == "" {
+		location = time.UTC
+	}
 	switch m.Strategy {
 	case model.MaintenanceSingle:
-		return fmt.Sprintf("%s → %s (%s)", m.StartAt.Format(time.RFC3339), m.EndAt.Format(time.RFC3339), m.Timezone)
+		const layout = "2006-01-02 15:04 MST"
+		return m.StartAt.In(location).Format(layout) + " → " + m.EndAt.In(location).Format(layout)
 	case model.MaintenanceRecurring:
 		return fmt.Sprintf("Every %s, %s–%s (%s)", m.Recurrence, m.WindowStart, m.WindowEnd, m.Timezone)
 	default:
@@ -1157,6 +1162,20 @@ var templateFuncs = template.FuncMap{
 		return fmt.Sprintf("%.2f%%", ratio*100)
 	},
 	"lower": strings.ToLower,
+	// stamp renders an RFC3339 instant in the timezone of the page. The JSON
+	// feed keeps the machine-readable value; the HTML shows what a reader
+	// would write down.
+	"stamp": func(timezone, value string) string {
+		at, err := time.Parse(time.RFC3339, value)
+		if err != nil {
+			return value
+		}
+		location, err := time.LoadLocation(timezone)
+		if err != nil || timezone == "" {
+			location = time.UTC
+		}
+		return at.In(location).Format("2006-01-02 15:04 MST")
+	},
 }
 
 func humanDuration(d time.Duration) string {

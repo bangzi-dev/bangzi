@@ -9,7 +9,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDown, ArrowUp, ExternalLink, GripVertical, Plus, Save, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ExternalLink, GripVertical, Plus, Save, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
 import { AnnouncementsPanel } from "@/components/announcements-panel";
 import { Panel } from "@/components/panel";
@@ -176,7 +176,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
       />
 
       <Tabs defaultValue="general" className="gap-4">
-        <TabsList variant="line" className="w-full justify-start border-b border-border/60">
+        <TabsList variant="line" className="w-full justify-start overflow-x-auto border-b border-border/60 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {(["general", "access", "appearance", "monitors", "incidents", "domains", "analytics", "preview"] as const).map((tab) => (
             <TabsTrigger key={tab} value={tab} className="flex-none">
               {t(`statusPageEditor.tab.${tab}`)}
@@ -254,10 +254,12 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                   {t("statusPageEditor.passwordHint")}
                 </FieldDescription>
               </Field>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium">{t("statusPageEditor.clearPassword")}</span>
-                <Switch checked={form.clearPassword} onCheckedChange={(checked) => update("clearPassword", checked)} />
-              </div>
+              {hasPassword ? (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-medium">{t("statusPageEditor.clearPassword")}</span>
+                  <Switch checked={form.clearPassword} onCheckedChange={(checked) => update("clearPassword", checked)} />
+                </div>
+              ) : null}
             </CardContent>
           </Panel>
         </TabsContent>
@@ -308,7 +310,13 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                   {hasLogo ? (
                     <img src={api.statusPageLogoURL(id, logoVersion)} alt="" className="size-10 rounded-lg object-contain ring-1 ring-border/60" />
                   ) : null}
-                  <Input id="page-logo" type="file" accept={LOGO_TYPES} className="max-w-64" onChange={(event) => void uploadLogo(event)} />
+                  <Input id="page-logo" type="file" accept={LOGO_TYPES} className="sr-only" onChange={(event) => void uploadLogo(event)} />
+                  <Button variant="outline" size="sm" asChild>
+                    <label htmlFor="page-logo" className="cursor-pointer">
+                      <Upload />
+                      {t("statusPageEditor.logoChoose")}
+                    </label>
+                  </Button>
                   {hasLogo ? (
                     <Button variant="outline" size="sm" onClick={() => void removeLogo()}>
                       <Trash2 />
@@ -467,7 +475,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <form
-                className="flex flex-wrap items-end gap-2"
+                className="flex flex-wrap items-start gap-2"
                 onSubmit={(event) => {
                   event.preventDefault();
                   const input = event.currentTarget.elements.namedItem("domain") as HTMLInputElement;
@@ -478,8 +486,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                 }}
               >
                 <Field className="min-w-48 flex-1">
-                  <FieldLabel htmlFor="domain">{t("statusPageEditor.domains")}</FieldLabel>
-                  <Input id="domain" name="domain" placeholder={t("statusPageEditor.domainPlaceholder")} />
+                  <Input id="domain" name="domain" aria-label={t("statusPageEditor.domains")} placeholder={t("statusPageEditor.domainPlaceholder")} />
                   <FieldDescription>{t("statusPageEditor.domainHint")}</FieldDescription>
                 </Field>
                 <Button type="submit" variant="outline">
@@ -535,7 +542,13 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                 <>
                   <Field>
                     <FieldLabel htmlFor="analytics-id">{t("statusPageEditor.analyticsId")}</FieldLabel>
-                    <Input id="analytics-id" className="font-mono" value={form.analyticsId} onChange={(event) => update("analyticsId", event.target.value)} />
+                    <Input
+                      id="analytics-id"
+                      className="font-mono"
+                      placeholder={t("statusPageEditor.analyticsIdPlaceholder")}
+                      value={form.analyticsId}
+                      onChange={(event) => update("analyticsId", event.target.value)}
+                    />
                   </Field>
                   {form.analyticsType !== "google" ? (
                     <Field>
@@ -543,9 +556,11 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                       <Input
                         id="analytics-script"
                         className="font-mono"
+                        placeholder="https://analytics.example.com/script.js"
                         value={form.analyticsScriptUrl}
                         onChange={(event) => update("analyticsScriptUrl", event.target.value)}
                       />
+                      <FieldDescription>{t("statusPageEditor.analyticsScriptHint")}</FieldDescription>
                     </Field>
                   ) : null}
                 </>
@@ -556,7 +571,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
 
         <TabsContent value="preview">
           <Panel>
-            <CardHeader className="flex-row items-center justify-between">
+            <CardHeader className="flex items-center justify-between">
               <CardTitle>{t("statusPageEditor.tab.preview")}</CardTitle>
               <a
                 href={`/status/${form.slug}`}
@@ -629,7 +644,7 @@ function GroupCard({
 
   return (
     <Panel className="gap-3">
-      <CardHeader className="flex-row items-center gap-3">
+      <CardHeader className="flex flex-wrap items-center gap-3">
         {handle}
         <Input
           className="max-w-64"
@@ -661,7 +676,7 @@ function GroupCard({
           <div key={entry.key} className="flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 ring-1 ring-border/60">
             <span className="min-w-32 flex-1 truncate text-sm">{byId.get(entry.monitorId)?.name ?? `#${entry.monitorId}`}</span>
             <Input
-              className="max-w-48"
+              className="w-48"
               placeholder={t("statusPageEditor.monitorName")}
               value={entry.customName}
               onChange={(event) =>
@@ -669,38 +684,40 @@ function GroupCard({
               }
             />
             <Input
-              className="max-w-56 font-mono text-xs"
+              className="w-56 font-mono text-xs"
               placeholder={t("statusPageEditor.monitorLink")}
               value={entry.linkUrl}
               onChange={(event) => setMonitors(group.monitors.map((item) => (item.key === entry.key ? { ...item, linkUrl: event.target.value } : item)))}
             />
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              disabled={position === 0}
-              aria-label={t("statusPageEditor.moveUp")}
-              onClick={() => setMonitors(arrayMove(group.monitors, position, position - 1))}
-            >
-              <ArrowUp />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              disabled={position === group.monitors.length - 1}
-              aria-label={t("statusPageEditor.moveDown")}
-              onClick={() => setMonitors(arrayMove(group.monitors, position, position + 1))}
-            >
-              <ArrowDown />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={DANGER_ACTION}
-              aria-label={t("statusPageEditor.removeMonitor")}
-              onClick={() => setMonitors(group.monitors.filter((item) => item.key !== entry.key))}
-            >
-              <Trash2 />
-            </Button>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                disabled={position === 0}
+                aria-label={t("statusPageEditor.moveUp")}
+                onClick={() => setMonitors(arrayMove(group.monitors, position, position - 1))}
+              >
+                <ArrowUp />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                disabled={position === group.monitors.length - 1}
+                aria-label={t("statusPageEditor.moveDown")}
+                onClick={() => setMonitors(arrayMove(group.monitors, position, position + 1))}
+              >
+                <ArrowDown />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={DANGER_ACTION}
+                aria-label={t("statusPageEditor.removeMonitor")}
+                onClick={() => setMonitors(group.monitors.filter((item) => item.key !== entry.key))}
+              >
+                <Trash2 />
+              </Button>
+            </div>
           </div>
         ))}
 
