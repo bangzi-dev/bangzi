@@ -704,11 +704,16 @@ function GroupCard({
           </div>
         ))}
 
-        {available.length === 0 ? (
+        {monitors.length === 0 ? (
+          <p className="text-xs text-muted-foreground">{t("statusPageEditor.noMonitors")}</p>
+        ) : available.length === 0 ? (
           <p className="text-xs text-muted-foreground">{t("statusPageEditor.noMonitorsLeft")}</p>
         ) : (
-          <Select value={NONE} onValueChange={(value) => value !== NONE && addMonitor(Number(value))}>
-            <SelectTrigger className="max-w-64" aria-label={t("statusPageEditor.addMonitor")}>
+          // Nothing is ever selected in this picker: picking an option moves the
+          // monitor into the group, so the key remounts it back to its label.
+          <Select key={group.monitors.length} onValueChange={(value) => addMonitor(Number(value))}>
+            <SelectTrigger className="min-w-48 max-w-64" aria-label={t("statusPageEditor.addMonitor")}>
+              <Plus className="size-4 text-muted-foreground" />
               <SelectValue placeholder={t("statusPageEditor.addMonitor")} />
             </SelectTrigger>
             <SelectContent>
