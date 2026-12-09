@@ -11,7 +11,7 @@ import (
 )
 
 const getMonitorState = `-- name: GetMonitorState :one
-SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message, up_since FROM monitor_state WHERE monitor_id = ? AND probe_id = ?
+SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message, up_since, cert_warned_at FROM monitor_state WHERE monitor_id = ? AND probe_id = ?
 `
 
 type GetMonitorStateParams struct {
@@ -31,12 +31,13 @@ func (q *Queries) GetMonitorState(ctx context.Context, arg GetMonitorStateParams
 		&i.LastLatencyMs,
 		&i.LastMessage,
 		&i.UpSince,
+		&i.CertWarnedAt,
 	)
 	return i, err
 }
 
 const listMonitorStates = `-- name: ListMonitorStates :many
-SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message, up_since FROM monitor_state ORDER BY monitor_id, probe_id
+SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message, up_since, cert_warned_at FROM monitor_state ORDER BY monitor_id, probe_id
 `
 
 func (q *Queries) ListMonitorStates(ctx context.Context) ([]MonitorState, error) {
@@ -57,6 +58,7 @@ func (q *Queries) ListMonitorStates(ctx context.Context) ([]MonitorState, error)
 			&i.LastLatencyMs,
 			&i.LastMessage,
 			&i.UpSince,
+			&i.CertWarnedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -72,7 +74,7 @@ func (q *Queries) ListMonitorStates(ctx context.Context) ([]MonitorState, error)
 }
 
 const listMonitorStatesForMonitor = `-- name: ListMonitorStatesForMonitor :many
-SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message, up_since FROM monitor_state WHERE monitor_id = ? ORDER BY probe_id
+SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message, up_since, cert_warned_at FROM monitor_state WHERE monitor_id = ? ORDER BY probe_id
 `
 
 func (q *Queries) ListMonitorStatesForMonitor(ctx context.Context, monitorID int64) ([]MonitorState, error) {
@@ -93,6 +95,7 @@ func (q *Queries) ListMonitorStatesForMonitor(ctx context.Context, monitorID int
 			&i.LastLatencyMs,
 			&i.LastMessage,
 			&i.UpSince,
+			&i.CertWarnedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -108,7 +111,7 @@ func (q *Queries) ListMonitorStatesForMonitor(ctx context.Context, monitorID int
 }
 
 const listMonitorStatesForMonitors = `-- name: ListMonitorStatesForMonitors :many
-SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message, up_since FROM monitor_state WHERE monitor_id IN (/*SLICE:monitor_ids*/?) ORDER BY monitor_id, probe_id
+SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message, up_since, cert_warned_at FROM monitor_state WHERE monitor_id IN (/*SLICE:monitor_ids*/?) ORDER BY monitor_id, probe_id
 `
 
 func (q *Queries) ListMonitorStatesForMonitors(ctx context.Context, monitorIds []int64) ([]MonitorState, error) {
@@ -139,6 +142,7 @@ func (q *Queries) ListMonitorStatesForMonitors(ctx context.Context, monitorIds [
 			&i.LastLatencyMs,
 			&i.LastMessage,
 			&i.UpSince,
+			&i.CertWarnedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -156,15 +160,16 @@ func (q *Queries) ListMonitorStatesForMonitors(ctx context.Context, monitorIds [
 const upsertMonitorState = `-- name: UpsertMonitorState :exec
 INSERT INTO monitor_state (
     monitor_id, probe_id, status, consecutive_failures,
-    last_check_at, last_latency_ms, last_message, up_since
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    last_check_at, last_latency_ms, last_message, up_since, cert_warned_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (monitor_id, probe_id) DO UPDATE SET
     status = excluded.status,
     consecutive_failures = excluded.consecutive_failures,
     last_check_at = excluded.last_check_at,
     last_latency_ms = excluded.last_latency_ms,
     last_message = excluded.last_message,
-    up_since = excluded.up_since
+    up_since = excluded.up_since,
+    cert_warned_at = excluded.cert_warned_at
 `
 
 type UpsertMonitorStateParams struct {
@@ -176,6 +181,7 @@ type UpsertMonitorStateParams struct {
 	LastLatencyMs       *int64  `json:"last_latency_ms"`
 	LastMessage         string  `json:"last_message"`
 	UpSince             *string `json:"up_since"`
+	CertWarnedAt        *string `json:"cert_warned_at"`
 }
 
 func (q *Queries) UpsertMonitorState(ctx context.Context, arg UpsertMonitorStateParams) error {
@@ -188,6 +194,7 @@ func (q *Queries) UpsertMonitorState(ctx context.Context, arg UpsertMonitorState
 		arg.LastLatencyMs,
 		arg.LastMessage,
 		arg.UpSince,
+		arg.CertWarnedAt,
 	)
 	return err
 }

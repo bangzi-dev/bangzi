@@ -163,23 +163,31 @@ func TestHTTPNoRedirectFollow(t *testing.T) {
 	}
 }
 
-func TestHTTPCertExpiry(t *testing.T) {
+// An expiring certificate is a warning: the target answered, so the check stays
+// up and only the message says there is work to do.
+func TestHTTPCertExpiryIsAWarning(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
 
 	res := httpCheck(t, srv.URL, map[string]any{"insecureSkipVerify": true, "certExpiryDays": 36500}, 2*time.Second)
-	if res.OK {
-		t.Fatal("want failure when the certificate expires within the threshold")
+	if !res.OK {
+		t.Fatalf("got msg %q, want the check to stay up", res.Message)
 	}
-	if !strings.Contains(res.Message, "certificate") || !strings.Contains(res.Message, "day") {
-		t.Fatalf("message %q should state the remaining days", res.Message)
+	if !strings.Contains(res.Warning, "certificate") || !strings.Contains(res.Warning, "day") {
+		t.Fatalf("warning %q should state the remaining days", res.Warning)
+	}
+	if res.CertNotAfter == nil {
+		t.Fatal("the warning should carry the expiry it is about")
 	}
 
 	res = httpCheck(t, srv.URL, map[string]any{"insecureSkipVerify": true, "certExpiryDays": 1}, 2*time.Second)
 	if !res.OK {
 		t.Fatalf("got msg %q, want success with a generous threshold", res.Message)
+	}
+	if res.Warning != "" {
+		t.Fatalf("a certificate outside the threshold must not warn, got %q", res.Warning)
 	}
 }
 

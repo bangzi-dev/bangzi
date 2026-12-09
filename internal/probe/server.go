@@ -228,6 +228,7 @@ func (s *Server) handleResults(w http.ResponseWriter, r *http.Request, probe sto
 			Message:      result.Message,
 			Phases:       result.Phases,
 			CertNotAfter: result.CertNotAfter,
+			Warning:      result.Warning,
 		}
 		at := result.At
 		if at.IsZero() {

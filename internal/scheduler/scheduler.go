@@ -203,6 +203,11 @@ func (s *Scheduler) runLocal(ctx context.Context, m model.Monitor) error {
 	return s.process(ctx, m, model.LocalProbeID, outcome, now)
 }
 
+// certWarningInterval is how often a standing certificate warning is repeated.
+// An expiring certificate is not a new event every check, but it must not be
+// forgotten either.
+const certWarningInterval = 24 * time.Hour
+
 // ErrNotAssignedLocally is returned when a local check is requested for a
 // monitor whose detection locations do not include the local probe.
 var ErrNotAssignedLocally = errors.New("scheduler: monitor is not assigned to the local probe")
@@ -315,6 +320,7 @@ func (s *Scheduler) execute(ctx context.Context, m model.Monitor) (model.CheckOu
 			Message:      result.Message,
 			Phases:       result.Phases,
 			CertNotAfter: result.CertNotAfter,
+			Warning:      result.Warning,
 		}, nil
 	}
 }
@@ -390,6 +396,11 @@ func (s *Scheduler) process(ctx context.Context, m model.Monitor, probeID string
 		Phases:       outcome.Phases,
 		CertNotAfter: outcome.CertNotAfter,
 	}
+	// A warning is part of the history: it is why a monitor reads "up" while
+	// the operator still has something to do about it.
+	if outcome.Warning != "" && outcome.Message == "" {
+		result.Message = outcome.Warning
+	}
 	// A sub-millisecond check is still a measurement, so the value is kept
 	// rather than dropped for being zero.
 	latency := outcome.LatencyMs
@@ -445,8 +456,24 @@ func (s *Scheduler) process(ctx context.Context, m model.Monitor, probeID string
 		next.UpSince = previous.UpSince
 	}
 
+	// A certificate that is about to expire is a standing condition, so it is
+	// repeated once a day rather than on every check, and only while it lasts.
+	next.CertWarnedAt = previous.CertWarnedAt
+	warned := false
+	if outcome.OK && outcome.Warning != "" {
+		next.LastMessage = outcome.Warning
+		if previous.CertWarnedAt == nil || now.Sub(*previous.CertWarnedAt) >= certWarningInterval {
+			at := now
+			next.CertWarnedAt = &at
+			warned = true
+		}
+	}
+
 	if err := s.store.UpsertMonitorState(ctx, next); err != nil {
 		return fmt.Errorf("save monitor state: %w", err)
+	}
+	if warned {
+		s.emit(ctx, m, probeID, model.EventCertExpiring, outcome, nil, now)
 	}
 
 	return s.reconcileIncident(ctx, m, probeID, previous, next, outcome, now)
@@ -544,6 +571,10 @@ func (s *Scheduler) emit(
 	if outcome.LatencyMs > 0 {
 		latency := outcome.LatencyMs
 		event.Check.LatencyMs = &latency
+	}
+	if outcome.Warning != "" {
+		event.Check.Warning = outcome.Warning
+		event.Check.CertNotAfter = outcome.CertNotAfter
 	}
 	if incident != nil {
 		event.Incident = &model.EventIncident{

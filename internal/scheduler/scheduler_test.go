@@ -488,3 +488,64 @@ func TestLocalMonitorStillRuns(t *testing.T) {
 		t.Errorf("status = %s", state.Status)
 	}
 }
+
+// An expiring certificate is a standing condition: the monitor stays up, the
+// operator is told, and the same news is not repeated on every check.
+func TestCertWarningAlertsOnceADayAndStaysUp(t *testing.T) {
+	ctx := context.Background()
+	warn := checker.Result{
+		OK: true, LatencyMs: 8,
+		Message:      "",
+		Warning:      "http: TLS certificate expires in 12 day(s), below the 30 day threshold",
+		CertNotAfter: timePtr(time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC)),
+	}
+	sched, st, sink, m := newHarness(t, []checker.Result{warn}, 1)
+
+	now := time.Date(2026, 1, 8, 10, 0, 0, 0, time.UTC)
+	sched.now = func() time.Time { return now }
+
+	if err := sched.TriggerNow(ctx, m.ID); err != nil {
+		t.Fatalf("TriggerNow: %v", err)
+	}
+	events := sink.snapshot()
+	if len(events) != 1 {
+		t.Fatalf("expected one certificate warning, got %d events", len(events))
+	}
+	if events[0].Type != model.EventCertExpiring {
+		t.Errorf("event type = %s, want %s", events[0].Type, model.EventCertExpiring)
+	}
+	if events[0].Check.Warning == "" || events[0].Check.CertNotAfter == nil {
+		t.Errorf("event should carry the warning and the expiry, got %+v", events[0].Check)
+	}
+
+	state, err := st.GetMonitorState(ctx, m.ID, model.LocalProbeID)
+	if err != nil {
+		t.Fatalf("GetMonitorState: %v", err)
+	}
+	if state.Status != model.StatusUp {
+		t.Errorf("an expiring certificate must not take the monitor down, state = %s", state.Status)
+	}
+	if state.LastMessage != warn.Warning {
+		t.Errorf("last message = %q, want the warning next to a green monitor", state.LastMessage)
+	}
+
+	// The condition has not gone away, but it is not news either.
+	now = now.Add(6 * time.Hour)
+	if err := sched.TriggerNow(ctx, m.ID); err != nil {
+		t.Fatalf("TriggerNow: %v", err)
+	}
+	if got := len(sink.snapshot()); got != 1 {
+		t.Fatalf("expected the warning to stay at one for the day, got %d", got)
+	}
+
+	// A day later it is worth repeating.
+	now = now.Add(20 * time.Hour)
+	if err := sched.TriggerNow(ctx, m.ID); err != nil {
+		t.Fatalf("TriggerNow: %v", err)
+	}
+	if got := len(sink.snapshot()); got != 2 {
+		t.Fatalf("expected the warning to repeat after a day, got %d events", got)
+	}
+}
+
+func timePtr(t time.Time) *time.Time { return &t }

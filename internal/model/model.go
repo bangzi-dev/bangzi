@@ -66,6 +66,9 @@ type MonitorState struct {
 	LastMessage         string        `json:"lastMessage,omitempty"`
 	// UpSince is when the monitor last became up at this probe, nil while it is down.
 	UpSince *time.Time `json:"upSince,omitempty"`
+	// CertWarnedAt is when this probe last reported that the certificate is
+	// about to expire, so the standing warning is not repeated every check.
+	CertWarnedAt *time.Time `json:"certWarnedAt,omitempty"`
 }
 
 // CheckPhases splits an HTTP check into its phases. Every field is optional:
@@ -177,10 +180,14 @@ type EventType string
 
 // Event types.
 const (
-	EventDown      EventType = "down"
-	EventUp        EventType = "up"
-	EventRecovered EventType = "recovered"
-	EventTest      EventType = "test"
+	EventDown EventType = "down"
+	EventUp   EventType = "up"
+	// EventCertExpiring is the standing condition of a certificate that expires
+	// within the monitor's threshold. The check itself stays up: an expiring
+	// certificate is a warning, not an outage.
+	EventCertExpiring EventType = "cert-expiring"
+	EventRecovered    EventType = "recovered"
+	EventTest         EventType = "test"
 )
 
 // Event is the notification payload passed to notifier plugins.
@@ -212,6 +219,11 @@ type EventCheck struct {
 	LatencyMs  *int64 `json:"latencyMs,omitempty"`
 	StatusCode *int   `json:"statusCode,omitempty"`
 	Error      string `json:"error,omitempty"`
+	// Warning carries a standing condition that is not a failure, such as a
+	// certificate that is about to expire.
+	Warning string `json:"warning,omitempty"`
+	// CertNotAfter is the expiry the warning is about.
+	CertNotAfter *time.Time `json:"certNotAfter,omitempty"`
 }
 
 // EventIncident is the incident section of an Event.
@@ -229,6 +241,9 @@ type CheckOutcome struct {
 	Phases     *CheckPhases `json:"phases,omitempty"`
 	// CertNotAfter is when the certificate of an HTTPS target expires.
 	CertNotAfter *time.Time `json:"certNotAfter,omitempty"`
+	// Warning reports a condition that does not fail the check, such as a
+	// certificate that expires within the configured threshold.
+	Warning string `json:"warning,omitempty"`
 }
 
 // ErrCheckNotPerformed marks a failed check that produced no verdict about the
