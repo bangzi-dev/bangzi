@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bangzi-dev/bangzi/internal/model"
 )
@@ -25,6 +27,64 @@ type WebhookConfig struct {
 // maxWebhookResponse bounds how much of a webhook response is read for error
 // reporting.
 const maxWebhookResponse = 64 << 10
+
+// maxRetryAfter caps a pause a provider asks for, so a hostile or broken
+// Retry-After header cannot park a notification for a day.
+const maxRetryAfter = 5 * time.Minute
+
+// permanentError marks a delivery failure that another attempt cannot fix: a
+// rejected configuration or a 4xx the provider will keep rejecting.
+type permanentError struct{ err error }
+
+func (e *permanentError) Error() string { return e.err.Error() }
+func (e *permanentError) Unwrap() error { return e.err }
+
+// retryAfterError carries the pause a provider asked for with Retry-After.
+type retryAfterError struct {
+	err  error
+	wait time.Duration
+}
+
+func (e *retryAfterError) Error() string { return e.err.Error() }
+func (e *retryAfterError) Unwrap() error { return e.err }
+
+// isPermanent reports whether err is a failure another attempt cannot fix.
+func isPermanent(err error) bool {
+	var target *permanentError
+	return errors.As(err, &target)
+}
+
+// requestedWait returns the pause a provider asked for, if it asked for one.
+// Zero is a pause too — "come back at once" — so presence is reported apart
+// from the duration.
+func requestedWait(err error) (time.Duration, bool) {
+	var target *retryAfterError
+	if errors.As(err, &target) {
+		return target.wait, true
+	}
+	return 0, false
+}
+
+// parseRetryAfter reads a Retry-After header, given either as a number of
+// seconds or as an HTTP date. The second result reports whether the header
+// carried a usable pause at all; an instant in the past means "now".
+func parseRetryAfter(value string) (time.Duration, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, false
+	}
+	if seconds, err := strconv.Atoi(value); err == nil {
+		if seconds < 0 {
+			return 0, false
+		}
+		return min(time.Duration(seconds)*time.Second, maxRetryAfter), true
+	}
+	at, err := http.ParseTime(value)
+	if err != nil {
+		return 0, false
+	}
+	return min(max(time.Until(at), 0), maxRetryAfter), true
+}
 
 // ParseWebhookConfig decodes and validates a webhook channel configuration.
 func ParseWebhookConfig(raw json.RawMessage) (WebhookConfig, error) {
@@ -153,7 +213,7 @@ func jsonEscape(s string) string {
 func SendWebhook(ctx context.Context, client *http.Client, raw json.RawMessage, ev model.Event) error {
 	cfg, err := ParseWebhookConfig(raw)
 	if err != nil {
-		return err
+		return &permanentError{err: err}
 	}
 
 	body := cfg.BodyTemplate
@@ -166,7 +226,7 @@ func SendWebhook(ctx context.Context, client *http.Client, raw json.RawMessage, 
 	} else {
 		body, err = RenderBody(cfg.BodyTemplate, ev)
 		if err != nil {
-			return fmt.Errorf("render webhook body: %w", err)
+			return &permanentError{err: fmt.Errorf("render webhook body: %w", err)}
 		}
 	}
 
@@ -189,7 +249,14 @@ func SendWebhook(ctx context.Context, client *http.Client, raw json.RawMessage, 
 
 	payload, _ := io.ReadAll(io.LimitReader(resp.Body, maxWebhookResponse))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("webhook returned %d: %s", resp.StatusCode, snippet(payload))
+		failure := fmt.Errorf("webhook returned %d: %s", resp.StatusCode, snippet(payload))
+		if statusIsPermanent(resp.StatusCode) {
+			return &permanentError{err: failure}
+		}
+		if wait, ok := parseRetryAfter(resp.Header.Get("Retry-After")); ok {
+			return &retryAfterError{err: failure, wait: wait}
+		}
+		return failure
 	}
 	return nil
 }
@@ -200,4 +267,15 @@ func snippet(payload []byte) string {
 		return text[:200] + "…"
 	}
 	return text
+}
+
+// statusIsPermanent reports whether a provider's answer means the request
+// itself is wrong. A timeout, a rate limit and a server error are worth
+// another attempt; the rest of the 4xx range is not.
+func statusIsPermanent(status int) bool {
+	switch status {
+	case http.StatusRequestTimeout, http.StatusTooManyRequests:
+		return false
+	}
+	return status >= 400 && status < 500
 }
