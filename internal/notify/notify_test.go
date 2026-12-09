@@ -315,3 +315,38 @@ func TestStopDropsPendingRetries(t *testing.T) {
 		t.Fatalf("expected the retry list to be cleared, %d left", len(d.retries))
 	}
 }
+
+// A certificate warning is only useful if a body template can print it; the
+// event carries it, the placeholder table has to as well.
+func TestRenderBodyExpiryWarning(t *testing.T) {
+	expires := time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
+	event := sampleEvent()
+	event.Type = model.EventCertExpiring
+	event.Check = model.EventCheck{
+		Status:       "up",
+		Warning:      "http: TLS certificate expires in 12 day(s), below the 30 day threshold",
+		CertNotAfter: &expires,
+	}
+
+	out, err := RenderBody(`{"text":"{{monitor.name}}: {{check.warning}} ({{check.certNotAfter}})"}`, event)
+	if err != nil {
+		t.Fatalf("RenderBody: %v", err)
+	}
+	want := `{"text":"prod \"api\": http: TLS certificate expires in 12 day(s), below the 30 day threshold (2026-02-03T04:05:06Z)"}`
+	if out != want {
+		t.Errorf("got %s\nwant %s", out, want)
+	}
+	if !json.Valid([]byte(out)) {
+		t.Errorf("rendered body is not valid JSON: %s", out)
+	}
+}
+
+func TestRenderBodyExpiryPlaceholdersAreEmptyWhenUnset(t *testing.T) {
+	out, err := RenderBody(`{"warning":"{{check.warning}}","expires":"{{check.certNotAfter}}"}`, sampleEvent())
+	if err != nil {
+		t.Fatalf("RenderBody: %v", err)
+	}
+	if want := `{"warning":"","expires":""}`; out != want {
+		t.Errorf("got %s want %s", out, want)
+	}
+}
