@@ -111,6 +111,8 @@ body {
 .uptime-bar-segment.up { background: var(--bangzi-up, var(--fallback-up)); }
 .uptime-bar-segment.degraded { background: var(--bangzi-degraded, var(--fallback-degraded)); }
 .uptime-bar-segment.down { background: var(--bangzi-down, var(--fallback-down)); }
+/* A page that asks for the last heartbeat only shows one reading, so it stays a dot rather than a bar. */
+.uptime-bar.single .uptime-bar-segment { flex: 0 0 26px; }
 .incidents h2 { font-size: 1rem; margin: 2rem 0 .75rem; }
 .incident {
   background: var(--bangzi-card, var(--fallback-card));
@@ -156,11 +158,11 @@ body {
       <p class="monitor-target">{{.Target}}</p>
       {{if and $.ShowTags .Tags}}<p class="monitor-tags">{{range .Tags}}<span class="tag">{{.}}</span>{{end}}</p>{{end}}
       {{if .Beats}}
-      <div class="uptime-bar">
+      <div class="uptime-bar{{if $.OnlyLastHeartbeat}} single{{end}}">
         {{range .Beats}}<span class="uptime-bar-segment {{.Class}}" title="{{.At}}"></span>{{end}}
       </div>
       {{else if .Days}}
-      <div class="uptime-bar">
+      <div class="uptime-bar{{if $.OnlyLastHeartbeat}} single{{end}}">
         {{range .Days}}<span class="uptime-bar-segment {{.Class}}" title="{{.Date}} {{percent .Ratio}}"></span>{{end}}
       </div>
       {{end}}

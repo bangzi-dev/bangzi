@@ -690,3 +690,112 @@ func TestEnsureDefaultPageAttachesEveryMonitorOnce(t *testing.T) {
 		t.Errorf("the seeded page must render, got %d", code)
 	}
 }
+
+func TestMarkdownIsRenderedWithoutTrustingTheAuthor(t *testing.T) {
+	f := newFixture(t, false)
+	f.page(t, "public", func(p *model.StatusPage) {
+		p.Description = "We are **up**.\n\n<script>alert(1)</script>\n\n[click](javascript:alert(1))"
+		p.FooterText = "© Example"
+	})
+
+	code, body := get(t, f.handler, "/status/public")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, "<strong>up</strong>") {
+		t.Error("markdown must render")
+	}
+	if strings.Contains(body, "<script>alert(1)</script>") {
+		t.Error("raw HTML in markdown must be escaped")
+	}
+	if strings.Contains(body, "javascript:") {
+		t.Error("a dangerous link must not survive")
+	}
+	if !strings.Contains(body, "© Example") {
+		t.Error("the footer must render")
+	}
+}
+
+func TestFeedListsTheIncidentsOfThePage(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+	f.page(t, "public", func(p *model.StatusPage) { p.RSSTitle = "Example status feed" })
+
+	incidentID, err := f.store.CreateIncident(ctx, model.Incident{
+		MonitorID: f.monitorID, ProbeID: model.LocalProbeID,
+		StartedAt: time.Now().UTC().Add(-time.Hour), LastError: "connection refused",
+	})
+	if err != nil {
+		t.Fatalf("create incident: %v", err)
+	}
+	resolved := time.Now().UTC()
+	if err := f.store.ResolveIncident(ctx, incidentID, resolved); err != nil {
+		t.Fatalf("resolve incident: %v", err)
+	}
+
+	code, body := get(t, f.handler, "/status/public/rss.xml")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, "<rss") || !strings.Contains(body, "Example status feed") {
+		t.Errorf("feed = %s", body[:min(len(body), 300)])
+	}
+	if !strings.Contains(body, "api is down") || !strings.Contains(body, "connection refused") {
+		t.Error("the incident must appear in the feed")
+	}
+	if !strings.Contains(body, "Resolved after") {
+		t.Error("a resolved incident must say so")
+	}
+}
+
+func TestManifestDescribesThePage(t *testing.T) {
+	f := newFixture(t, false)
+	f.page(t, "public", nil)
+
+	code, body := get(t, f.handler, "/status/public/manifest.json")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	var manifest webManifest
+	if err := json.Unmarshal([]byte(body), &manifest); err != nil {
+		t.Fatalf("decode: %v (%s)", err, body)
+	}
+	if manifest.StartURL != "/status/public" || manifest.Name != "Status" {
+		t.Errorf("manifest = %+v", manifest)
+	}
+	if len(manifest.Icons) != 0 {
+		t.Error("a page without a logo must not advertise an icon")
+	}
+}
+
+func TestOnlyLastHeartbeatCollapsesTheStrip(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	latency := int64(7)
+	for i := 0; i < 4; i++ {
+		if err := f.store.InsertCheckResult(ctx, model.CheckResult{
+			MonitorID: f.monitorID, ProbeID: model.LocalProbeID,
+			At: now.Add(-time.Duration(i) * time.Minute), OK: true, LatencyMs: &latency,
+		}); err != nil {
+			t.Fatalf("insert result: %v", err)
+		}
+	}
+
+	f.page(t, "compact", func(p *model.StatusPage) {
+		p.BarMode = model.BarModeBeats
+		p.ShowOnlyLastHeartbeat = true
+	})
+
+	code, body := get(t, f.handler, "/status/compact/data.json")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	var payload pageData
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if beats := payload.Groups[0].Monitors[0].Beats; len(beats) != 1 {
+		t.Errorf("expected a single beat, got %d", len(beats))
+	}
+}

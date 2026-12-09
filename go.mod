@@ -9,6 +9,7 @@ require (
 	github.com/miekg/dns v1.1.74
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
+	github.com/yuin/goldmark v1.8.7
 	golang.org/x/crypto v0.60.0
 	golang.org/x/net v0.63.0
 	modernc.org/sqlite v1.64.0

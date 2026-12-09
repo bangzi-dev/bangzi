@@ -1,25 +1,29 @@
 package statuspage
 
+import "html/template"
+
 // pageData is what the status page template renders, and what data.json
 // returns. The two are deliberately the same document so an API consumer and a
 // browser never disagree about what the page says.
 type pageData struct {
-	Title         string         `json:"title"`
-	Description   string         `json:"description,omitempty"`
-	Footer        string         `json:"footer,omitempty"`
-	LogoURL       string         `json:"logoUrl,omitempty"`
-	GeneratedAt   string         `json:"generatedAt"`
-	Overall       string         `json:"overall"`
-	Timezone      string         `json:"timezone"`
-	ThemeURL      string         `json:"themeUrl,omitempty"`
-	ColorScheme   string         `json:"colorScheme"`
-	AllowIndexing bool           `json:"allowIndexing"`
-	RefreshSec    int            `json:"refreshSec"`
-	ShowPoweredBy bool           `json:"showPoweredBy"`
-	ShowTags      bool           `json:"showTags"`
-	RSSURL        string         `json:"rssUrl,omitempty"`
-	Groups        []groupView    `json:"groups"`
-	Incidents     []incidentView `json:"incidents"`
+	Title         string        `json:"title"`
+	Description   template.HTML `json:"description,omitempty"`
+	Footer        template.HTML `json:"footer,omitempty"`
+	LogoURL       string        `json:"logoUrl,omitempty"`
+	GeneratedAt   string        `json:"generatedAt"`
+	Overall       string        `json:"overall"`
+	Timezone      string        `json:"timezone"`
+	ThemeURL      string        `json:"themeUrl,omitempty"`
+	ColorScheme   string        `json:"colorScheme"`
+	AllowIndexing bool          `json:"allowIndexing"`
+	RefreshSec    int           `json:"refreshSec"`
+	ShowPoweredBy bool          `json:"showPoweredBy"`
+	ShowTags      bool          `json:"showTags"`
+	// OnlyLastHeartbeat collapses every availability strip to its newest reading.
+	OnlyLastHeartbeat bool           `json:"onlyLastHeartbeat"`
+	RSSURL            string         `json:"rssUrl,omitempty"`
+	Groups            []groupView    `json:"groups"`
+	Incidents         []incidentView `json:"incidents"`
 }
 
 // groupView is one section of the page. An empty name renders the monitors

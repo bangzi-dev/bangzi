@@ -10,9 +10,11 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -96,6 +98,8 @@ func (r *Renderer) Handler() http.Handler {
 	mux.HandleFunc("GET /status/{slug}/logo", r.handleLogo)
 	mux.HandleFunc("GET /status/{slug}/badge", r.handlePageBadge)
 	mux.HandleFunc("GET /status/{slug}/badge/{monitorID}", r.handleMonitorBadge)
+	mux.HandleFunc("GET /status/{slug}/rss.xml", r.handleFeed)
+	mux.HandleFunc("GET /status/{slug}/manifest.json", r.handleManifest)
 	return mux
 }
 
@@ -281,6 +285,82 @@ func (r *Renderer) writeBadge(w http.ResponseWriter, label string, ratio float64
 	}
 }
 
+// handleFeed serves the incidents of a page as RSS. A feed reader follows the
+// page's own access rules, so a locked page keeps its feed locked.
+func (r *Renderer) handleFeed(w http.ResponseWriter, req *http.Request) {
+	page, ok := r.pageForRequest(w, req)
+	if !ok {
+		return
+	}
+	ctx := req.Context()
+	now := time.Now().UTC()
+
+	monitors, err := r.store.ListMonitors(ctx)
+	if err != nil {
+		r.fail(w, req, err)
+		return
+	}
+	incidents, err := r.store.ListIncidentsForMonitors(ctx, monitorIDs(visibleGroups(page)), now.AddDate(0, 0, -90), now, rssItemLimit)
+	if err != nil {
+		r.fail(w, req, err)
+		return
+	}
+
+	feed := buildFeed(page, absoluteURL(req, "/status/"+page.Slug), pageMonitorNames(page, monitors), incidents, now)
+	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	if _, err := io.WriteString(w, xml.Header); err != nil {
+		return
+	}
+	if err := xml.NewEncoder(w).Encode(feed); err != nil {
+		r.logger.Error("encode status feed", "slug", page.Slug, "error", err)
+	}
+}
+
+// webManifest is the subset of a web app manifest a status page needs.
+type webManifest struct {
+	Name            string         `json:"name"`
+	ShortName       string         `json:"short_name"`
+	StartURL        string         `json:"start_url"`
+	Display         string         `json:"display"`
+	BackgroundColor string         `json:"background_color"`
+	ThemeColor      string         `json:"theme_color"`
+	Icons           []manifestIcon `json:"icons,omitempty"`
+}
+
+type manifestIcon struct {
+	Src   string `json:"src"`
+	Sizes string `json:"sizes"`
+	Type  string `json:"type,omitempty"`
+}
+
+func (r *Renderer) handleManifest(w http.ResponseWriter, req *http.Request) {
+	page, ok := r.publicPage(w, req)
+	if !ok {
+		return
+	}
+	manifest := webManifest{
+		Name:            page.Title,
+		ShortName:       page.Title,
+		StartURL:        "/status/" + page.Slug,
+		Display:         "standalone",
+		BackgroundColor: "#f7f8fa",
+		ThemeColor:      "#2f9e6b",
+	}
+	contentType := page.LogoMIME
+	if len(page.Logo) == 0 && page.ThemeID != "" {
+		if _, mime, err := LoadThemeLogo(r.themesDir, page.ThemeID); err == nil {
+			contentType = mime
+		}
+	}
+	if contentType != "" {
+		manifest.Icons = []manifestIcon{{Src: "/status/" + page.Slug + "/logo", Sizes: "any", Type: contentType}}
+	}
+	w.Header().Set("Content-Type", "application/manifest+json")
+	w.Header().Set("Cache-Control", "no-cache")
+	writeJSON(w, http.StatusOK, manifest)
+}
+
 // pageForRequest resolves the page a request addresses and applies its access
 // rules. It writes the response itself when the request must not continue.
 func (r *Renderer) pageForRequest(w http.ResponseWriter, req *http.Request) (model.StatusPage, bool) {
@@ -417,16 +497,18 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now time.Ti
 	}
 
 	data := pageData{
-		Title:         page.Title,
-		Description:   page.Description,
-		Footer:        page.FooterText,
-		GeneratedAt:   now.Format(time.RFC3339),
-		AllowIndexing: page.SearchEngineIndex,
-		RefreshSec:    page.AutoRefreshSec,
-		Timezone:      cfg.Timezone,
-		ColorScheme:   colorScheme(page.ColorScheme),
-		ShowPoweredBy: page.ShowPoweredBy,
-		ShowTags:      page.ShowTags,
+		Title:             page.Title,
+		Description:       RenderMarkdown(page.Description),
+		Footer:            RenderMarkdown(page.FooterText),
+		OnlyLastHeartbeat: page.ShowOnlyLastHeartbeat,
+		RSSURL:            "/status/" + page.Slug + "/rss.xml",
+		GeneratedAt:       now.Format(time.RFC3339),
+		AllowIndexing:     page.SearchEngineIndex,
+		RefreshSec:        page.AutoRefreshSec,
+		Timezone:          cfg.Timezone,
+		ColorScheme:       colorScheme(page.ColorScheme),
+		ShowPoweredBy:     page.ShowPoweredBy,
+		ShowTags:          page.ShowTags,
 	}
 	if page.ThemeID != "" || strings.TrimSpace(page.CustomCSS) != "" {
 		data.ThemeURL = "/status/" + page.Slug + "/theme.css"
@@ -488,6 +570,10 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now time.Ti
 			} else {
 				row.Days = dayBars(dailyByMonitor[monitor.ID], allowed, now, barDays)
 			}
+			if page.ShowOnlyLastHeartbeat {
+				row.Beats = newestOnly(row.Beats)
+				row.Days = newestOnly(row.Days)
+			}
 			view.Monitors = append(view.Monitors, row)
 			rendered++
 		}
@@ -542,6 +628,31 @@ func monitorIDs(groups []model.StatusPageGroup) []int64 {
 		}
 	}
 	return out
+}
+
+// pageMonitorNames resolves every monitor of a page to the name it is shown
+// under there, which is the per-page override when one is set.
+func pageMonitorNames(page model.StatusPage, monitors []model.Monitor) map[int64]string {
+	byID := make(map[int64]string, len(monitors))
+	for _, monitor := range monitors {
+		byID[monitor.ID] = monitor.Name
+	}
+	for _, group := range page.Groups {
+		for _, entry := range group.Monitors {
+			if entry.CustomName != "" {
+				byID[entry.MonitorID] = entry.CustomName
+			}
+		}
+	}
+	return byID
+}
+
+// newestOnly keeps the last bar of a strip, which is the most recent reading.
+func newestOnly[T any](bars []T) []T {
+	if len(bars) <= 1 {
+		return bars
+	}
+	return bars[len(bars)-1:]
 }
 
 func pageHasMonitor(page model.StatusPage, monitorID int64) bool {
