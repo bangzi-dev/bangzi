@@ -40,6 +40,18 @@ docker compose up -d
 Then open <http://localhost:8080> and create the administrator account on first
 visit.
 
+The images are published to two registries under the same tags (`latest`, and
+`vX` / `vX.Y` / `vX.Y.Z` per release), so either name works if one is hard to
+reach:
+
+```sh
+docker run -d -p 8080:8080 -v ./data:/data ghcr.io/bangzi-dev/bangzi:latest
+docker run -d -p 8080:8080 -v ./data:/data docker.io/bangzidev/bangzi:latest
+```
+
+The probe image follows the same naming: `ghcr.io/bangzi-dev/bangzi-probe` and
+`docker.io/bangzidev/bangzi-probe`.
+
 ### Binary
 
 ```sh

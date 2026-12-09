@@ -90,11 +90,17 @@ retry:
 #
 # SBOMs stay off until the pipeline has shipped once: dockers_v2 asks the builder for
 # them by default, and that is a failure mode the release path does not need yet.
+#
+# Both registries sit on one entry because a registry is not a build: buildx compiles
+# each platform once and then pushes the same manifest to every name listed. GoReleaser
+# never logs anyone in, so release.yml has to authenticate to ghcr and Docker Hub before
+# it runs; a missing login shows up as a push error on the second name.
 dockers_v2:
   - id: bangzi
     ids: [bangzi]
     images:
       - ghcr.io/bangzi-dev/bangzi
+      - docker.io/bangzidev/bangzi
     tags:
       - "v{{ .Version }}"
       - "v{{ .Major }}.{{ .Minor }}"
@@ -120,6 +126,7 @@ dockers_v2:
     dockerfile: Dockerfile.probe
     images:
       - ghcr.io/bangzi-dev/bangzi-probe
+      - docker.io/bangzidev/bangzi-probe
     tags:
       - "v{{ .Version }}"
       - "v{{ .Major }}.{{ .Minor }}"
