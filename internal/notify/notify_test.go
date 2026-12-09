@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -219,5 +221,97 @@ func TestLimiterTakeReadyStopsAtCapacity(t *testing.T) {
 	}
 	if limiter.PendingCount(1) != 2 {
 		t.Errorf("remaining events must stay parked, got %d", limiter.PendingCount(1))
+	}
+}
+
+// A webhook that is briefly unreachable must not swallow the alert it was
+// meant to carry.
+func TestDispatcherRetriesAFailedDelivery(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		attempt := calls
+		mu.Unlock()
+		if attempt < 3 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	d := New(nil, nil, slog.New(slog.DiscardHandler), Options{RetryAfter: 10 * time.Millisecond})
+	d.Start(context.Background())
+	defer d.Stop()
+
+	d.enqueue(job{
+		channel: model.NotificationChannel{
+			ID: 1, Name: "hook", Type: model.ChannelWebhook, Enabled: true,
+			Config: json.RawMessage(`{"url":"` + srv.URL + `"}`),
+		},
+		event: sampleEvent(),
+	})
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		got := calls
+		mu.Unlock()
+		if got >= 3 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	t.Fatalf("expected a third attempt, saw %d", calls)
+}
+
+func TestDispatcherGivesUpAfterMaxAttempts(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	d := New(nil, nil, slog.New(slog.DiscardHandler), Options{
+		RetryAfter: 10 * time.Millisecond, MaxAttempts: 2,
+	})
+	d.Start(context.Background())
+	defer d.Stop()
+
+	d.enqueue(job{
+		channel: model.NotificationChannel{
+			ID: 1, Name: "hook", Type: model.ChannelWebhook, Enabled: true,
+			Config: json.RawMessage(`{"url":"` + srv.URL + `"}`),
+		},
+		event: sampleEvent(),
+	})
+
+	time.Sleep(400 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 2 {
+		t.Fatalf("expected exactly 2 attempts, saw %d", calls)
+	}
+}
+
+// The retry list is not left behind when the dispatcher shuts down.
+func TestStopDropsPendingRetries(t *testing.T) {
+	d := New(nil, nil, slog.New(slog.DiscardHandler), Options{RetryAfter: time.Hour})
+	d.scheduleRetry(job{channel: model.NotificationChannel{ID: 1}}, time.Hour)
+	d.Start(context.Background())
+	d.Stop()
+
+	d.retryMu.Lock()
+	defer d.retryMu.Unlock()
+	if len(d.retries) != 0 {
+		t.Fatalf("expected the retry list to be cleared, %d left", len(d.retries))
 	}
 }
