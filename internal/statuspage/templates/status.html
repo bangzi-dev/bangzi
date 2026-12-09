@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-color-scheme="{{.ColorScheme}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {{if not .AllowIndexing}}<meta name="robots" content="noindex, nofollow">{{end}}
-<meta http-equiv="refresh" content="{{.RefreshSec}}">
+{{if .RefreshSec}}<meta http-equiv="refresh" content="{{.RefreshSec}}">{{end}}
 <title>{{.Title}}</title>
+{{if .RSSURL}}<link rel="alternate" type="application/rss+xml" title="{{.Title}}" href="{{.RSSURL}}">{{end}}
 <style>
 /*
   The built-in skin speaks the same class vocabulary as the theme packages, so
@@ -29,7 +30,7 @@
   --fallback-radius: 10px;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-color-scheme="light"]) {
     --fallback-bg: #14161a;
     --fallback-fg: #e8eaed;
     --fallback-muted: #99a1ad;
@@ -37,6 +38,14 @@
     --fallback-border: #2b2f36;
     --fallback-none: #343941;
   }
+}
+:root[data-color-scheme="dark"] {
+  --fallback-bg: #14161a;
+  --fallback-fg: #e8eaed;
+  --fallback-muted: #99a1ad;
+  --fallback-card: #1c1f24;
+  --fallback-border: #2b2f36;
+  --fallback-none: #343941;
 }
 * { box-sizing: border-box; }
 body {
@@ -52,6 +61,7 @@ body {
 .status-header h1 { font-size: 1.35rem; margin: 0 0 .25rem; letter-spacing: -.01em; }
 .status-logo { height: 2.25rem; width: auto; margin-bottom: 1rem; }
 .status-description { margin: 0 0 .25rem; }
+.status-description p { margin: 0 0 .4rem; }
 .status-updated, .status-description { color: var(--bangzi-muted, var(--fallback-muted)); font-size: .82rem; }
 .status-updated { margin: 0; }
 .status-banner {
@@ -65,7 +75,9 @@ body {
 }
 .status-banner.up { border-left-color: var(--bangzi-up, var(--fallback-up)); }
 .status-banner.down { border-left-color: var(--bangzi-down, var(--fallback-down)); }
-.status-banner.pending { border-left-color: var(--bangzi-degraded, var(--fallback-degraded)); }
+.status-banner.pending, .status-banner.empty { border-left-color: var(--bangzi-degraded, var(--fallback-degraded)); }
+.group { margin-bottom: 1.5rem; }
+.group-name { font-size: .8rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bangzi-muted, var(--fallback-muted)); margin: 0 0 .5rem; }
 .monitor {
   background: var(--bangzi-card, var(--fallback-card));
   border: 1px solid var(--bangzi-border, var(--fallback-border));
@@ -86,15 +98,16 @@ body {
 .monitor-status.up { color: var(--bangzi-up, var(--fallback-up)); }
 .monitor-status.down { color: var(--bangzi-down, var(--fallback-down)); }
 .monitor-status.degraded, .monitor-status.pending { color: var(--bangzi-degraded, var(--fallback-degraded)); }
+.monitor-status.paused { color: var(--bangzi-muted, var(--fallback-muted)); }
 .monitor-name { font-size: 1rem; font-weight: 600; margin: 0; }
-.monitor-uptime, .monitor-message, .monitor-target {
-  color: var(--bangzi-muted, var(--fallback-muted));
-  font-size: .8rem;
-  margin: 0;
-}
+.monitor-name a { color: inherit; text-decoration: none; }
+.monitor-name a:hover { text-decoration: underline; }
+.monitor-uptime, .monitor-message, .monitor-target, .monitor-tags { color: var(--bangzi-muted, var(--fallback-muted)); font-size: .8rem; margin: 0; }
 .monitor-target { word-break: break-all; }
+.monitor-tags { margin-top: .15rem; }
+.tag { display: inline-block; border: 1px solid var(--bangzi-border, var(--fallback-border)); border-radius: 999px; padding: 0 .4rem; margin-right: .25rem; font-size: .7rem; }
 .uptime-bar { display: flex; gap: 2px; height: 26px; margin: .75rem 0 .35rem; }
-.uptime-bar-segment { flex: 1; min-width: 3px; border-radius: 2px; background: var(--bangzi-none, var(--fallback-none)); }
+.uptime-bar-segment { flex: 1; min-width: 2px; border-radius: 2px; background: var(--bangzi-none, var(--fallback-none)); }
 .uptime-bar-segment.up { background: var(--bangzi-up, var(--fallback-up)); }
 .uptime-bar-segment.degraded { background: var(--bangzi-degraded, var(--fallback-degraded)); }
 .uptime-bar-segment.down { background: var(--bangzi-down, var(--fallback-down)); }
@@ -111,6 +124,7 @@ body {
 .incident-body, .incident-time { color: var(--bangzi-muted, var(--fallback-muted)); font-size: .8rem; margin: 0; }
 .footer { color: var(--bangzi-muted, var(--fallback-muted)); font-size: .75rem; margin-top: 2.5rem; text-align: center; }
 .footer a { color: var(--bangzi-accent, var(--fallback-accent)); }
+.footer-text { margin: 0 0 .5rem; }
 </style>
 {{if .ThemeURL}}<link rel="stylesheet" href="{{.ThemeURL}}">{{end}}
 </head>
@@ -119,32 +133,45 @@ body {
   <header class="status-header">
     {{if .LogoURL}}<img class="status-logo" src="{{.LogoURL}}" alt="">{{end}}
     <h1>{{.Title}}</h1>
-    {{if .Description}}<p class="status-description">{{.Description}}</p>{{end}}
+    {{if .Description}}<div class="status-description">{{.Description}}</div>{{end}}
     <p class="status-updated">Updated {{.GeneratedAt}} · {{.Timezone}}</p>
   </header>
 
   <p class="status-banner {{.Overall}}">
     {{if eq .Overall "down"}}Some systems are down
     {{else if eq .Overall "pending"}}Checking systems
+    {{else if eq .Overall "empty"}}No monitors on this page yet
     {{else}}All systems operational{{end}}
   </p>
 
-  <section class="monitors">
+  {{range .Groups}}
+  <section class="group">
+    {{if .Name}}<h2 class="group-name">{{.Name}}</h2>{{end}}
     {{range .Monitors}}
     <article class="monitor">
       <span class="monitor-status {{.Status}}">{{.Status}}</span>
-      <h2 class="monitor-name">{{.Name}}</h2>
+      <h3 class="monitor-name">
+        {{if .LinkURL}}<a href="{{.LinkURL}}" rel="noopener noreferrer" target="_blank">{{.Name}}</a>{{else}}{{.Name}}{{end}}
+      </h3>
       <p class="monitor-target">{{.Target}}</p>
+      {{if and $.ShowTags .Tags}}<p class="monitor-tags">{{range .Tags}}<span class="tag">{{.}}</span>{{end}}</p>{{end}}
+      {{if .Beats}}
+      <div class="uptime-bar">
+        {{range .Beats}}<span class="uptime-bar-segment {{.Class}}" title="{{.At}}"></span>{{end}}
+      </div>
+      {{else if .Days}}
       <div class="uptime-bar">
         {{range .Days}}<span class="uptime-bar-segment {{.Class}}" title="{{.Date}} {{percent .Ratio}}"></span>{{end}}
       </div>
+      {{end}}
       <p class="monitor-uptime">
-        {{if .HasUptime}}{{percent .Uptime}} uptime{{else}}no data{{end}} · 30 days ago → today
+        {{if .HasUptime}}{{percent .Uptime}} uptime over the last 24 hours{{else}}no data yet{{end}}
       </p>
       {{if and (eq .Status "down") .LastMessage}}<p class="monitor-message">{{.LastMessage}}</p>{{end}}
     </article>
     {{end}}
   </section>
+  {{end}}
 
   {{if .Incidents}}
   <section class="incidents">
@@ -159,7 +186,11 @@ body {
   </section>
   {{end}}
 
-  <footer class="footer">Bangzi · refreshed every {{.RefreshSec}}s</footer>
+  <footer class="footer">
+    {{if .Footer}}<div class="footer-text">{{.Footer}}</div>{{end}}
+    {{if .ShowPoweredBy}}<p>Powered by Bangzi</p>{{end}}
+    <p>Refreshed every {{.RefreshSec}}s{{if .RSSURL}} · <a href="{{.RSSURL}}">RSS</a>{{end}}</p>
+  </footer>
 </main>
 </body>
 </html>

@@ -8,16 +8,26 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/bangzi-dev/bangzi/internal/auth"
 	"github.com/bangzi-dev/bangzi/internal/db"
 	"github.com/bangzi-dev/bangzi/internal/model"
 	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
-func newRenderer(t *testing.T) (*Renderer, *store.Store, string, http.Handler) {
+type fixture struct {
+	renderer  *Renderer
+	store     *store.Store
+	themesDir string
+	handler   http.Handler
+	monitorID int64
+}
+
+func newFixture(t *testing.T, admin bool) *fixture {
 	t.Helper()
 	ctx := context.Background()
 
@@ -37,7 +47,7 @@ func newRenderer(t *testing.T) (*Renderer, *store.Store, string, http.Handler) {
 	monitorID, err := st.CreateMonitor(ctx, model.Monitor{
 		Name: "api", Kind: model.KindHTTP, Target: "https://api.example.com",
 		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
-		ProbeIDs: []string{model.LocalProbeID}, Enabled: true,
+		ProbeIDs: []string{model.LocalProbeID}, Tags: []string{"prod"}, Enabled: true,
 	})
 	if err != nil {
 		t.Fatalf("create monitor: %v", err)
@@ -50,8 +60,39 @@ func newRenderer(t *testing.T) (*Renderer, *store.Store, string, http.Handler) {
 		t.Fatalf("seed state: %v", err)
 	}
 
-	renderer := New(st, themesDir, nil)
-	return renderer, st, themesDir, renderer.Handler()
+	renderer := New(st, themesDir, Options{
+		IsAdmin: func(context.Context) bool { return admin },
+	})
+	return &fixture{renderer: renderer, store: st, themesDir: themesDir, handler: renderer.Handler(), monitorID: monitorID}
+}
+
+// page creates a page with the default shape and lets the caller adjust it.
+func (f *fixture) page(t *testing.T, slug string, mutate func(*model.StatusPage)) model.StatusPage {
+	t.Helper()
+	page := model.StatusPage{
+		Slug:           slug,
+		Title:          "Status",
+		ColorScheme:    model.ColorSchemeAuto,
+		BarMode:        model.BarModeDaily,
+		BarDays:        30,
+		ProbeScope:     model.ProbeScopeLocal,
+		AutoRefreshSec: 60,
+		Published:      true,
+		ShowPoweredBy:  true,
+		Groups: []model.StatusPageGroup{{
+			Name:     "Core",
+			Visible:  true,
+			Monitors: []model.StatusPageMonitor{{MonitorID: f.monitorID}},
+		}},
+	}
+	if mutate != nil {
+		mutate(&page)
+	}
+	created, err := f.store.CreateStatusPage(context.Background(), page)
+	if err != nil {
+		t.Fatalf("create page: %v", err)
+	}
+	return created
 }
 
 func writeTheme(t *testing.T, themesDir, id, css, template, logo string) {
@@ -84,69 +125,194 @@ func get(t *testing.T, handler http.Handler, path string) (int, string) {
 	return rec.Code, string(body)
 }
 
-func TestDefaultPageRendersAndIsNotIndexed(t *testing.T) {
-	_, _, _, handler := newRenderer(t)
-
-	req := httptest.NewRequest(http.MethodGet, "/status", nil)
+func getWithPassword(t *testing.T, handler http.Handler, path, password string) (int, string) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.SetBasicAuth("visitor", password)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+	body, _ := io.ReadAll(rec.Body)
+	return rec.Code, string(body)
+}
+
+func TestPageRendersAndIsNotIndexed(t *testing.T) {
+	f := newFixture(t, false)
+	f.page(t, "public", nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/status/public", nil)
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
 	if rec.Header().Get("X-Robots-Tag") != "noindex" {
-		t.Error("the status page must default to noindex")
+		t.Error("a page must default to noindex")
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, "All systems operational") {
-		t.Errorf("default page did not render the banner: %s", body[:min(len(body), 400)])
+		t.Errorf("page did not render the banner: %s", body[:min(len(body), 400)])
 	}
 	if !strings.Contains(body, `<meta name="robots" content="noindex, nofollow">`) {
 		t.Error("the noindex meta tag is missing")
 	}
-}
-
-func TestStatusPageCanBeDisabled(t *testing.T) {
-	_, st, _, handler := newRenderer(t)
-	if err := st.SetSetting(context.Background(), "status_page_enabled", "false"); err != nil {
-		t.Fatalf("disable status page: %v", err)
-	}
-	if code, _ := get(t, handler, "/status"); code != http.StatusNotFound {
-		t.Errorf("a disabled status page must 404, got %d", code)
+	if got := rec.Header().Get("Content-Security-Policy"); !strings.Contains(got, "default-src 'none'") {
+		t.Errorf("content security policy = %q", got)
 	}
 }
 
-func TestStatusPagePasswordIsEnforced(t *testing.T) {
-	_, st, _, handler := newRenderer(t)
-	if err := st.SetSetting(context.Background(), "status_page_password", "letmein"); err != nil {
-		t.Fatalf("set password: %v", err)
-	}
+func TestIndexingCanBeAllowedPerPage(t *testing.T) {
+	f := newFixture(t, false)
+	f.page(t, "public", func(p *model.StatusPage) { p.SearchEngineIndex = true })
 
-	if code, _ := get(t, handler, "/status"); code != http.StatusUnauthorized {
-		t.Errorf("expected 401 without credentials, got %d", code)
+	req := httptest.NewRequest(http.MethodGet, "/status/public", nil)
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if rec.Header().Get("X-Robots-Tag") != "" {
+		t.Error("a page that allows indexing must not send noindex")
 	}
+}
+
+func TestRootOpensTheEntryPage(t *testing.T) {
+	f := newFixture(t, false)
+	f.page(t, "first", nil)
+	f.page(t, "second", nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/status", nil)
-	req.SetBasicAuth("anyone", "letmein")
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Errorf("expected 200 with the right password, got %d", rec.Code)
+	f.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/status/first" {
+		t.Fatalf("root = %d %q, want a redirect to the first page", rec.Code, rec.Header().Get("Location"))
+	}
+
+	if err := f.store.SetSetting(context.Background(), "entry_page_slug", "second"); err != nil {
+		t.Fatalf("set entry page: %v", err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/status", nil)
+	rec = httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if rec.Header().Get("Location") != "/status/second" {
+		t.Errorf("location = %q, want the configured entry page", rec.Header().Get("Location"))
+	}
+}
+
+func TestRootIsNotFoundWithoutPages(t *testing.T) {
+	f := newFixture(t, false)
+	if code, _ := get(t, f.handler, "/status"); code != http.StatusNotFound {
+		t.Errorf("root without pages = %d, want 404", code)
+	}
+}
+
+func TestUnpublishedPageIsHiddenFromVisitors(t *testing.T) {
+	f := newFixture(t, false)
+	f.page(t, "draft", func(p *model.StatusPage) { p.Published = false })
+
+	if code, _ := get(t, f.handler, "/status/draft"); code != http.StatusNotFound {
+		t.Errorf("unpublished page = %d, want 404", code)
+	}
+
+	admin := newFixture(t, true)
+	admin.page(t, "draft", func(p *model.StatusPage) { p.Published = false })
+	if code, _ := get(t, admin.handler, "/status/draft"); code != http.StatusOK {
+		t.Errorf("an administrator must be able to preview an unpublished page, got %d", code)
+	}
+}
+
+func TestPasswordIsEnforcedPerPage(t *testing.T) {
+	f := newFixture(t, false)
+	hash, err := auth.HashPassword("letmein")
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	f.page(t, "private", func(p *model.StatusPage) { p.PasswordHash = hash })
+	f.page(t, "open", nil)
+
+	if code, _ := get(t, f.handler, "/status/private"); code != http.StatusUnauthorized {
+		t.Errorf("expected 401 without credentials, got %d", code)
+	}
+	if code, _ := getWithPassword(t, f.handler, "/status/private", "wrong"); code != http.StatusUnauthorized {
+		t.Errorf("expected 401 with the wrong password, got %d", code)
+	}
+	if code, _ := getWithPassword(t, f.handler, "/status/private", "letmein"); code != http.StatusOK {
+		t.Errorf("expected 200 with the right password, got %d", code)
+	}
+	if code, _ := get(t, f.handler, "/status/open"); code != http.StatusOK {
+		t.Errorf("a page without a password must stay open, got %d", code)
+	}
+}
+
+// A badge is embedded in a README, where a browser cannot answer a challenge,
+// so it stays public even on a locked page.
+func TestBadgesStayPublicAndOnlyCoverThePage(t *testing.T) {
+	f := newFixture(t, false)
+	hash, err := auth.HashPassword("letmein")
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	f.page(t, "private", func(p *model.StatusPage) { p.PasswordHash = hash })
+
+	if code, body := get(t, f.handler, "/status/private/badge"); code != http.StatusOK || !strings.Contains(body, "<svg") {
+		t.Errorf("page badge = %d %q", code, body[:min(len(body), 120)])
+	}
+	if code, _ := get(t, f.handler, "/status/private/badge/"+strconv.FormatInt(f.monitorID, 10)); code != http.StatusOK {
+		t.Errorf("monitor badge = %d, want 200", code)
+	}
+	if code, _ := get(t, f.handler, "/status/private/badge/9999"); code != http.StatusNotFound {
+		t.Errorf("a monitor that is not on the page must 404, got %d", code)
+	}
+	if code, _ := get(t, f.handler, "/status/missing/badge"); code != http.StatusNotFound {
+		t.Errorf("a badge for an unknown page must 404, got %d", code)
+	}
+}
+
+func TestGroupsRenderInOrderAndHideHiddenOnes(t *testing.T) {
+	f := newFixture(t, false)
+	second, err := f.store.CreateMonitor(context.Background(), model.Monitor{
+		Name: "web", Kind: model.KindHTTP, Target: "https://web.example.com",
+		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+		ProbeIDs: []string{model.LocalProbeID}, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("create second monitor: %v", err)
+	}
+
+	f.page(t, "public", func(p *model.StatusPage) {
+		p.Groups = []model.StatusPageGroup{
+			{Name: "Core", Visible: true, Monitors: []model.StatusPageMonitor{
+				{MonitorID: second, CustomName: "Website", LinkURL: "https://web.example.com"},
+				{MonitorID: f.monitorID},
+			}},
+			{Name: "Hidden", Visible: false, Monitors: []model.StatusPageMonitor{{MonitorID: f.monitorID}}},
+		}
+	})
+
+	code, body := get(t, f.handler, "/status/public")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, "Website") {
+		t.Error("the per-page name must be used")
+	}
+	if strings.Contains(body, "Hidden") {
+		t.Error("a hidden group must not render")
+	}
+	if strings.Index(body, "Website") > strings.Index(body, "api") {
+		t.Error("monitors must render in the order they were saved")
+	}
+	if !strings.Contains(body, `href="https://web.example.com"`) {
+		t.Error("the per-page link must render")
 	}
 }
 
 func TestThemeChangesThePageWithoutRestarting(t *testing.T) {
-	_, st, themesDir, handler := newRenderer(t)
+	f := newFixture(t, false)
 	ctx := context.Background()
+	writeTheme(t, f.themesDir, "theme-terminal", ":root{--bg:#000}", `<html><body>TERMINAL THEME {{ .Title }}</body></html>`, "<svg/>")
+	writeTheme(t, f.themesDir, "theme-paper", ":root{--bg:#fff}", "", "")
 
-	writeTheme(t, themesDir, "theme-terminal", ":root{--bg:#000}", `<html><body>TERMINAL THEME {{ .Title }}</body></html>`, "<svg/>")
-	writeTheme(t, themesDir, "theme-paper", ":root{--bg:#fff}", "", "")
+	page := f.page(t, "public", func(p *model.StatusPage) { p.ThemeID = "theme-terminal" })
 
-	if err := st.SetSetting(ctx, "active_theme", "theme-terminal"); err != nil {
-		t.Fatalf("activate theme: %v", err)
-	}
-
-	code, body := get(t, handler, "/status")
+	code, body := get(t, f.handler, "/status/public")
 	if code != http.StatusOK {
 		t.Fatalf("status = %d", code)
 	}
@@ -154,19 +320,20 @@ func TestThemeChangesThePageWithoutRestarting(t *testing.T) {
 		t.Errorf("the theme template override was not used: %s", body)
 	}
 
-	code, css := get(t, handler, "/status/theme.css")
+	code, css := get(t, f.handler, "/status/public/theme.css")
 	if code != http.StatusOK || !strings.Contains(css, "--bg:#000") {
 		t.Errorf("theme css = %d %q", code, css)
 	}
-	if code, _ := get(t, handler, "/status/logo"); code != http.StatusOK {
+	if code, _ := get(t, f.handler, "/status/public/logo"); code != http.StatusOK {
 		t.Errorf("theme logo status = %d", code)
 	}
 
-	// Swapping the active theme must take effect on the same running host.
-	if err := st.SetSetting(ctx, "active_theme", "theme-paper"); err != nil {
-		t.Fatalf("swap theme: %v", err)
+	// Swapping the theme of the page must take effect on the same running host.
+	page.ThemeID = "theme-paper"
+	if _, err := f.store.UpdateStatusPage(ctx, page); err != nil {
+		t.Fatalf("update page: %v", err)
 	}
-	code, body = get(t, handler, "/status")
+	code, body = get(t, f.handler, "/status/public")
 	if code != http.StatusOK {
 		t.Fatalf("status after swap = %d", code)
 	}
@@ -176,24 +343,35 @@ func TestThemeChangesThePageWithoutRestarting(t *testing.T) {
 	if !strings.Contains(body, "All systems operational") {
 		t.Error("a theme without a template override must fall back to the built-in page")
 	}
-
-	code, css = get(t, handler, "/status/theme.css")
-	if code != http.StatusOK || !strings.Contains(css, "--bg:#fff") {
-		t.Errorf("swapped theme css = %d %q", code, css)
-	}
 }
 
 func TestUnknownThemeFallsBackToTheDefaultPage(t *testing.T) {
-	_, st, _, handler := newRenderer(t)
-	if err := st.SetSetting(context.Background(), "active_theme", "not-installed"); err != nil {
-		t.Fatalf("set theme: %v", err)
-	}
-	code, body := get(t, handler, "/status")
+	f := newFixture(t, false)
+	f.page(t, "public", func(p *model.StatusPage) { p.ThemeID = "not-installed" })
+
+	code, body := get(t, f.handler, "/status/public")
 	if code != http.StatusOK {
 		t.Fatalf("status = %d", code)
 	}
 	if !strings.Contains(body, "All systems operational") {
 		t.Error("a missing theme must not break the page")
+	}
+}
+
+func TestCustomCSSIsServedWithTheTheme(t *testing.T) {
+	f := newFixture(t, false)
+	writeTheme(t, f.themesDir, "theme-paper", ":root{--bg:#fff}", "", "")
+	f.page(t, "public", func(p *model.StatusPage) {
+		p.ThemeID = "theme-paper"
+		p.CustomCSS = ".monitor { border-radius: 0 }"
+	})
+
+	code, css := get(t, f.handler, "/status/public/theme.css")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(css, "--bg:#fff") || !strings.Contains(css, "border-radius: 0") {
+		t.Errorf("css = %q, want the theme and the custom rules", css)
 	}
 }
 
@@ -206,6 +384,24 @@ func TestThemeIDCannotEscapeTheThemesDirectory(t *testing.T) {
 	}
 	if _, err := LoadThemeCSS("/tmp/themes", "../../etc"); err == nil {
 		t.Error("loading a traversal id must fail")
+	}
+}
+
+func TestSlugRules(t *testing.T) {
+	for _, slug := range []string{"", "Default", "-lead", "trail-", "with space", "a/b", strings.Repeat("x", 64)} {
+		if ValidSlug(slug) {
+			t.Errorf("%q must be rejected", slug)
+		}
+	}
+	for _, slug := range []string{"default", "a", "prod-eu", "s1"} {
+		if !ValidSlug(slug) {
+			t.Errorf("%q must be accepted", slug)
+		}
+	}
+	for _, slug := range []string{"badge", "logo", "theme.css", "data.json", "rss.xml", "manifest.json"} {
+		if ValidSlug(slug) {
+			t.Errorf("the reserved path %q must be rejected", slug)
+		}
 	}
 }
 
@@ -225,8 +421,10 @@ func TestBadgeEscapesTheMonitorName(t *testing.T) {
 }
 
 func TestDataEndpointMatchesThePage(t *testing.T) {
-	_, _, _, handler := newRenderer(t)
-	code, body := get(t, handler, "/status/data.json")
+	f := newFixture(t, false)
+	f.page(t, "public", nil)
+
+	code, body := get(t, f.handler, "/status/public/data.json")
 	if code != http.StatusOK {
 		t.Fatalf("status = %d", code)
 	}
@@ -234,37 +432,189 @@ func TestDataEndpointMatchesThePage(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &payload); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if len(payload.Monitors) != 1 || payload.Monitors[0].Name != "api" {
-		t.Errorf("unexpected payload: %+v", payload.Monitors)
+	if len(payload.Groups) != 1 || len(payload.Groups[0].Monitors) != 1 {
+		t.Fatalf("unexpected payload: %+v", payload.Groups)
 	}
-	if payload.Monitors[0].Status != string(model.StatusUp) {
-		t.Errorf("status = %s", payload.Monitors[0].Status)
+	monitor := payload.Groups[0].Monitors[0]
+	if monitor.Name != "api" || monitor.Status != string(model.StatusUp) {
+		t.Errorf("monitor = %+v", monitor)
 	}
-	if len(payload.Monitors[0].Days) != historyDays {
-		t.Errorf("expected %d day bars, got %d", historyDays, len(payload.Monitors[0].Days))
+	if len(monitor.Days) != 30 {
+		t.Errorf("expected 30 day bars, got %d", len(monitor.Days))
+	}
+	if len(monitor.Tags) != 1 || monitor.Tags[0] != "prod" {
+		t.Errorf("tags must be carried, got %v", monitor.Tags)
 	}
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
+func TestTagsAreOnlyShownWhenAskedFor(t *testing.T) {
+	f := newFixture(t, false)
+	f.page(t, "public", nil)
+	if _, body := get(t, f.handler, "/status/public"); strings.Contains(body, `class="tag"`) {
+		t.Error("tags must stay hidden by default")
 	}
-	return b
+
+	page := f.page(t, "tagged", func(p *model.StatusPage) { p.ShowTags = true })
+	_ = page
+	if _, body := get(t, f.handler, "/status/tagged"); !strings.Contains(body, `class="tag"`) {
+		t.Error("tags must render when the page asks for them")
+	}
 }
 
-// /status/logo hands out bytes a plugin chose to whoever asks, so an SVG that
-// carries a script must not be able to run in the site's origin. The <img> on the
-// page is harmless by itself; this covers opening the URL directly.
-func TestThemeLogoBlocksScriptExecution(t *testing.T) {
-	_, st, themesDir, handler := newRenderer(t)
-	writeTheme(t, themesDir, "theme-script", ":root{--bg:#000}", "", "<svg><script>alert(1)</script></svg>")
-	if err := st.SetSetting(context.Background(), "active_theme", "theme-script"); err != nil {
-		t.Fatalf("set theme: %v", err)
+func TestDailyBarsFollowTheConfiguredWindow(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	latency := int64(12)
+	for i := 0; i < 3; i++ {
+		if err := f.store.InsertCheckResult(ctx, model.CheckResult{
+			MonitorID: f.monitorID, ProbeID: model.LocalProbeID,
+			At: now.Add(-time.Duration(i) * time.Hour), OK: i != 0, LatencyMs: &latency,
+		}); err != nil {
+			t.Fatalf("insert result: %v", err)
+		}
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/status/logo", nil)
+	f.page(t, "weekly", func(p *model.StatusPage) { p.BarDays = 7 })
+	code, body := get(t, f.handler, "/status/weekly/data.json")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	var payload pageData
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	days := payload.Groups[0].Monitors[0].Days
+	if len(days) != 7 {
+		t.Fatalf("expected 7 day bars, got %d", len(days))
+	}
+	if days[len(days)-1].Class == "none" {
+		t.Error("today has results, so its bar must be classified")
+	}
+	if !payload.Groups[0].Monitors[0].HasUptime {
+		t.Error("a monitor with results must report uptime")
+	}
+}
+
+func TestBeatStripShowsTheLatestChecks(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	latency := int64(9)
+	for i := 0; i < 5; i++ {
+		if err := f.store.InsertCheckResult(ctx, model.CheckResult{
+			MonitorID: f.monitorID, ProbeID: model.LocalProbeID,
+			At: now.Add(-time.Duration(i) * time.Minute), OK: i != 1, LatencyMs: &latency,
+		}); err != nil {
+			t.Fatalf("insert result: %v", err)
+		}
+	}
+
+	f.page(t, "beats", func(p *model.StatusPage) { p.BarMode = model.BarModeBeats })
+	code, body := get(t, f.handler, "/status/beats/data.json")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	var payload pageData
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	monitor := payload.Groups[0].Monitors[0]
+	if len(monitor.Beats) != 5 || len(monitor.Days) != 0 {
+		t.Fatalf("expected five beats and no day bars, got %d and %d", len(monitor.Beats), len(monitor.Days))
+	}
+	down := 0
+	for _, beat := range monitor.Beats {
+		if !beat.OK {
+			down++
+		}
+	}
+	if down != 1 {
+		t.Errorf("expected exactly one failing beat, got %d", down)
+	}
+	if !monitor.Beats[len(monitor.Beats)-1].OK {
+		t.Error("the newest check succeeded, so the last bar must be up")
+	}
+}
+
+// A page that shows every location must not average a broken one away.
+func TestEveryProbeScopeReportsTheWorstLocation(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	latency := int64(5)
+	if err := f.store.UpsertMonitorState(ctx, model.MonitorState{
+		MonitorID: f.monitorID, ProbeID: "berlin", Status: model.StatusDown,
+		LastCheckAt: &now, LastMessage: "connection refused",
+	}); err != nil {
+		t.Fatalf("seed remote state: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := f.store.InsertCheckResult(ctx, model.CheckResult{
+			MonitorID: f.monitorID, ProbeID: "berlin",
+			At: now.Add(-time.Duration(i) * time.Minute), OK: false, LatencyMs: &latency,
+		}); err != nil {
+			t.Fatalf("insert remote result: %v", err)
+		}
+	}
+
+	f.page(t, "local-only", nil)
+	f.page(t, "everywhere", func(p *model.StatusPage) { p.ProbeScope = model.ProbeScopeAll })
+
+	code, body := get(t, f.handler, "/status/everywhere/data.json")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	var payload pageData
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	monitor := payload.Groups[0].Monitors[0]
+	if monitor.Status != string(model.StatusDown) || payload.Overall != string(model.StatusDown) {
+		t.Errorf("a failing location must show: %+v overall %s", monitor, payload.Overall)
+	}
+
+	code, body = get(t, f.handler, "/status/local-only/data.json")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if payload.Groups[0].Monitors[0].Status != string(model.StatusUp) {
+		t.Error("the local-only page must not see the remote failure")
+	}
+}
+
+func TestPausedMonitorIsNotCountedAsDown(t *testing.T) {
+	f := newFixture(t, false)
+	if err := f.store.SetMonitorEnabled(context.Background(), f.monitorID, false); err != nil {
+		t.Fatalf("pause monitor: %v", err)
+	}
+	f.page(t, "public", nil)
+
+	code, body := get(t, f.handler, "/status/public")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, "monitor-status paused") {
+		t.Error("a paused monitor must say so")
+	}
+	if strings.Contains(body, "Some systems are down") {
+		t.Error("a paused monitor must not drag the page down")
+	}
+}
+
+func TestPageLogoIsServedWithoutScripts(t *testing.T) {
+	f := newFixture(t, false)
+	page := f.page(t, "public", nil)
+	if err := f.store.UpdateStatusPageLogo(context.Background(), page.ID, []byte("<svg><script>alert(1)</script></svg>"), "image/svg+xml"); err != nil {
+		t.Fatalf("set logo: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/status/public/logo", nil)
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
+	f.handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -274,6 +624,9 @@ func TestThemeLogoBlocksScriptExecution(t *testing.T) {
 	}
 	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Errorf("nosniff = %q", got)
+	}
+	if code, body := get(t, f.handler, "/status/public"); !strings.Contains(body, `src="/status/public/logo"`) {
+		t.Errorf("the page must embed its logo, got %d", code)
 	}
 }
 
@@ -305,5 +658,35 @@ func TestLoadThemeLogoPrefersTheDeclaredIcon(t *testing.T) {
 	}
 	if contentType != "image/svg+xml" {
 		t.Errorf("content type = %q", contentType)
+	}
+}
+
+func TestEnsureDefaultPageAttachesEveryMonitorOnce(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+
+	if err := EnsureDefaultPage(ctx, f.store); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if err := EnsureDefaultPage(ctx, f.store); err != nil {
+		t.Fatalf("seed again: %v", err)
+	}
+
+	pages, err := f.store.ListStatusPages(ctx)
+	if err != nil {
+		t.Fatalf("list pages: %v", err)
+	}
+	if len(pages) != 1 || pages[0].Slug != DefaultSlug {
+		t.Fatalf("pages = %+v", pages)
+	}
+	page, err := f.store.GetStatusPage(ctx, pages[0].ID)
+	if err != nil {
+		t.Fatalf("get page: %v", err)
+	}
+	if len(page.Groups) != 1 || len(page.Groups[0].Monitors) != 1 {
+		t.Errorf("the default page must carry every monitor, got %+v", page.Groups)
+	}
+	if code, _ := get(t, f.handler, "/status/"+DefaultSlug); code != http.StatusOK {
+		t.Errorf("the seeded page must render, got %d", code)
 	}
 }

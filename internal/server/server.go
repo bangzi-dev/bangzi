@@ -259,7 +259,7 @@ func (s *Server) authenticated(next http.HandlerFunc) http.Handler {
 }
 
 func (s *Server) currentUserID(ctx context.Context) int64 {
-	if id := s.deps.Sessions.GetInt64(ctx, sessionUserIDKey); id != 0 {
+	if id := s.deps.Sessions.GetInt64(ctx, SessionUserIDKey); id != 0 {
 		return id
 	}
 	// The development listener has no login screen to get past, so an anonymous

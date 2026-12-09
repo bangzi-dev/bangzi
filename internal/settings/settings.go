@@ -12,14 +12,11 @@ import (
 
 // Setting keys.
 const (
-	KeyPluginRegistry     = "plugin_registry"
-	KeyIndexURL           = "index_url"
-	KeyRetentionDays      = "retention_days"
-	KeyTimezone           = "timezone"
-	KeyStatusPageEnabled  = "status_page_enabled"
-	KeyStatusPagePassword = "status_page_password"
-	KeyAllowIndexing      = "allow_indexing"
-	KeyActiveTheme        = "active_theme"
+	KeyPluginRegistry = "plugin_registry"
+	KeyIndexURL       = "index_url"
+	KeyRetentionDays  = "retention_days"
+	KeyTimezone       = "timezone"
+	KeyEntryPageSlug  = "entry_page_slug"
 )
 
 // Defaults for a fresh installation.
@@ -34,24 +31,21 @@ const (
 
 // Settings is the operator-tunable configuration.
 type Settings struct {
-	PluginRegistry     string `json:"pluginRegistry"`
-	IndexURL           string `json:"indexUrl"`
-	RetentionDays      int    `json:"retentionDays"`
-	Timezone           string `json:"timezone"`
-	StatusPageEnabled  bool   `json:"statusPageEnabled"`
-	StatusPagePassword string `json:"statusPagePassword"`
-	AllowIndexing      bool   `json:"allowIndexing"`
-	ActiveTheme        string `json:"activeTheme"`
+	PluginRegistry string `json:"pluginRegistry"`
+	IndexURL       string `json:"indexUrl"`
+	RetentionDays  int    `json:"retentionDays"`
+	Timezone       string `json:"timezone"`
+	// EntryPageSlug is the page /status opens on; empty means the first one.
+	EntryPageSlug string `json:"entryPageSlug"`
 }
 
 // Defaults returns the settings of a fresh installation.
 func Defaults() Settings {
 	return Settings{
-		PluginRegistry:    DefaultPluginRegistry,
-		IndexURL:          DefaultIndexURL,
-		RetentionDays:     DefaultRetentionDays,
-		Timezone:          DefaultTimezone,
-		StatusPageEnabled: true,
+		PluginRegistry: DefaultPluginRegistry,
+		IndexURL:       DefaultIndexURL,
+		RetentionDays:  DefaultRetentionDays,
+		Timezone:       DefaultTimezone,
 	}
 }
 
@@ -77,17 +71,8 @@ func Load(ctx context.Context, st *store.Store) (Settings, error) {
 	if v, ok := raw[KeyTimezone]; ok && v != "" {
 		out.Timezone = v
 	}
-	if v, ok := raw[KeyStatusPageEnabled]; ok {
-		out.StatusPageEnabled = v == "true"
-	}
-	if v, ok := raw[KeyStatusPagePassword]; ok {
-		out.StatusPagePassword = v
-	}
-	if v, ok := raw[KeyAllowIndexing]; ok {
-		out.AllowIndexing = v == "true"
-	}
-	if v, ok := raw[KeyActiveTheme]; ok {
-		out.ActiveTheme = v
+	if v, ok := raw[KeyEntryPageSlug]; ok {
+		out.EntryPageSlug = v
 	}
 	return out, nil
 }
@@ -98,14 +83,11 @@ func (s Settings) Save(ctx context.Context, st *store.Store) error {
 		return fmt.Errorf("retentionDays must be positive")
 	}
 	pairs := map[string]string{
-		KeyPluginRegistry:     s.PluginRegistry,
-		KeyIndexURL:           s.IndexURL,
-		KeyRetentionDays:      strconv.Itoa(s.RetentionDays),
-		KeyTimezone:           s.Timezone,
-		KeyStatusPageEnabled:  strconv.FormatBool(s.StatusPageEnabled),
-		KeyStatusPagePassword: s.StatusPagePassword,
-		KeyAllowIndexing:      strconv.FormatBool(s.AllowIndexing),
-		KeyActiveTheme:        s.ActiveTheme,
+		KeyPluginRegistry: s.PluginRegistry,
+		KeyIndexURL:       s.IndexURL,
+		KeyRetentionDays:  strconv.Itoa(s.RetentionDays),
+		KeyTimezone:       s.Timezone,
+		KeyEntryPageSlug:  s.EntryPageSlug,
 	}
 	for key, value := range pairs {
 		if err := st.SetSetting(ctx, key, value); err != nil {
