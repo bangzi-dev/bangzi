@@ -563,3 +563,50 @@ func TestMonitorStateUpSince(t *testing.T) {
 		t.Errorf("a down monitor must not report an up-since: %v", state.UpSince)
 	}
 }
+
+// The announcement of a standing condition is claimed once, per monitor and
+// subject, and claimed again only when it gets worse or the subject changes.
+func TestClaimMonitorNotice(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+
+	id, err := s.CreateMonitor(ctx, model.Monitor{
+		Name: "m", Kind: model.KindHTTP, Target: "https://example.com",
+		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateMonitor: %v", err)
+	}
+	expires := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+
+	claim := func(at time.Time, band int) bool {
+		t.Helper()
+		ok, err := s.ClaimMonitorNotice(ctx, id, model.WarningCert, at, band, now)
+		if err != nil {
+			t.Fatalf("ClaimMonitorNotice: %v", err)
+		}
+		return ok
+	}
+
+	if !claim(expires, 30) {
+		t.Fatal("the first announcement must be claimed")
+	}
+	if claim(expires, 30) {
+		t.Error("the same band must not be announced twice")
+	}
+	if !claim(expires, 14) {
+		t.Error("crossing into a tighter band must be claimed")
+	}
+	if claim(expires, 30) {
+		t.Error("a wider band must not re-arm the announcement")
+	}
+	if !claim(expires, 7) {
+		t.Error("crossing into the next band must be claimed")
+	}
+	renewed := expires.AddDate(1, 0, 0)
+	if !claim(renewed, 30) {
+		t.Error("a renewed certificate must re-arm the announcement")
+	}
+}

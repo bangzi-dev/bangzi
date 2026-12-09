@@ -277,15 +277,18 @@ func (a *Agent) runMonitor(ctx context.Context, spec MonitorSpec) {
 
 		outcome := a.execute(ctx, spec)
 		result := Result{
-			MonitorID:    spec.ID,
-			At:           time.Now().UTC(),
-			OK:           outcome.OK,
-			LatencyMs:    outcome.LatencyMs,
-			StatusCode:   outcome.StatusCode,
-			Message:      outcome.Message,
-			Phases:       outcome.Phases,
-			CertNotAfter: outcome.CertNotAfter,
-			Warning:      outcome.Warning,
+			MonitorID:        spec.ID,
+			At:               time.Now().UTC(),
+			OK:               outcome.OK,
+			LatencyMs:        outcome.LatencyMs,
+			StatusCode:       outcome.StatusCode,
+			Message:          outcome.Message,
+			Phases:           outcome.Phases,
+			CertNotAfter:     outcome.CertNotAfter,
+			Warning:          outcome.Warning,
+			WarningKind:      outcome.WarningKind,
+			WarningExpiresAt: outcome.WarningExpiresAt,
+			WarningBand:      outcome.WarningBand,
 		}
 		if err := a.buffer.Add(result); err != nil {
 			a.logger.Error("could not buffer a result", "monitor", spec.ID, "error", err)
@@ -327,13 +330,16 @@ func (a *Agent) execute(ctx context.Context, spec MonitorSpec) model.CheckOutcom
 		Timeout:   timeout,
 	})
 	return model.CheckOutcome{
-		OK:           result.OK,
-		LatencyMs:    result.LatencyMs,
-		StatusCode:   result.StatusCode,
-		Message:      result.Message,
-		Phases:       result.Phases,
-		CertNotAfter: result.CertNotAfter,
-		Warning:      result.Warning,
+		OK:               result.OK,
+		LatencyMs:        result.LatencyMs,
+		StatusCode:       result.StatusCode,
+		Message:          result.Message,
+		Phases:           result.Phases,
+		CertNotAfter:     result.CertNotAfter,
+		Warning:          result.Warning,
+		WarningKind:      result.WarningKind,
+		WarningExpiresAt: result.WarningExpiresAt,
+		WarningBand:      result.WarningBand,
 	}
 }
 

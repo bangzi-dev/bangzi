@@ -86,6 +86,11 @@ type Result struct {
 	// Warning is a condition the check found without failing, such as a
 	// certificate that expires soon.
 	Warning string `json:"warning,omitempty"`
+	// WarningKind and WarningExpiresAt identify the condition, so the host can
+	// announce it once across every probe that reports it.
+	WarningKind      string     `json:"warningKind,omitempty"`
+	WarningExpiresAt *time.Time `json:"warningExpiresAt,omitempty"`
+	WarningBand      int        `json:"warningBand,omitempty"`
 }
 
 // ResultsRequest is a batch of outcomes, including any buffered while the

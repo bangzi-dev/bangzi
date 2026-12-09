@@ -203,10 +203,39 @@ func (s *Scheduler) runLocal(ctx context.Context, m model.Monitor) error {
 	return s.process(ctx, m, model.LocalProbeID, outcome, now)
 }
 
-// certWarningInterval is how often a standing certificate warning is repeated.
-// An expiring certificate is not a new event every check, but it must not be
-// forgotten either.
-const certWarningInterval = 24 * time.Hour
+// announceWarning tells the operator about a standing condition the first time
+// it is seen and each time it gets worse. The claim is on the condition — a
+// certificate's expiry instant — not on the probe that reported it, so three
+// locations seeing the same certificate announce it once.
+func (s *Scheduler) announceWarning(ctx context.Context, m model.Monitor, probeID string, outcome model.CheckOutcome, now time.Time) error {
+	if !outcome.OK || outcome.Warning == "" || outcome.WarningExpiresAt == nil || outcome.WarningBand <= 0 {
+		return nil
+	}
+	// A window suppresses the announcement, so it must not consume the band:
+	// the next check after the window still has something to say.
+	if s.maintenance != nil && s.dispatcher != nil && len(m.ChannelIDs) > 0 {
+		under, err := s.maintenance.MonitorUnderMaintenance(ctx, m.ID, now)
+		if err != nil {
+			s.logger.Error("check maintenance window", "monitor", m.ID, "error", err)
+		} else if under {
+			s.logger.Debug("warning suppressed by a maintenance window", "monitor", m.ID, "kind", outcome.WarningKind)
+			return nil
+		}
+	}
+	claimed, err := s.store.ClaimMonitorNotice(ctx, m.ID, outcome.WarningKind, *outcome.WarningExpiresAt, outcome.WarningBand, now)
+	if err != nil {
+		return fmt.Errorf("record warning notice: %w", err)
+	}
+	if !claimed {
+		return nil
+	}
+	eventType := model.EventCertExpiring
+	if outcome.WarningKind == model.WarningDomain {
+		eventType = model.EventDomainExpiring
+	}
+	s.emit(ctx, m, probeID, eventType, outcome, nil, now)
+	return nil
+}
 
 // ErrNotAssignedLocally is returned when a local check is requested for a
 // monitor whose detection locations do not include the local probe.
@@ -314,13 +343,16 @@ func (s *Scheduler) execute(ctx context.Context, m model.Monitor) (model.CheckOu
 			Timeout:   timeout,
 		})
 		return model.CheckOutcome{
-			OK:           result.OK,
-			LatencyMs:    result.LatencyMs,
-			StatusCode:   result.StatusCode,
-			Message:      result.Message,
-			Phases:       result.Phases,
-			CertNotAfter: result.CertNotAfter,
-			Warning:      result.Warning,
+			OK:               result.OK,
+			LatencyMs:        result.LatencyMs,
+			StatusCode:       result.StatusCode,
+			Message:          result.Message,
+			Phases:           result.Phases,
+			CertNotAfter:     result.CertNotAfter,
+			Warning:          result.Warning,
+			WarningKind:      result.WarningKind,
+			WarningExpiresAt: result.WarningExpiresAt,
+			WarningBand:      result.WarningBand,
 		}, nil
 	}
 }
@@ -456,24 +488,18 @@ func (s *Scheduler) process(ctx context.Context, m model.Monitor, probeID string
 		next.UpSince = previous.UpSince
 	}
 
-	// A certificate that is about to expire is a standing condition, so it is
-	// repeated once a day rather than on every check, and only while it lasts.
-	next.CertWarnedAt = previous.CertWarnedAt
-	warned := false
+	// An expiring certificate or domain is a standing condition: it explains
+	// why a green monitor still needs attention, and it is announced once per
+	// band it crosses rather than on every check.
 	if outcome.OK && outcome.Warning != "" {
 		next.LastMessage = outcome.Warning
-		if previous.CertWarnedAt == nil || now.Sub(*previous.CertWarnedAt) >= certWarningInterval {
-			at := now
-			next.CertWarnedAt = &at
-			warned = true
-		}
 	}
 
 	if err := s.store.UpsertMonitorState(ctx, next); err != nil {
 		return fmt.Errorf("save monitor state: %w", err)
 	}
-	if warned {
-		s.emit(ctx, m, probeID, model.EventCertExpiring, outcome, nil, now)
+	if err := s.announceWarning(ctx, m, probeID, outcome, now); err != nil {
+		return err
 	}
 
 	return s.reconcileIncident(ctx, m, probeID, previous, next, outcome, now)

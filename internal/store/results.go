@@ -494,7 +494,6 @@ func (s *Store) UpsertMonitorState(ctx context.Context, st model.MonitorState) e
 		LastLatencyMs:       st.LastLatencyMs,
 		LastMessage:         st.LastMessage,
 		UpSince:             fmtTimePtr(st.UpSince),
-		CertWarnedAt:        fmtTimePtr(st.CertWarnedAt),
 	})
 }
 
@@ -587,7 +586,6 @@ func monitorStateFromRow(row dbgen.MonitorState) model.MonitorState {
 		LastLatencyMs:       row.LastLatencyMs,
 		LastMessage:         row.LastMessage,
 		UpSince:             parseTimePtr(row.UpSince),
-		CertWarnedAt:        parseTimePtr(row.CertWarnedAt),
 	}
 }
 
@@ -607,4 +605,26 @@ func parseDay(day string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return start.UTC(), true
+}
+
+// ClaimMonitorNotice reports whether a standing condition about subject should
+// be announced now, and records the announcement when it should. The claim is
+// one statement, so two probes reporting the same certificate at the same time
+// cannot both win it; a band that is not tighter than the one already announced
+// leaves everything as it was.
+func (s *Store) ClaimMonitorNotice(ctx context.Context, monitorID int64, kind string, subject time.Time, band int, at time.Time) (bool, error) {
+	if kind == "" || band <= 0 {
+		return false, nil
+	}
+	claimed, err := s.queries.ClaimMonitorNotice(ctx, dbgen.ClaimMonitorNoticeParams{
+		MonitorID:  monitorID,
+		Kind:       kind,
+		Subject:    subject.UTC().Format(time.RFC3339),
+		Band:       int64(band),
+		NotifiedAt: fmtTime(at),
+	})
+	if err != nil {
+		return false, fmt.Errorf("claim monitor notice: %w", err)
+	}
+	return claimed > 0, nil
 }
