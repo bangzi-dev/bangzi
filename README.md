@@ -2,31 +2,72 @@
 
 *The night watchman's clapper, for your servers.*
 
-Bangzi is a lightweight, self-hosted uptime monitor: one Go binary, one data
-directory, and a plugin ecosystem for notification channels and extra check
-types.
+[![CI](https://github.com/bangzi-dev/bangzi/actions/workflows/ci.yml/badge.svg)](https://github.com/bangzi-dev/bangzi/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/bangzi-dev/bangzi)](https://github.com/bangzi-dev/bangzi/releases)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![Go](https://img.shields.io/badge/go-1.27-00ADD8)](go.mod)
+
+Bangzi is a self-hosted uptime monitor that ships as one Go binary: no runtime,
+no build stage inside the container, no sidecar database. Checks, incidents,
+notifications, a public status page and remote probes all live in that file, and
+the parts that cannot fit — new notification channels, new check types, status
+page themes — arrive as sandboxed JavaScript plugins you install from the web UI.
 
 The name comes from the clapper a night watchman carried on patrol in ancient
-China — it told the time and it raised the alarm. It is the original
-monitoring and alerting system.
+China — it told the time and it raised the alarm. It is the original monitoring
+and alerting system.
 
 ## What it does
 
-- **Checks**: HTTP(S) with keyword / JSON-path assertions and certificate
-  expiry, TCP port, ICMP ping, DNS records, and push heartbeats.
+- **Checks**: HTTP(S) with keyword, JSON-path and status-range assertions plus
+  certificate expiry, TCP port, ICMP ping, DNS records (A, AAAA, CNAME, MX, TXT,
+  NS, SOA, SRV, CAA, PTR), and push heartbeats. Ten-second minimum interval, and
+  a monitor that is failing gets polled faster than one that is healthy.
 - **Alerting**: a retry threshold before a monitor is declared down, incident
   tracking, recovery notifications, and host-side throttling so a failure storm
   does not get you rate-limited by the chat platform.
-- **Notifications**: a built-in webhook template channel that covers most
-  simple integrations, plus JavaScript plugins for channels that need signing
-  or multi-step logic.
-- **Plugins**: installed from npm through the web UI, executed in an isolated
-  worker subprocess with a declared, host-enforced permission set.
-- **Status page**: server-rendered, so it still loads when everything else is
-  on fire. Themes are asset-only plugins and apply without a restart.
-- **Probes**: run checks from other locations with a separate `bangzi-probe`
-  binary that only makes outbound connections and buffers results while
-  offline.
+- **Notifications**: one built-in channel — a templated webhook that covers most
+  simple integrations — and everything else as plugins for channels that need
+  signing or multi-step logic.
+- **Plugins**: installed from npm through the web UI. The host requires the
+  tarball's sha512, shows the permissions the manifest declares, trial-runs the
+  plugin before it can be enabled, and keeps the previous version for rollback.
+- **Sandbox**: each plugin runs in its own worker subprocess under a JavaScript
+  engine with no `require` and no filesystem, started with an environment
+  reduced to `TZ`, and allowed to open outbound connections only to the hostnames
+  it asked for.
+- **Status page**: rendered on the server, so it loads with JavaScript disabled.
+  `/status/badge/{id}` serves an SVG for your own README, and themes are
+  asset-only plugins that apply without a restart.
+- **Multiple locations**: a monitor runs from everywhere you attach — the built-in
+  `local`, plus one network per `bangzi-probe` you deploy. Availability is tracked
+  per location, the monitor page has a status-by-location table, and an alert
+  names the location that saw the failure. A probe cut off from the host keeps
+  buffering results and backfills them when it reconnects, so a probe going
+  offline never reads as the service going down.
+
+## Against Uptime Kuma
+
+Uptime Kuma is the default answer in this category, and Bangzi is not a clone of
+it. The differences that matter are structural:
+
+| | Bangzi | Uptime Kuma |
+|---|---|---|
+| Host runtime | none — one static Go binary | Node.js ≥ 20.4, and Git, npm, pm2 from source |
+| Image you pull | ≈11 MiB | ≈149 MiB |
+| Minimum check interval | 10 s | 20 s |
+| A notification channel it lacks | install a plugin from the web UI | a pull request upstream |
+| A check type or theme it lacks | a sandboxed JS plugin, npm-installed, integrity-checked | a source file and a rebuild |
+| Status page | server-rendered, loads with JavaScript off | a Vue SPA |
+| Multiple locations | your own probe per site, per-location availability | Globalping's public nodes |
+
+Image sizes are compressed layers for one architecture, read from each registry's
+manifest for its `latest` tag.
+
+Bangzi is deliberately narrow: one administrator, one status page, no
+maintenance windows, and no built-in TLS listener — you put a reverse proxy in
+front. What the effort goes into instead is the plugin boundary, the part of this
+category nobody else has bothered to build.
 
 ## Running it
 
@@ -38,41 +79,55 @@ docker compose up -d
 ```
 
 Then open <http://localhost:8080> and create the administrator account on first
-visit.
-
-The images are published to two registries under the same tags (`latest`, and
-`vX` / `vX.Y` / `vX.Y.Z` per release), so either name works if one is hard to
-reach:
+visit. Without the compose file, one container does the same job:
 
 ```sh
-docker run -d -p 8080:8080 -v ./data:/data ghcr.io/bangzi-dev/bangzi:latest
-docker run -d -p 8080:8080 -v ./data:/data docker.io/bangzidev/bangzi:latest
+docker run -d --restart=unless-stopped -p 8080:8080 -v ./data:/data \
+  ghcr.io/bangzi-dev/bangzi:latest
 ```
 
-The probe image follows the same naming: `ghcr.io/bangzi-dev/bangzi-probe` and
-`docker.io/bangzidev/bangzi-probe`.
+Both images are published to Docker Hub under the same tags —
+`docker.io/bangzidev/bangzi` and `docker.io/bangzidev/bangzi-probe` — so change
+the name if ghcr.io is hard to reach. Tags are `latest` plus `vX` / `vX.Y` /
+`vX.Y.Z` per release, and each one is a manifest covering linux/amd64 and
+linux/arm64.
 
 ### Binary
 
+Releases carry `bangzi` and `bangzi-probe` for linux, darwin and windows on
+amd64 and arm64: <https://github.com/bangzi-dev/bangzi/releases>. Unpacked, the
+server needs only a data directory:
+
 ```sh
-go build -o bangzi ./cmd/bangzi
 BANGZI_DATA_DIR=./data ./bangzi
 ```
 
-### Probes
-
-Register a probe in **Settings**, copy the one-time token, then run the probe
-binary on the machine you want to measure from:
+Or build it from a clone, which needs Bun only to produce the web UI that the
+binary embeds:
 
 ```sh
-go build -o bangzi-probe ./cmd/bangzi-probe
-./bangzi-probe --server https://bangzi.example.com --token TOKEN \
-  --name shanghai --location "上海 · 腾讯云"
+cd web && bun install && cd ..
+make build     # web -> embed -> go build -o bangzi ./cmd/bangzi
 ```
 
-Assign monitors to a location from the monitor form. Any location failing
-alerts with that location attached, and a probe that loses its connection
-buffers results and backfills them when it reconnects.
+### Multiple locations
+
+Every monitor has a `local` result from the host itself. Add a location by
+registering a probe under **Settings → Detection locations**, copying the
+one-time token, and running the probe binary on the machine you want to measure
+from:
+
+```sh
+./bangzi-probe --server https://bangzi.example.com --token TOKEN \
+  --name shanghai --location "Shanghai · Tencent Cloud"
+```
+
+Tick the new locations on a monitor and it gets checked from each of them:
+availability splits per location, the monitor page shows a status-by-location
+table, and an alert names the location that saw the failure. The probe never
+listens — every request goes out to the host — and it buffers results while
+disconnected, so a dropped link reads as a gap in that probe's row instead of an
+outage.
 
 ### Configuration
 
@@ -109,6 +164,27 @@ Both are local-only. The host refuses to start with either one unless
 `:8080` and `0.0.0.0:8080` are not. Bind a reachable address with
 `make run ADDR=0.0.0.0:8080 DEV_PASSWORD=`, and the setup screen stays in charge.
 
+## Plugins
+
+Official plugins live in [bangzi-dev/plugins](https://github.com/bangzi-dev/plugins):
+notifiers (Bark, Telegram, Resend, DingTalk, Feishu, WeCom, ServerChan), check
+plugins (MySQL, PostgreSQL, Redis, MongoDB) and status page themes. Install
+them from **Plugins** in the web UI; the host pulls the npm artifact, verifies
+its sha512 integrity, shows the declared permissions and trial-runs the plugin
+before it is enabled.
+
+A plugin that needs no configuration beyond a token is usually a webhook
+template away from working already, and that is the cheaper path: point the
+built-in webhook channel at whatever endpoint your chat platform gives you and
+render the body with `{{placeholder}}`.
+
+The isolation is a cooperative one, not a kernel one. The worker is the same
+executable running as the same user, which is exactly why it is handed an
+environment of one variable and no `require`: anything the host keeps in
+`BANGZI_SECRET_KEY`, a database path or a proxy URL would otherwise be within
+reach of plugin code. Put Bangzi in a container if you want the boundary to be
+enforced below the process.
+
 ## Secrets
 
 A plugin marks a configuration field as secret with `format: "password"` or
@@ -137,15 +213,6 @@ A probe authenticates with a bearer token and receives its monitor assignment �
 including plugin secrets in cleartext — as JSON over the same connection it
 uses for results. Terminate TLS in front of the host and keep probe tokens
 scoped to a single probe; payload encryption is deliberately not implemented.
-
-## Plugins
-
-Official plugins live in [bangzi-dev/plugins](https://github.com/bangzi-dev/plugins):
-notifiers (DingTalk, Feishu, WeCom, Server酱, Bark, Telegram, email), check
-plugins (MySQL, PostgreSQL, Redis, MongoDB) and status page themes. Install
-them from **Plugins** in the web UI; the host pulls the npm artifact, verifies
-its sha512 integrity, shows the declared permissions and trial-runs the plugin
-before it is enabled.
 
 ## Development
 
@@ -181,6 +248,6 @@ The frontend build output has to be copied into `internal/server/webui/dist`
 before the Go build so the binary can embed it; `make build` keeps that order
 and the Dockerfile follows it too.
 
-## Licence
+## License
 
 Apache-2.0. See [LICENSE](LICENSE).
