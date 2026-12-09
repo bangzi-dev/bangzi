@@ -7,8 +7,11 @@
 package statuspage
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -47,6 +50,13 @@ const (
 	openIncidentWindowDays = 30
 	// historyPageSize is how many past incidents one page of history shows.
 	historyPageSize = 10
+	// pageCacheTTL is how long a rendered page is reused. A page refreshes
+	// itself, so a burst of visitors arriving together must not each pay for a
+	// full render.
+	pageCacheTTL = 5 * time.Second
+	// pageCacheEntries bounds the cache; keys include the history cursor, so an
+	// unbounded map would grow with every page of history somebody walks.
+	pageCacheEntries = 64
 	// pageCSP keeps a page to its own assets. Nothing on a status page needs to
 	// run code, so scripts stay blocked unless analytics asks for them.
 	pageCSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; form-action 'none'; base-uri 'none'"
@@ -77,6 +87,39 @@ type Renderer struct {
 	mu        sync.RWMutex
 	templates map[string]*template.Template
 	domains   domainCache
+	cache     pageCache
+}
+
+// cachedPage is one rendered response, kept with the validator that lets a
+// browser skip the transfer entirely.
+type cachedPage struct {
+	at   time.Time
+	etag string
+	body []byte
+}
+
+type pageCache struct {
+	mu      sync.Mutex
+	entries map[string]cachedPage
+}
+
+func (c *pageCache) get(key string, now time.Time) (cachedPage, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[key]
+	if !ok || now.Sub(entry.at) > pageCacheTTL {
+		return cachedPage{}, false
+	}
+	return entry, true
+}
+
+func (c *pageCache) put(key string, entry cachedPage) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil || len(c.entries) >= pageCacheEntries {
+		c.entries = make(map[string]cachedPage, pageCacheEntries)
+	}
+	c.entries[key] = entry
 }
 
 // New builds a Renderer. themesDir holds one directory per installed theme.
@@ -161,14 +204,29 @@ func (r *Renderer) handlePage(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
-	data, err := r.build(req.Context(), page, now, historyCursor(req, now))
-	if err != nil {
-		r.fail(w, req, err)
-		return
+	cursor := historyCursor(req, now)
+	key := strconv.FormatInt(page.ID, 10) + "|" + cursor.Format(time.RFC3339Nano)
+
+	entry, cached := r.cache.get(key, now)
+	if !cached {
+		data, err := r.build(req.Context(), page, now, cursor)
+		if err != nil {
+			r.fail(w, req, err)
+			return
+		}
+		var rendered bytes.Buffer
+		if err := r.templateFor(page.ThemeID).Execute(&rendered, data); err != nil {
+			r.fail(w, req, err)
+			return
+		}
+		sum := sha256.Sum256(rendered.Bytes())
+		entry = cachedPage{at: now, etag: `"` + hex.EncodeToString(sum[:16]) + `"`, body: rendered.Bytes()}
+		r.cache.put(key, entry)
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("ETag", entry.etag)
 	w.Header().Set("Content-Security-Policy", pageCSP)
 	if extra := analyticsCSP(page); extra != "" {
 		w.Header().Set("Content-Security-Policy", pageCSP+"; "+extra)
@@ -176,8 +234,12 @@ func (r *Renderer) handlePage(w http.ResponseWriter, req *http.Request) {
 	if !page.SearchEngineIndex {
 		w.Header().Set("X-Robots-Tag", "noindex")
 	}
-	if err := r.templateFor(page.ThemeID).Execute(w, data); err != nil {
-		r.logger.Error("render status page", "slug", page.Slug, "error", err)
+	if req.Header.Get("If-None-Match") == entry.etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	if _, err := w.Write(entry.body); err != nil {
+		r.logger.Error("write status page", "slug", page.Slug, "error", err)
 	}
 }
 

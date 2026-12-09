@@ -1008,3 +1008,39 @@ func TestAnalyticsSnippetAndPolicy(t *testing.T) {
 		t.Error("an insecure analytics script must not be emitted")
 	}
 }
+
+// A page refreshes itself, so a burst of visitors must not each pay for a
+// render, and a browser that already has the page must not receive it again.
+func TestRenderedPageIsCachedAndRevalidated(t *testing.T) {
+	f := newFixture(t, false)
+	f.page(t, "public", nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/status/public", nil)
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	etag := rec.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("a rendered page must carry a validator")
+	}
+
+	second := httptest.NewRequest(http.MethodGet, "/status/public", nil)
+	secondRec := httptest.NewRecorder()
+	f.handler.ServeHTTP(secondRec, second)
+	if secondRec.Header().Get("ETag") != etag {
+		t.Error("the second render must come from the cache")
+	}
+
+	revalidate := httptest.NewRequest(http.MethodGet, "/status/public", nil)
+	revalidate.Header.Set("If-None-Match", etag)
+	revalidateRec := httptest.NewRecorder()
+	f.handler.ServeHTTP(revalidateRec, revalidate)
+	if revalidateRec.Code != http.StatusNotModified {
+		t.Errorf("a matching validator = %d, want 304", revalidateRec.Code)
+	}
+	if revalidateRec.Body.Len() != 0 {
+		t.Error("a 304 must not carry a body")
+	}
+}
