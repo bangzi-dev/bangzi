@@ -218,6 +218,30 @@ including plugin secrets in cleartext — as JSON over the same connection it
 uses for results. Terminate TLS in front of the host and keep probe tokens
 scoped to a single probe; payload encryption is deliberately not implemented.
 
+## API tokens
+
+The REST API under `/api/v1` accepts a bearer token as well as the console's
+session cookie, so a deploy script does not have to log in and hold a session:
+
+```sh
+# Create a token in the console (Settings → API tokens) and copy it once.
+curl -H "Authorization: Bearer $BANGZI_TOKEN" https://monitor.example.com/api/v1/monitors
+
+# Or from the API itself, with a session or an existing token:
+curl -X POST -H "Authorization: Bearer $BANGZI_TOKEN" \
+  -d '{"name":"deploy"}' https://monitor.example.com/api/v1/tokens
+```
+
+- `GET /api/v1/tokens` lists tokens without their secrets, `POST` creates one and
+  returns the secret exactly once, `DELETE /api/v1/tokens/{id}` revokes it.
+- Only a SHA-256 of the token is stored. A token is administrator-equivalent: it
+  can read and change everything the console can, so keep it out of browsers.
+- `last_used_at` is written at most once a minute per token, because SQLite has a
+  single writer and an authenticated request should not become a write.
+- A missing or malformed `Authorization` header is ignored rather than rejected:
+  the request is handled as a browser one, which is what keeps the console
+  working.
+
 ## Development
 
 ```sh

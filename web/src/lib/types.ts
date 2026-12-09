@@ -329,6 +329,17 @@ export type InstallResult = { plugin: PluginInfo; permissions: string[] };
 
 export type ProbeCreated = { probe: Probe; token: string };
 
+// The secret is present only in the response that created the token.
+export type APIToken = {
+  id: number;
+  name: string;
+  createdAt: string;
+  lastUsedAt?: string;
+  expiresAt?: string;
+};
+
+export type APITokenCreated = { apiToken: APIToken; token: string };
+
 export type TimeRange = "1h" | "24h" | "7d" | "30d";
 
 export type AvailabilityKey = "today" | "7d" | "30d" | "365d" | "all";
