@@ -9,12 +9,12 @@ import (
 	"os"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/dop251/goja"
 
 	"github.com/bangzi-dev/bangzi/internal/plugin/ipc"
 	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
+	"github.com/bangzi-dev/bangzi/internal/textutil"
 )
 
 const (
@@ -78,7 +78,7 @@ func Run(stdin io.Reader, stdout io.Writer) error {
 func (w *worker) handle(id uint64, fn func() (json.RawMessage, error)) {
 	raw, err := safeCall(fn)
 	if err != nil {
-		w.conn.SendError(id, truncate(describe(err), MaxErrorMessageBytes))
+		w.conn.SendError(id, textutil.Truncate(describe(err), MaxErrorMessageBytes))
 		return
 	}
 	w.conn.Send(ipc.Envelope{ID: id, Type: ipc.TypeResult, OK: true, Value: raw})
@@ -274,16 +274,4 @@ func describe(err error) string {
 		return exc.Error()
 	}
 	return err.Error()
-}
-
-// truncate shortens s to at most max bytes without cutting a rune in half,
-// which would leave invalid UTF-8 in a log line or a stored error.
-func truncate(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	for max > 0 && !utf8.RuneStart(s[max]) {
-		max--
-	}
-	return s[:max]
 }

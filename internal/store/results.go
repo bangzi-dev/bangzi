@@ -58,10 +58,22 @@ func (s *Store) ListCheckResults(ctx context.Context, monitorID int64, probeID s
 	return out, nil
 }
 
-// DeleteCheckResultsBefore prunes results older than cutoff and reports how
-// many rows were removed.
-func (s *Store) DeleteCheckResultsBefore(ctx context.Context, cutoff time.Time) (int64, error) {
-	return s.queries.DeleteCheckResultsBefore(ctx, fmtTime(cutoff))
+// CheckResultDeleteBatch is how many rows one pruning statement removes. SQLite
+// tolerates a single writer, so a DELETE over a large backlog is split up rather
+// than holding that writer for its whole duration.
+const CheckResultDeleteBatch = 5000
+
+// DeleteCheckResultsBatch prunes at most limit results older than cutoff and
+// reports how many rows went away. A caller pruning a backlog loops until it
+// removes nothing.
+func (s *Store) DeleteCheckResultsBatch(ctx context.Context, cutoff time.Time, limit int64) (int64, error) {
+	if limit <= 0 {
+		limit = CheckResultDeleteBatch
+	}
+	return s.queries.DeleteCheckResultsBeforeBatch(ctx, dbgen.DeleteCheckResultsBeforeBatchParams{
+		Ts:    fmtTime(cutoff),
+		Limit: limit,
+	})
 }
 
 // CountCheckResults returns the total number of stored results.

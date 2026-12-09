@@ -9,20 +9,6 @@ import (
 	"context"
 )
 
-const deletePluginConfig = `-- name: DeletePluginConfig :exec
-DELETE FROM plugin_configs WHERE plugin_id = ? AND key = ?
-`
-
-type DeletePluginConfigParams struct {
-	PluginID string `json:"plugin_id"`
-	Key      string `json:"key"`
-}
-
-func (q *Queries) DeletePluginConfig(ctx context.Context, arg DeletePluginConfigParams) error {
-	_, err := q.db.ExecContext(ctx, deletePluginConfig, arg.PluginID, arg.Key)
-	return err
-}
-
 const deletePluginConfigs = `-- name: DeletePluginConfigs :exec
 DELETE FROM plugin_configs WHERE plugin_id = ?
 `

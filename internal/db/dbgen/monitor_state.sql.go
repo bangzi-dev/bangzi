@@ -9,15 +9,6 @@ import (
 	"context"
 )
 
-const deleteMonitorState = `-- name: DeleteMonitorState :exec
-DELETE FROM monitor_state WHERE monitor_id = ?
-`
-
-func (q *Queries) DeleteMonitorState(ctx context.Context, monitorID int64) error {
-	_, err := q.db.ExecContext(ctx, deleteMonitorState, monitorID)
-	return err
-}
-
 const getMonitorState = `-- name: GetMonitorState :one
 SELECT monitor_id, probe_id, status, consecutive_failures, last_check_at, last_latency_ms, last_message, up_since FROM monitor_state WHERE monitor_id = ? AND probe_id = ?
 `

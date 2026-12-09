@@ -171,20 +171,6 @@ func (q *Queries) DeleteStatusPage(ctx context.Context, id int64) error {
 	return err
 }
 
-const deleteStatusPageDomain = `-- name: DeleteStatusPageDomain :exec
-DELETE FROM status_page_domains WHERE id = ? AND status_page_id = ?
-`
-
-type DeleteStatusPageDomainParams struct {
-	ID           int64 `json:"id"`
-	StatusPageID int64 `json:"status_page_id"`
-}
-
-func (q *Queries) DeleteStatusPageDomain(ctx context.Context, arg DeleteStatusPageDomainParams) error {
-	_, err := q.db.ExecContext(ctx, deleteStatusPageDomain, arg.ID, arg.StatusPageID)
-	return err
-}
-
 const deleteStatusPageDomainsForPage = `-- name: DeleteStatusPageDomainsForPage :exec
 DELETE FROM status_page_domains WHERE status_page_id = ?
 `
@@ -330,33 +316,6 @@ func (q *Queries) GetStatusPageBySlug(ctx context.Context, slug string) (StatusP
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const listStatusPageDomainNames = `-- name: ListStatusPageDomainNames :many
-SELECT domain FROM status_page_domains ORDER BY domain
-`
-
-func (q *Queries) ListStatusPageDomainNames(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listStatusPageDomainNames)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var domain string
-		if err := rows.Scan(&domain); err != nil {
-			return nil, err
-		}
-		items = append(items, domain)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listStatusPageDomainSlugs = `-- name: ListStatusPageDomainSlugs :many

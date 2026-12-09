@@ -37,6 +37,11 @@ const (
 	MaxSizeBytes = 1 << 20
 )
 
+// MaxIDBytes bounds a plugin id. The id is used as a directory name, so an
+// installation that accepted a longer one would be invisible to the scan that
+// rebuilds the plugin list.
+const MaxIDBytes = 64
+
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 // Permissions lists the host capabilities a plugin asks for.
@@ -143,7 +148,12 @@ func hasIgnorable(doc map[string]json.RawMessage) bool {
 // ValidID reports whether id can be used as a plugin directory name. Callers
 // that build a path from an id that came from outside the host need this
 // before they touch the filesystem.
-func ValidID(id string) bool { return idPattern.MatchString(id) }
+func ValidID(id string) bool {
+	if id == "" || len(id) > MaxIDBytes {
+		return false
+	}
+	return idPattern.MatchString(id)
+}
 
 // Load reads and parses dir/manifest.json without validating it; dir always comes from the host.
 func Load(dir string) (Manifest, error) {
@@ -172,8 +182,8 @@ func (m Manifest) Validate() error {
 
 	if m.ID == "" {
 		add("id", "is required")
-	} else if !idPattern.MatchString(m.ID) {
-		add("id", fmt.Sprintf("%q must match %s", m.ID, idPattern))
+	} else if !ValidID(m.ID) {
+		add("id", fmt.Sprintf("%q must match %s and be at most %d bytes", m.ID, idPattern, MaxIDBytes))
 	}
 	if m.Name == "" {
 		add("name", "is required")

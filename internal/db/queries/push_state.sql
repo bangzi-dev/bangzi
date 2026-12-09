@@ -7,6 +7,3 @@ ON CONFLICT (monitor_id) DO UPDATE SET
 
 -- name: GetPushState :one
 SELECT * FROM push_state WHERE monitor_id = ?;
-
--- name: DeletePushState :exec
-DELETE FROM push_state WHERE monitor_id = ?;

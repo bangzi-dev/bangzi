@@ -66,9 +66,6 @@ func NewIndexClient(httpClient *http.Client, urls ...string) *IndexClient {
 	return &IndexClient{http: httpClient, urls: filtered}
 }
 
-// URLs reports the addresses the client will try.
-func (c *IndexClient) URLs() []string { return append([]string(nil), c.urls...) }
-
 // Fetch downloads and parses the index. On failure it returns an *IndexError
 // carrying a per-address reason, which is what lets the UI tell a wrong index
 // URL apart from a server with no network.

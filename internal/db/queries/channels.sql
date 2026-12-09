@@ -18,6 +18,3 @@ WHERE id = ?;
 
 -- name: DeleteChannel :exec
 DELETE FROM notification_channels WHERE id = ?;
-
--- name: CountChannels :one
-SELECT COUNT(*) FROM notification_channels;

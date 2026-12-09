@@ -163,8 +163,11 @@ func TestLimiterEnforcesRate(t *testing.T) {
 	limiter := NewLimiter(2, time.Minute)
 	now := time.Unix(1000, 0)
 
-	if !limiter.Allow(1, now) || !limiter.Allow(1, now) {
-		t.Fatal("first two deliveries must be allowed")
+	if !limiter.Allow(1, now) {
+		t.Fatal("first delivery must be allowed")
+	}
+	if !limiter.Allow(1, now) {
+		t.Fatal("second delivery must be allowed")
 	}
 	if limiter.Allow(1, now) {
 		t.Fatal("third delivery within the window must be blocked")

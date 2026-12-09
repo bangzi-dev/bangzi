@@ -255,12 +255,48 @@ func TestRetentionPruning(t *testing.T) {
 		t.Fatalf("InsertCheckResult: %v", err)
 	}
 
-	removed, err := s.DeleteCheckResultsBefore(ctx, time.Now().UTC().Add(-90*24*time.Hour))
+	removed, err := s.DeleteCheckResultsBatch(ctx, time.Now().UTC().Add(-90*24*time.Hour), 0)
 	if err != nil {
-		t.Fatalf("DeleteCheckResultsBefore: %v", err)
+		t.Fatalf("DeleteCheckResultsBatch: %v", err)
 	}
 	if removed != 1 {
 		t.Errorf("expected 1 pruned row, got %d", removed)
+	}
+}
+
+func TestDeleteCheckResultsBatchHonoursLimit(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+
+	monitorID, err := s.CreateMonitor(ctx, model.Monitor{
+		Name: "m", Kind: model.KindHTTP, Target: "https://example.com",
+		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateMonitor: %v", err)
+	}
+	old := time.Now().UTC().Add(-200 * 24 * time.Hour)
+	for i := 0; i < 3; i++ {
+		if err := s.InsertCheckResult(ctx, model.CheckResult{MonitorID: monitorID, At: old, OK: true}); err != nil {
+			t.Fatalf("InsertCheckResult: %v", err)
+		}
+	}
+
+	cutoff := time.Now().UTC().Add(-90 * 24 * time.Hour)
+	removed, err := s.DeleteCheckResultsBatch(ctx, cutoff, 2)
+	if err != nil {
+		t.Fatalf("DeleteCheckResultsBatch: %v", err)
+	}
+	if removed != 2 {
+		t.Fatalf("expected the batch to stop at its limit, removed %d", removed)
+	}
+	remaining, err := s.CountCheckResults(ctx)
+	if err != nil {
+		t.Fatalf("CountCheckResults: %v", err)
+	}
+	if remaining != 1 {
+		t.Errorf("expected 1 row left after a limited batch, got %d", remaining)
 	}
 }
 

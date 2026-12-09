@@ -2,7 +2,7 @@ package manifest
 
 import (
 	"encoding/json"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -20,7 +20,7 @@ func SecretPaths(schema json.RawMessage) []string {
 	if w == nil {
 		return nil
 	}
-	sort.Strings(w.paths)
+	slices.Sort(w.paths)
 	return w.paths
 }
 
@@ -31,7 +31,7 @@ func secretPathsUnderArrays(schema json.RawMessage) []string {
 	if w == nil {
 		return nil
 	}
-	sort.Strings(w.underArray)
+	slices.Sort(w.underArray)
 	return w.underArray
 }
 

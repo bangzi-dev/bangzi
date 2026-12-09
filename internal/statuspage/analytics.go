@@ -57,17 +57,6 @@ func (r *Renderer) DomainSlug(ctx context.Context, host string) (string, bool) {
 	return slug, ok
 }
 
-// hostOnly strips the port from a Host header.
-func hostOnly(host string) string {
-	if host == "" {
-		return ""
-	}
-	if idx := strings.LastIndex(host, ":"); idx > 0 && !strings.Contains(host[idx:], "]") {
-		return host[:idx]
-	}
-	return host
-}
-
 // analytics returns the snippet a page loads, and the content security policy
 // additions it needs. An unusable configuration yields no snippet at all
 // rather than a broken one.

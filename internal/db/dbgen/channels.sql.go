@@ -9,17 +9,6 @@ import (
 	"context"
 )
 
-const countChannels = `-- name: CountChannels :one
-SELECT COUNT(*) FROM notification_channels
-`
-
-func (q *Queries) CountChannels(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countChannels)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createChannel = `-- name: CreateChannel :execlastid
 INSERT INTO notification_channels (name, type, plugin_id, config_json, enabled, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)

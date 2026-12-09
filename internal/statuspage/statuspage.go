@@ -860,8 +860,8 @@ func (r *Renderer) history(
 		return nil, "", nil
 	}
 
-	location, err := time.LoadLocation(timezone)
-	if err != nil || timezone == "" {
+	location, err := model.Location(timezone)
+	if err != nil {
 		location = time.UTC
 	}
 	days := make([]historyDay, 0, len(entries))
@@ -877,8 +877,8 @@ func (r *Renderer) history(
 
 // maintenanceSchedule renders the window in the one line a visitor needs.
 func maintenanceSchedule(m model.Maintenance) string {
-	location, err := time.LoadLocation(m.Timezone)
-	if err != nil || m.Timezone == "" {
+	location, err := model.Location(m.Timezone)
+	if err != nil {
 		location = time.UTC
 	}
 	switch m.Strategy {
@@ -1170,8 +1170,8 @@ var templateFuncs = template.FuncMap{
 		if err != nil {
 			return value
 		}
-		location, err := time.LoadLocation(timezone)
-		if err != nil || timezone == "" {
+		location, err := model.Location(timezone)
+		if err != nil {
 			location = time.UTC
 		}
 		return at.In(location).Format("2006-01-02 15:04 MST")

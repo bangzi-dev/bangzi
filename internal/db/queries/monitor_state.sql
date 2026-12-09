@@ -19,6 +19,3 @@ SELECT * FROM monitor_state ORDER BY monitor_id, probe_id;
 
 -- name: ListMonitorStatesForMonitor :many
 SELECT * FROM monitor_state WHERE monitor_id = ? ORDER BY probe_id;
-
--- name: DeleteMonitorState :exec
-DELETE FROM monitor_state WHERE monitor_id = ?;
