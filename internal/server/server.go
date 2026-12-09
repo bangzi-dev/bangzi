@@ -240,6 +240,17 @@ func (s *Server) routes() {
 	m.Handle("POST /api/v1/status-pages/{id}/logo", s.authenticated(s.handleUploadStatusPageLogo))
 	m.Handle("DELETE /api/v1/status-pages/{id}/logo", s.authenticated(s.handleDeleteStatusPageLogo))
 
+	m.Handle("GET /api/v1/status-pages/{id}/incidents", s.authenticated(s.handleListAnnouncements))
+	m.Handle("POST /api/v1/status-pages/{id}/incidents", s.authenticated(s.handleCreateAnnouncement))
+	m.Handle("PUT /api/v1/status-pages/{id}/incidents/{incidentID}", s.authenticated(s.handleUpdateAnnouncement))
+	m.Handle("DELETE /api/v1/status-pages/{id}/incidents/{incidentID}", s.authenticated(s.handleDeleteAnnouncement))
+
+	m.Handle("GET /api/v1/maintenances", s.authenticated(s.handleListMaintenances))
+	m.Handle("POST /api/v1/maintenances", s.authenticated(s.handleCreateMaintenance))
+	m.Handle("GET /api/v1/maintenances/{id}", s.authenticated(s.handleGetMaintenance))
+	m.Handle("PUT /api/v1/maintenances/{id}", s.authenticated(s.handleUpdateMaintenance))
+	m.Handle("DELETE /api/v1/maintenances/{id}", s.authenticated(s.handleDeleteMaintenance))
+
 	m.HandleFunc("POST /push/{token}", s.handlePush)
 	m.HandleFunc("GET /push/{token}", s.handlePush)
 
@@ -335,10 +346,15 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 }
 
 func pathID(r *http.Request) (int64, error) {
-	raw := r.PathValue("id")
+	return pathIDValue(r, "id")
+}
+
+// pathIDValue reads a positive integer path parameter by name.
+func pathIDValue(r *http.Request, name string) (int64, error) {
+	raw := r.PathValue(name)
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || id <= 0 {
-		return 0, fmt.Errorf("invalid id %q", raw)
+		return 0, fmt.Errorf("invalid %s %q", name, raw)
 	}
 	return id, nil
 }

@@ -38,6 +38,34 @@ type Incident struct {
 	LastError           string  `json:"last_error"`
 }
 
+type Maintenance struct {
+	ID          int64  `json:"id"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Strategy    string `json:"strategy"`
+	Active      int64  `json:"active"`
+	StartAt     string `json:"start_at"`
+	EndAt       string `json:"end_at"`
+	Timezone    string `json:"timezone"`
+	Recurrence  string `json:"recurrence"`
+	Weekdays    string `json:"weekdays"`
+	DayOfMonth  int64  `json:"day_of_month"`
+	WindowStart string `json:"window_start"`
+	WindowEnd   string `json:"window_end"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
+}
+
+type MaintenanceMonitor struct {
+	MaintenanceID int64 `json:"maintenance_id"`
+	MonitorID     int64 `json:"monitor_id"`
+}
+
+type MaintenanceStatusPage struct {
+	MaintenanceID int64 `json:"maintenance_id"`
+	StatusPageID  int64 `json:"status_page_id"`
+}
+
 type Monitor struct {
 	ID               int64  `json:"id"`
 	Name             string `json:"name"`
@@ -174,6 +202,20 @@ type StatusPageGroup struct {
 	Name         string `json:"name"`
 	Weight       int64  `json:"weight"`
 	Visible      int64  `json:"visible"`
+}
+
+type StatusPageIncident struct {
+	ID           int64   `json:"id"`
+	StatusPageID int64   `json:"status_page_id"`
+	Title        string  `json:"title"`
+	Content      string  `json:"content"`
+	Style        string  `json:"style"`
+	Pinned       int64   `json:"pinned"`
+	Active       int64   `json:"active"`
+	StartedAt    string  `json:"started_at"`
+	EndedAt      *string `json:"ended_at"`
+	CreatedAt    string  `json:"created_at"`
+	UpdatedAt    string  `json:"updated_at"`
 }
 
 type StatusPageMonitor struct {

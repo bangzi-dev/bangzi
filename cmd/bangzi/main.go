@@ -237,9 +237,10 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 	notifyOptions.Secrets = secretResolver
 	dispatcher := notify.New(st, manager, logger, notifyOptions)
 	sched := scheduler.New(st, checker.NewRegistry(), dispatcher, manager, scheduler.Options{
-		Logger:   logger,
-		Labeller: probeLabeller(st),
-		Secrets:  secretResolver,
+		Logger:      logger,
+		Labeller:    probeLabeller(st),
+		Secrets:     secretResolver,
+		Maintenance: st,
 	})
 
 	probeAgent := probe.NewServer(cfg, st, sched, secretResolver, version, logger)

@@ -113,7 +113,29 @@ body {
 .uptime-bar-segment.down { background: var(--bangzi-down, var(--fallback-down)); }
 /* A page that asks for the last heartbeat only shows one reading, so it stays a dot rather than a bar. */
 .uptime-bar.single .uptime-bar-segment { flex: 0 0 26px; }
-.incidents h2 { font-size: 1rem; margin: 2rem 0 .75rem; }
+.incidents h2, .announcements h2, .maintenances h2, .history h2 { font-size: 1rem; margin: 2rem 0 .75rem; }
+.announcement, .maintenance, .history .incident {
+  background: var(--bangzi-card, var(--fallback-card));
+  border: 1px solid var(--bangzi-border, var(--fallback-border));
+  border-left-width: 4px;
+  border-radius: var(--bangzi-radius, var(--fallback-radius));
+  padding: .8rem 1rem;
+  margin-bottom: .6rem;
+}
+.announcement.info { border-left-color: var(--bangzi-accent, var(--fallback-accent)); }
+.announcement.warning { border-left-color: var(--bangzi-degraded, var(--fallback-degraded)); }
+.announcement.danger { border-left-color: var(--bangzi-down, var(--fallback-down)); }
+.announcement.success { border-left-color: var(--bangzi-up, var(--fallback-up)); }
+.announcement.pinned { box-shadow: 0 0 0 1px var(--bangzi-border, var(--fallback-border)); }
+.maintenance { border-left-color: var(--bangzi-accent, var(--fallback-accent)); }
+.announcement-title, .maintenance-title { font-weight: 600; margin: 0 0 .2rem; }
+.announcement-body p, .maintenance-body p { margin: 0 0 .3rem; }
+.announcement-time, .maintenance-time { color: var(--bangzi-muted, var(--fallback-muted)); font-size: .8rem; margin: 0; }
+.history-day { font-size: .8rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bangzi-muted, var(--fallback-muted)); margin: 1.25rem 0 .5rem; }
+.history .incident { border-left-color: var(--bangzi-none, var(--fallback-none)); }
+.history-more { font-size: .8rem; margin-top: .75rem; }
+.history-more a { color: var(--bangzi-accent, var(--fallback-accent)); }
+.monitor-status.maintenance { color: var(--bangzi-accent, var(--fallback-accent)); }
 .incident {
   background: var(--bangzi-card, var(--fallback-card));
   border: 1px solid var(--bangzi-border, var(--fallback-border));
@@ -141,10 +163,36 @@ body {
 
   <p class="status-banner {{.Overall}}">
     {{if eq .Overall "down"}}Some systems are down
+    {{else if eq .Overall "maintenance"}}Maintenance in progress
     {{else if eq .Overall "pending"}}Checking systems
     {{else if eq .Overall "empty"}}No monitors on this page yet
     {{else}}All systems operational{{end}}
   </p>
+
+  {{if .Announcements}}
+  <section class="announcements">
+    {{range .Announcements}}
+    <div class="announcement {{.Style}}{{if .Pinned}} pinned{{end}}">
+      <p class="announcement-title">{{.Title}}</p>
+      {{if .Content}}<div class="announcement-body">{{.Content}}</div>{{end}}
+      <p class="announcement-time">{{.StartedAt}}{{if .EndedAt}} → {{.EndedAt}}{{end}}</p>
+    </div>
+    {{end}}
+  </section>
+  {{end}}
+
+  {{if .Maintenances}}
+  <section class="maintenances">
+    <h2>Scheduled maintenance</h2>
+    {{range .Maintenances}}
+    <div class="maintenance">
+      <p class="maintenance-title">{{.Title}}</p>
+      {{if .Description}}<div class="maintenance-body">{{.Description}}</div>{{end}}
+      <p class="maintenance-time">{{.Schedule}}</p>
+    </div>
+    {{end}}
+  </section>
+  {{end}}
 
   {{range .Groups}}
   <section class="group">
@@ -185,6 +233,23 @@ body {
       <p class="incident-time">Down for {{.Since}} · started {{.StartedAt}}{{if .ProbeID}} · {{.ProbeID}}{{end}}</p>
     </div>
     {{end}}
+  </section>
+  {{end}}
+
+  {{if .History}}
+  <section class="history">
+    <h2>Past incidents</h2>
+    {{range .History}}
+    <h3 class="history-day">{{.Date}}</h3>
+    {{range .Entries}}
+    <div class="incident">
+      <p class="incident-title">{{.Title}}</p>
+      {{if .Detail}}<p class="incident-body">{{.Detail}}</p>{{end}}
+      <p class="incident-time">{{.StartedAt}}{{if .Duration}} · lasted {{.Duration}}{{end}}</p>
+    </div>
+    {{end}}
+    {{end}}
+    {{if .OlderURL}}<p class="history-more"><a href="{{.OlderURL}}">Older incidents</a></p>{{end}}
   </section>
   {{end}}
 

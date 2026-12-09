@@ -17,6 +17,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,6 +45,8 @@ const (
 	maxBarDays = 365
 	// openIncidentWindowDays is how far back the ongoing incident list looks.
 	openIncidentWindowDays = 30
+	// historyPageSize is how many past incidents one page of history shows.
+	historyPageSize = 10
 	// pageCSP keeps a page to its own assets. Nothing on a status page needs to
 	// run code, so scripts stay blocked unless analytics asks for them.
 	pageCSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; form-action 'none'; base-uri 'none'"
@@ -134,7 +137,8 @@ func (r *Renderer) handlePage(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	data, err := r.build(req.Context(), page, time.Now().UTC())
+	now := time.Now().UTC()
+	data, err := r.build(req.Context(), page, now, historyCursor(req, now))
 	if err != nil {
 		r.fail(w, req, err)
 		return
@@ -156,7 +160,8 @@ func (r *Renderer) handleData(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	data, err := r.build(req.Context(), page, time.Now().UTC())
+	now := time.Now().UTC()
+	data, err := r.build(req.Context(), page, now, historyCursor(req, now))
 	if err != nil {
 		r.fail(w, req, err)
 		return
@@ -283,6 +288,21 @@ func (r *Renderer) writeBadge(w http.ResponseWriter, label string, ratio float64
 	if _, err := w.Write(UptimeBadge(label, ratio, known)); err != nil {
 		r.logger.Error("write badge", "error", err)
 	}
+}
+
+// historyCursor reads where in the incident history a request wants to start.
+// An unparsable cursor is ignored rather than rejected, so a stale link still
+// shows the newest page.
+func historyCursor(req *http.Request, now time.Time) time.Time {
+	raw := req.URL.Query().Get("before")
+	if raw == "" {
+		return now
+	}
+	parsed, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return now
+	}
+	return parsed.UTC()
 }
 
 // handleFeed serves the incidents of a page as RSS. A feed reader follows the
@@ -433,7 +453,7 @@ func isNotFound(err error) bool { return errors.Is(err, store.ErrNotFound) }
 
 // build assembles everything one page shows, in a fixed number of queries
 // however many monitors the page carries.
-func (r *Renderer) build(ctx context.Context, page model.StatusPage, now time.Time) (pageData, error) {
+func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before time.Time) (pageData, error) {
 	cfg, err := settings.Load(ctx, r.store)
 	if err != nil {
 		return pageData{}, err
@@ -472,6 +492,39 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now time.Ti
 	allowed := probeFilter(page.ProbeScope)
 	barDays := clampInt(page.BarDays, 1, maxBarDays, defaultBarDays)
 
+	onPage := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		onPage[id] = struct{}{}
+	}
+	activeWindows, err := r.store.ListActiveMaintenances(ctx, now)
+	if err != nil {
+		return pageData{}, err
+	}
+	underMaintenance := make(map[int64]struct{})
+	maintenanceViews := make([]maintenanceView, 0, len(activeWindows))
+	for _, window := range activeWindows {
+		linked := false
+		for _, id := range window.StatusPageIDs {
+			if id == page.ID {
+				linked = true
+			}
+		}
+		covers := false
+		for _, id := range window.MonitorIDs {
+			if _, ok := onPage[id]; ok {
+				covers = true
+				underMaintenance[id] = struct{}{}
+			}
+		}
+		if linked || covers {
+			maintenanceViews = append(maintenanceViews, maintenanceView{
+				Title:       window.Title,
+				Description: RenderMarkdown(window.Description),
+				Schedule:    maintenanceSchedule(window),
+			})
+		}
+	}
+
 	var (
 		dailyByMonitor map[int64][]store.DailyPoint
 		beatsByMonitor map[int64][]model.CheckResult
@@ -509,6 +562,7 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now time.Ti
 		ColorScheme:       colorScheme(page.ColorScheme),
 		ShowPoweredBy:     page.ShowPoweredBy,
 		ShowTags:          page.ShowTags,
+		Maintenances:      maintenanceViews,
 	}
 	if page.ThemeID != "" || strings.TrimSpace(page.CustomCSS) != "" {
 		data.ThemeURL = "/status/" + page.Slug + "/theme.css"
@@ -549,7 +603,10 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now time.Ti
 			// The data document always carries the tags; whether the page draws
 			// them is the page's own decision.
 			row.Tags = monitor.Tags
-			if !monitor.Enabled {
+			if _, ok := underMaintenance[monitor.ID]; ok {
+				row.Maintenance = true
+				row.Status = "maintenance"
+			} else if !monitor.Enabled {
 				row.Status = "paused"
 			} else {
 				status, message := monitorStatus(statesByMonitor[monitor.ID], allowed)
@@ -583,7 +640,40 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now time.Ti
 	data.Overall = string(worst)
 	if rendered == 0 {
 		data.Overall = "empty"
+	} else if len(data.Maintenances) > 0 && worst != model.StatusDown {
+		data.Overall = "maintenance"
 	}
+
+	announcements, err := r.store.ListPageAnnouncements(ctx, page.ID)
+	if err != nil {
+		return pageData{}, err
+	}
+	for _, announcement := range announcements {
+		if !announcement.Active {
+			continue
+		}
+		if announcement.EndedAt != nil && !announcement.EndedAt.After(now) {
+			continue
+		}
+		view := announcementView{
+			Title:     announcement.Title,
+			Content:   RenderMarkdown(announcement.Content),
+			Style:     announcement.Style,
+			Pinned:    announcement.Pinned,
+			StartedAt: announcement.StartedAt.Format(time.RFC3339),
+		}
+		if announcement.EndedAt != nil {
+			view.EndedAt = announcement.EndedAt.Format(time.RFC3339)
+		}
+		data.Announcements = append(data.Announcements, view)
+	}
+
+	history, older, err := r.history(ctx, page, ids, names, before, cfg.Timezone)
+	if err != nil {
+		return pageData{}, err
+	}
+	data.History = history
+	data.OlderURL = older
 
 	incidents, err := r.store.ListIncidentsForMonitors(ctx, ids, now.AddDate(0, 0, -openIncidentWindowDays), now, 20)
 	if err != nil {
@@ -602,6 +692,96 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now time.Ti
 		})
 	}
 	return data, nil
+}
+
+// history returns one page of past incidents, newest first, grouped by day in
+// the page's timezone, and the address of the next page when there is one.
+func (r *Renderer) history(
+	ctx context.Context,
+	page model.StatusPage,
+	ids []int64,
+	names map[int64]string,
+	before time.Time,
+	timezone string,
+) ([]historyDay, string, error) {
+	auto, err := r.store.ListIncidentHistoryForMonitors(ctx, ids, before, historyPageSize+1)
+	if err != nil {
+		return nil, "", err
+	}
+	manual, err := r.store.ListEndedPageAnnouncementsBefore(ctx, page.ID, before, historyPageSize+1)
+	if err != nil {
+		return nil, "", err
+	}
+
+	entries := make([]historyEntry, 0, len(auto)+len(manual))
+	for _, incident := range auto {
+		if incident.ResolvedAt == nil {
+			// Still running, so it belongs to the ongoing list instead.
+			continue
+		}
+		name := names[incident.MonitorID]
+		if name == "" {
+			name = fmt.Sprintf("monitor %d", incident.MonitorID)
+		}
+		entries = append(entries, historyEntry{
+			Title:     name + " was down",
+			Detail:    incident.LastError,
+			StartedAt: incident.StartedAt.Format(time.RFC3339),
+			Duration:  humanDuration(incident.ResolvedAt.Sub(incident.StartedAt)),
+			at:        incident.StartedAt,
+		})
+	}
+	for _, announcement := range manual {
+		entry := historyEntry{
+			Title:     announcement.Title,
+			Detail:    announcement.Content,
+			StartedAt: announcement.StartedAt.Format(time.RFC3339),
+			at:        announcement.StartedAt,
+		}
+		if announcement.EndedAt != nil {
+			entry.Duration = humanDuration(announcement.EndedAt.Sub(announcement.StartedAt))
+		}
+		entries = append(entries, entry)
+	}
+
+	sort.Slice(entries, func(i, j int) bool { return entries[i].at.After(entries[j].at) })
+	older := ""
+	if len(entries) > historyPageSize {
+		entries = entries[:historyPageSize]
+		// The cursor is the exact instant of the oldest row shown, so the next
+		// page starts strictly before it and cannot repeat it.
+		oldest := entries[len(entries)-1].at.Format(time.RFC3339Nano)
+		older = "/status/" + page.Slug + "?before=" + url.QueryEscape(oldest)
+	}
+	if len(entries) == 0 {
+		return nil, "", nil
+	}
+
+	location, err := time.LoadLocation(timezone)
+	if err != nil || timezone == "" {
+		location = time.UTC
+	}
+	days := make([]historyDay, 0, len(entries))
+	for _, entry := range entries {
+		date := entry.at.In(location).Format("2006-01-02")
+		if len(days) == 0 || days[len(days)-1].Date != date {
+			days = append(days, historyDay{Date: date})
+		}
+		days[len(days)-1].Entries = append(days[len(days)-1].Entries, entry)
+	}
+	return days, older, nil
+}
+
+// maintenanceSchedule renders the window in the one line a visitor needs.
+func maintenanceSchedule(m model.Maintenance) string {
+	switch m.Strategy {
+	case model.MaintenanceSingle:
+		return fmt.Sprintf("%s → %s (%s)", m.StartAt.Format(time.RFC3339), m.EndAt.Format(time.RFC3339), m.Timezone)
+	case model.MaintenanceRecurring:
+		return fmt.Sprintf("Every %s, %s–%s (%s)", m.Recurrence, m.WindowStart, m.WindowEnd, m.Timezone)
+	default:
+		return "Until further notice"
+	}
 }
 
 // visibleGroups drops the groups an operator hid, keeping the stored order.

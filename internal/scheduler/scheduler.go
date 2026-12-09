@@ -41,6 +41,12 @@ type EventSink interface {
 	Dispatch(ctx context.Context, channelIDs []int64, event model.Event)
 }
 
+// MaintenanceLookup reports whether a monitor is inside a planned window, in
+// which case a failure is expected and must not wake anybody up.
+type MaintenanceLookup interface {
+	MonitorUnderMaintenance(ctx context.Context, monitorID int64, at time.Time) (bool, error)
+}
+
 // ProbeLabeller resolves a probe id to the location label shown to users.
 type ProbeLabeller func(ctx context.Context, probeID string) string
 
@@ -51,6 +57,8 @@ type Options struct {
 	// Secrets is optional; without it a check plugin receives the stored
 	// configuration without its secrets.
 	Secrets SecretResolver
+	// Maintenance is optional; without it every transition is notified.
+	Maintenance MaintenanceLookup
 	// Now is overridable for tests.
 	Now func() time.Time
 	// MinInterval and MaxInterval bound what a monitor may configure.
@@ -60,16 +68,17 @@ type Options struct {
 
 // Scheduler owns the per-monitor check loops.
 type Scheduler struct {
-	store      *store.Store
-	registry   CheckerRegistry
-	dispatcher EventSink
-	plugins    CheckRunner
-	secrets    SecretResolver
-	logger     *slog.Logger
-	labeller   ProbeLabeller
-	now        func() time.Time
-	minGap     time.Duration
-	maxGap     time.Duration
+	store       *store.Store
+	registry    CheckerRegistry
+	dispatcher  EventSink
+	plugins     CheckRunner
+	secrets     SecretResolver
+	maintenance MaintenanceLookup
+	logger      *slog.Logger
+	labeller    ProbeLabeller
+	now         func() time.Time
+	minGap      time.Duration
+	maxGap      time.Duration
 
 	mu   sync.Mutex
 	jobs map[int64]context.CancelFunc
@@ -92,17 +101,18 @@ func New(st *store.Store, registry CheckerRegistry, dispatcher EventSink, plugin
 		opts.MaxInterval = 24 * time.Hour
 	}
 	return &Scheduler{
-		store:      st,
-		registry:   registry,
-		dispatcher: dispatcher,
-		plugins:    plugins,
-		secrets:    opts.Secrets,
-		logger:     opts.Logger,
-		labeller:   opts.Labeller,
-		now:        opts.Now,
-		minGap:     opts.MinInterval,
-		maxGap:     opts.MaxInterval,
-		jobs:       make(map[int64]context.CancelFunc),
+		store:       st,
+		registry:    registry,
+		dispatcher:  dispatcher,
+		plugins:     plugins,
+		secrets:     opts.Secrets,
+		maintenance: opts.Maintenance,
+		logger:      opts.Logger,
+		labeller:    opts.Labeller,
+		now:         opts.Now,
+		minGap:      opts.MinInterval,
+		maxGap:      opts.MaxInterval,
+		jobs:        make(map[int64]context.CancelFunc),
 	}
 }
 
@@ -500,6 +510,15 @@ func (s *Scheduler) emit(
 ) {
 	if s.dispatcher == nil || len(m.ChannelIDs) == 0 {
 		return
+	}
+	if s.maintenance != nil {
+		under, err := s.maintenance.MonitorUnderMaintenance(ctx, m.ID, now)
+		if err != nil {
+			s.logger.Error("check maintenance window", "monitor", m.ID, "error", err)
+		} else if under {
+			s.logger.Debug("notification suppressed by a maintenance window", "monitor", m.ID, "event", eventType)
+			return
+		}
 	}
 
 	event := model.Event{

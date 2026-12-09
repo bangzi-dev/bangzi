@@ -1,6 +1,9 @@
 package statuspage
 
-import "html/template"
+import (
+	"html/template"
+	"time"
+)
 
 // pageData is what the status page template renders, and what data.json
 // returns. The two are deliberately the same document so an API consumer and a
@@ -20,10 +23,14 @@ type pageData struct {
 	ShowPoweredBy bool          `json:"showPoweredBy"`
 	ShowTags      bool          `json:"showTags"`
 	// OnlyLastHeartbeat collapses every availability strip to its newest reading.
-	OnlyLastHeartbeat bool           `json:"onlyLastHeartbeat"`
-	RSSURL            string         `json:"rssUrl,omitempty"`
-	Groups            []groupView    `json:"groups"`
-	Incidents         []incidentView `json:"incidents"`
+	OnlyLastHeartbeat bool               `json:"onlyLastHeartbeat"`
+	RSSURL            string             `json:"rssUrl,omitempty"`
+	Groups            []groupView        `json:"groups"`
+	Incidents         []incidentView     `json:"incidents"`
+	Announcements     []announcementView `json:"announcements"`
+	Maintenances      []maintenanceView  `json:"maintenances"`
+	History           []historyDay       `json:"history"`
+	OlderURL          string             `json:"olderUrl,omitempty"`
 }
 
 // groupView is one section of the page. An empty name renders the monitors
@@ -35,15 +42,18 @@ type groupView struct {
 
 // monitorView is one monitor row on the status page.
 type monitorView struct {
-	ID          int64     `json:"id"`
-	Name        string    `json:"name"`
-	Target      string    `json:"target"`
-	LinkURL     string    `json:"linkUrl,omitempty"`
-	Status      string    `json:"status"`
-	Uptime      float64   `json:"uptime"`
-	HasUptime   bool      `json:"hasUptime"`
-	LastMessage string    `json:"lastMessage,omitempty"`
-	Tags        []string  `json:"tags,omitempty"`
+	ID          int64    `json:"id"`
+	Name        string   `json:"name"`
+	Target      string   `json:"target"`
+	LinkURL     string   `json:"linkUrl,omitempty"`
+	Status      string   `json:"status"`
+	Uptime      float64  `json:"uptime"`
+	HasUptime   bool     `json:"hasUptime"`
+	LastMessage string   `json:"lastMessage,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	// Maintenance marks a monitor inside a planned window, where a failure is
+	// expected and must not read as an outage.
+	Maintenance bool      `json:"maintenance,omitempty"`
 	Days        []dayBar  `json:"days,omitempty"`
 	Beats       []beatBar `json:"beats,omitempty"`
 }
@@ -62,6 +72,41 @@ type beatBar struct {
 	OK        bool   `json:"ok"`
 	LatencyMs *int64 `json:"latencyMs,omitempty"`
 	Class     string `json:"class"`
+}
+
+// announcementView is an incident the operator wrote on the page.
+type announcementView struct {
+	Title     string        `json:"title"`
+	Content   template.HTML `json:"content,omitempty"`
+	Style     string        `json:"style"`
+	Pinned    bool          `json:"pinned"`
+	StartedAt string        `json:"startedAt"`
+	EndedAt   string        `json:"endedAt,omitempty"`
+}
+
+// maintenanceView is a planned window shown on the page.
+type maintenanceView struct {
+	Title       string        `json:"title"`
+	Description template.HTML `json:"description,omitempty"`
+	Schedule    string        `json:"schedule"`
+}
+
+// historyDay groups the past incidents of one day, which is how a reader
+// scans a month of history.
+type historyDay struct {
+	Date    string         `json:"date"`
+	Entries []historyEntry `json:"entries"`
+}
+
+// historyEntry is one past incident or announcement.
+type historyEntry struct {
+	Title     string `json:"title"`
+	Detail    string `json:"detail,omitempty"`
+	StartedAt string `json:"startedAt"`
+	Duration  string `json:"duration,omitempty"`
+	// at is the instant the entry started, kept at full precision because the
+	// cursor of the next page has to exclude exactly this row.
+	at time.Time
 }
 
 // incidentView is one unresolved incident.

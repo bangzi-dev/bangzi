@@ -799,3 +799,123 @@ func TestOnlyLastHeartbeatCollapsesTheStrip(t *testing.T) {
 		t.Errorf("expected a single beat, got %d", len(beats))
 	}
 }
+
+func TestAnnouncementsRenderPinnedFirst(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+	page := f.page(t, "public", nil)
+
+	for _, announcement := range []model.PageAnnouncement{
+		{StatusPageID: page.ID, Title: "Older notice", Style: model.AnnouncementInfo, Active: true, StartedAt: time.Now().UTC().Add(-2 * time.Hour)},
+		{StatusPageID: page.ID, Title: "Pinned notice", Style: model.AnnouncementDanger, Pinned: true, Active: true, StartedAt: time.Now().UTC().Add(-time.Hour), Content: "**bold**"},
+		{StatusPageID: page.ID, Title: "Draft notice", Active: false},
+	} {
+		if _, err := f.store.CreatePageAnnouncement(ctx, announcement); err != nil {
+			t.Fatalf("create announcement: %v", err)
+		}
+	}
+
+	code, body := get(t, f.handler, "/status/public")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, "Pinned notice") || !strings.Contains(body, "Older notice") {
+		t.Error("active announcements must render")
+	}
+	if strings.Contains(body, "Draft notice") {
+		t.Error("an inactive announcement must not render")
+	}
+	if strings.Index(body, "Pinned notice") > strings.Index(body, "Older notice") {
+		t.Error("a pinned announcement must come first")
+	}
+	if !strings.Contains(body, "<strong>bold</strong>") {
+		t.Error("announcement markdown must render")
+	}
+}
+
+func TestMaintenanceMarksMonitorsAndTheBanner(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+	page := f.page(t, "public", nil)
+
+	if _, err := f.store.CreateMaintenance(ctx, model.Maintenance{
+		Title: "Database upgrade", Strategy: model.MaintenanceManual, Active: true,
+		Timezone: "UTC", MonitorIDs: []int64{f.monitorID}, StatusPageIDs: []int64{page.ID},
+	}); err != nil {
+		t.Fatalf("create maintenance: %v", err)
+	}
+
+	code, body := get(t, f.handler, "/status/public")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, "Maintenance in progress") {
+		t.Error("the banner must mention maintenance")
+	}
+	if !strings.Contains(body, "Database upgrade") {
+		t.Error("the maintenance card must render")
+	}
+	if !strings.Contains(body, "monitor-status maintenance") {
+		t.Error("a monitor inside a window must say so")
+	}
+}
+
+func TestHistoryPagesBackwards(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+	f.page(t, "public", nil)
+	now := time.Now().UTC()
+
+	for i := 0; i < 12; i++ {
+		started := now.Add(-time.Duration(i+1) * time.Hour)
+		id, err := f.store.CreateIncident(ctx, model.Incident{
+			MonitorID: f.monitorID, ProbeID: model.LocalProbeID, StartedAt: started, LastError: "timeout",
+		})
+		if err != nil {
+			t.Fatalf("create incident: %v", err)
+		}
+		resolved := started.Add(time.Minute)
+		if err := f.store.ResolveIncident(ctx, id, resolved); err != nil {
+			t.Fatalf("resolve incident: %v", err)
+		}
+	}
+
+	code, body := get(t, f.handler, "/status/public/data.json")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	var payload pageData
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	shown := 0
+	for _, day := range payload.History {
+		shown += len(day.Entries)
+	}
+	if shown != historyPageSize {
+		t.Errorf("history shows %d entries, want %d", shown, historyPageSize)
+	}
+	if payload.OlderURL == "" {
+		t.Fatal("a longer history must offer the next page")
+	}
+
+	cursor := payload.OlderURL[strings.Index(payload.OlderURL, "?"):]
+	code, body = get(t, f.handler, "/status/public/data.json"+cursor)
+	if code != http.StatusOK {
+		t.Fatalf("older page = %d", code)
+	}
+	var older pageData
+	if err := json.Unmarshal([]byte(body), &older); err != nil {
+		t.Fatalf("decode older: %v", err)
+	}
+	rest := 0
+	for _, day := range older.History {
+		rest += len(day.Entries)
+	}
+	if rest != 2 {
+		t.Errorf("the second page shows %d entries, want the remaining 2", rest)
+	}
+	if older.OlderURL != "" {
+		t.Error("the last page must not offer another one")
+	}
+}

@@ -353,3 +353,120 @@ func upload(t *testing.T, s *Server, path string, payload []byte) (int, map[stri
 func itoa64(value int64) string {
 	return strconv.FormatInt(value, 10)
 }
+
+func TestAnnouncementCrud(t *testing.T) {
+	s := newDevAuthServer(t, true, true)
+	_, created := call(t, s, http.MethodPost, "/api/v1/status-pages", statusPageBody(nil))
+	pageID := int64(created["id"].(float64))
+	base := "/api/v1/status-pages/" + itoa64(pageID) + "/incidents"
+
+	code, announcement := call(t, s, http.MethodPost, base, map[string]any{
+		"title": "Database upgrade", "content": "**soon**", "style": "warning", "pinned": true, "active": true,
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create = %d (%v)", code, announcement)
+	}
+	if announcement["pinned"] != true || announcement["style"] != "warning" {
+		t.Errorf("announcement = %v", announcement)
+	}
+	announcementID := int64(announcement["id"].(float64))
+
+	code, updated := call(t, s, http.MethodPut, base+"/"+itoa64(announcementID), map[string]any{
+		"title": "Database upgrade", "content": "done", "style": "success", "pinned": false, "active": false,
+	})
+	if code != http.StatusOK || updated["active"] != false {
+		t.Fatalf("update = %d %v", code, updated)
+	}
+
+	code, _ = callRaw(t, s, http.MethodGet, base, nil)
+	if code != http.StatusOK {
+		t.Fatalf("list = %d", code)
+	}
+
+	if code, _ := call(t, s, http.MethodDelete, base+"/"+itoa64(announcementID), nil); code != http.StatusNoContent {
+		t.Fatalf("delete = %d", code)
+	}
+	if code, _ := call(t, s, http.MethodPut, base+"/"+itoa64(announcementID), map[string]any{"title": "gone"}); code != http.StatusNotFound {
+		t.Errorf("update after delete = %d, want 404", code)
+	}
+}
+
+func TestAnnouncementValidation(t *testing.T) {
+	s := newDevAuthServer(t, true, true)
+	_, created := call(t, s, http.MethodPost, "/api/v1/status-pages", statusPageBody(nil))
+	base := "/api/v1/status-pages/" + itoa64(int64(created["id"].(float64))) + "/incidents"
+
+	for name, body := range map[string]map[string]any{
+		"no title":   {"title": "  "},
+		"bad style":  {"title": "x", "style": "panic"},
+		"long title": {"title": strings.Repeat("x", 201)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if code, _ := call(t, s, http.MethodPost, base, body); code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400", code)
+			}
+		})
+	}
+}
+
+func TestMaintenanceCrud(t *testing.T) {
+	s := newDevAuthServer(t, true, true)
+	monitorID := seedMonitor(t, s, "api")
+	_, page := call(t, s, http.MethodPost, "/api/v1/status-pages", statusPageBody(nil))
+	pageID := int64(page["id"].(float64))
+
+	code, created := call(t, s, http.MethodPost, "/api/v1/maintenances", map[string]any{
+		"title": "Upgrade", "strategy": "manual", "active": true,
+		"monitorIds": []any{monitorID}, "statusPageIds": []any{pageID},
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create = %d (%v)", code, created)
+	}
+	if created["running"] != true {
+		t.Errorf("a manual window that is active must be running: %v", created)
+	}
+	id := int64(created["id"].(float64))
+
+	code, updated := call(t, s, http.MethodPut, "/api/v1/maintenances/"+itoa64(id), map[string]any{
+		"title": "Upgrade", "strategy": "manual", "active": false,
+	})
+	if code != http.StatusOK || updated["running"] != false {
+		t.Fatalf("update = %d %v", code, updated)
+	}
+
+	if code, _ := call(t, s, http.MethodDelete, "/api/v1/maintenances/"+itoa64(id), nil); code != http.StatusNoContent {
+		t.Fatalf("delete = %d", code)
+	}
+}
+
+func TestMaintenanceValidation(t *testing.T) {
+	s := newDevAuthServer(t, true, true)
+	monitorID := seedMonitor(t, s, "api")
+
+	cases := map[string]map[string]any{
+		"no title":        {"title": " ", "strategy": "manual"},
+		"bad strategy":    {"title": "x", "strategy": "sometimes"},
+		"single no times": {"title": "x", "strategy": "single"},
+		"weekly no days":  {"title": "x", "strategy": "recurring", "recurrence": "weekly", "windowStart": "01:00", "windowEnd": "02:00", "timezone": "UTC"},
+		"bad window":      {"title": "x", "strategy": "recurring", "recurrence": "daily", "windowStart": "25:00", "windowEnd": "02:00", "timezone": "UTC"},
+		"bad timezone":    {"title": "x", "strategy": "recurring", "recurrence": "daily", "windowStart": "01:00", "windowEnd": "02:00", "timezone": "Mars/Olympus"},
+		"unknown monitor": {"title": "x", "strategy": "manual", "monitorIds": []any{9999}},
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			if code, _ := call(t, s, http.MethodPost, "/api/v1/maintenances", body); code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400", code)
+			}
+		})
+	}
+
+	// A recurring window that is valid must be accepted.
+	code, created := call(t, s, http.MethodPost, "/api/v1/maintenances", map[string]any{
+		"title": "Nightly", "strategy": "recurring", "active": true, "recurrence": "weekly",
+		"weekdays": []any{1, 3}, "windowStart": "01:00", "windowEnd": "03:00", "timezone": "Europe/Berlin",
+		"monitorIds": []any{monitorID},
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("valid recurring window = %d (%v)", code, created)
+	}
+}
