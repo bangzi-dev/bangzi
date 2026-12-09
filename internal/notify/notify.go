@@ -46,13 +46,31 @@ type Dispatcher struct {
 
 	// digestInterval is how often pending throttled events are reconsidered.
 	digestInterval time.Duration
-	stopOnce       sync.Once
-	stop           chan struct{}
+	// maxAttempts bounds how often one delivery is tried, the first included.
+	maxAttempts int
+	// retryAfter is the pause before the first redelivery, doubled per attempt.
+	retryAfter time.Duration
+	// retryTick is how often the retry list is checked for work that is due.
+	retryTick time.Duration
+
+	retryMu sync.Mutex
+	retries []scheduledRetry
+
+	stopOnce sync.Once
+	stop     chan struct{}
 }
 
 type job struct {
 	channel model.NotificationChannel
 	event   model.Event
+	// attempts counts the deliveries of this job that have already failed.
+	attempts int
+}
+
+// scheduledRetry is a delivery waiting for its next attempt.
+type scheduledRetry struct {
+	job  job
+	when time.Time
 }
 
 // Options configures a Dispatcher.
@@ -65,6 +83,12 @@ type Options struct {
 	DigestInterval time.Duration
 	// Workers is the number of concurrent delivery goroutines.
 	Workers int
+	// MaxAttempts is how often one delivery is tried, the first included. One
+	// disables redelivery.
+	MaxAttempts int
+	// RetryAfter is the pause before the first redelivery; each further attempt
+	// doubles it.
+	RetryAfter time.Duration
 	// HTTPClient overrides the client used for webhook deliveries.
 	HTTPClient *http.Client
 	// Secrets is optional; without it a notifier plugin receives the stored
@@ -79,6 +103,8 @@ func Defaults() Options {
 		RateWindow:     time.Minute,
 		DigestInterval: 15 * time.Second,
 		Workers:        4,
+		MaxAttempts:    3,
+		RetryAfter:     5 * time.Second,
 	}
 }
 
@@ -101,6 +127,21 @@ func New(st *store.Store, plugins PluginSender, logger *slog.Logger, opts Option
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{Timeout: 15 * time.Second}
 	}
+	if opts.MaxAttempts <= 0 {
+		opts.MaxAttempts = def.MaxAttempts
+	}
+	if opts.RetryAfter <= 0 {
+		opts.RetryAfter = def.RetryAfter
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	// The list is checked at least once a second, and more often when a caller
+	// configured a shorter pause than that.
+	retryTick := opts.RetryAfter
+	if retryTick > time.Second {
+		retryTick = time.Second
+	}
 
 	d := &Dispatcher{
 		store:          st,
@@ -112,6 +153,9 @@ func New(st *store.Store, plugins PluginSender, logger *slog.Logger, opts Option
 		queue:          make(chan job, 1024),
 		workers:        opts.Workers,
 		digestInterval: opts.DigestInterval,
+		maxAttempts:    opts.MaxAttempts,
+		retryAfter:     opts.RetryAfter,
+		retryTick:      retryTick,
 		stop:           make(chan struct{}),
 	}
 	return d
@@ -125,12 +169,22 @@ func (d *Dispatcher) Start(ctx context.Context) {
 	}
 	d.waitDone.Add(1)
 	go d.flushLoop(ctx)
+	d.waitDone.Add(1)
+	go d.retryLoop(ctx)
 }
 
 // Stop drains in-flight deliveries and stops the flusher.
 func (d *Dispatcher) Stop() {
 	d.stopOnce.Do(func() { close(d.stop) })
 	d.waitDone.Wait()
+
+	d.retryMu.Lock()
+	dropped := len(d.retries)
+	d.retries = nil
+	d.retryMu.Unlock()
+	if dropped > 0 {
+		d.logger.Warn("notifications still waiting for a retry were dropped", "count", dropped)
+	}
 }
 
 // Dispatch queues an event for every enabled channel in channelIDs. It never
@@ -244,7 +298,7 @@ func (d *Dispatcher) flushLoop(ctx context.Context) {
 		case <-d.stop:
 			return
 		case <-ticker.C:
-			d.retryPending(ctx)
+			d.flushThrottled(ctx)
 		}
 	}
 }
@@ -256,14 +310,87 @@ func (d *Dispatcher) handle(ctx context.Context, j job) {
 			"channel", j.channel.ID, "monitor", j.event.Monitor.ID)
 		return
 	}
+	d.attempt(ctx, j)
+}
+
+// attempt delivers one job and schedules another try when it fails. A chat
+// platform that is briefly unreachable must not swallow the outage it was
+// meant to announce.
+func (d *Dispatcher) attempt(ctx context.Context, j job) {
 	if _, err := d.deliver(ctx, j.channel, j.event); err != nil {
-		d.logger.Error("notification delivery failed",
-			"channel", j.channel.ID, "channelName", j.channel.Name,
-			"monitor", j.event.Monitor.ID, "error", err)
+		d.failed(ctx, j, err)
 	}
 }
 
-func (d *Dispatcher) retryPending(ctx context.Context) {
+func (d *Dispatcher) failed(ctx context.Context, j job, cause error) {
+	j.attempts++
+	if j.attempts >= d.maxAttempts {
+		d.logger.Error("notification delivery failed",
+			"channel", j.channel.ID, "channelName", j.channel.Name,
+			"monitor", j.event.Monitor.ID, "event", j.event.Type,
+			"attempts", j.attempts, "error", cause)
+		return
+	}
+	wait := d.retryAfter << (j.attempts - 1)
+	d.logger.Warn("notification delivery failed, retrying",
+		"channel", j.channel.ID, "channelName", j.channel.Name,
+		"monitor", j.event.Monitor.ID, "event", j.event.Type,
+		"attempts", j.attempts, "retryIn", wait, "error", cause)
+	d.scheduleRetry(j, wait)
+}
+
+func (d *Dispatcher) scheduleRetry(j job, wait time.Duration) {
+	if wait < 0 {
+		wait = 0
+	}
+	d.retryMu.Lock()
+	d.retries = append(d.retries, scheduledRetry{job: j, when: time.Now().Add(wait)})
+	d.retryMu.Unlock()
+}
+
+func (d *Dispatcher) retryLoop(ctx context.Context) {
+	defer d.waitDone.Done()
+	ticker := time.NewTicker(d.retryTick)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-d.stop:
+			return
+		case now := <-ticker.C:
+			d.retryDue(ctx, now)
+		}
+	}
+}
+
+// retryDue delivers every retry whose pause has elapsed. A channel that is
+// still over its rate window keeps its turn without spending an attempt.
+func (d *Dispatcher) retryDue(ctx context.Context, now time.Time) {
+	d.retryMu.Lock()
+	var due, waiting []scheduledRetry
+	for _, entry := range d.retries {
+		if entry.when.After(now) {
+			waiting = append(waiting, entry)
+			continue
+		}
+		due = append(due, entry)
+	}
+	d.retries = waiting
+	d.retryMu.Unlock()
+
+	for _, entry := range due {
+		if !d.limiter.Allow(entry.job.channel.ID, now) {
+			d.scheduleRetry(entry.job, d.retryAfter)
+			continue
+		}
+		d.attempt(ctx, entry.job)
+	}
+}
+
+// flushThrottled releases the events the limiter held back earlier. They are
+// delayed on purpose, which is what distinguishes them from a failed delivery.
+func (d *Dispatcher) flushThrottled(ctx context.Context) {
 	for _, j := range d.limiter.TakeReady(time.Now()) {
 		if _, err := d.deliver(ctx, j.channel, j.event); err != nil {
 			d.logger.Error("deferred notification delivery failed",
