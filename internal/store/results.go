@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/bangzi-dev/bangzi/internal/db/dbgen"
@@ -58,22 +59,51 @@ func (s *Store) ListCheckResults(ctx context.Context, monitorID int64, probeID s
 	return out, nil
 }
 
-// CheckResultDeleteBatch is how many rows one pruning statement removes. SQLite
-// tolerates a single writer, so a DELETE over a large backlog is split up rather
-// than holding that writer for its whole duration.
-const CheckResultDeleteBatch = 5000
-
-// DeleteCheckResultsBatch prunes at most limit results older than cutoff and
-// reports how many rows went away. A caller pruning a backlog loops until it
-// removes nothing.
-func (s *Store) DeleteCheckResultsBatch(ctx context.Context, cutoff time.Time, limit int64) (int64, error) {
-	if limit <= 0 {
-		limit = CheckResultDeleteBatch
-	}
-	return s.queries.DeleteCheckResultsBeforeBatch(ctx, dbgen.DeleteCheckResultsBeforeBatchParams{
-		Ts:    fmtTime(cutoff),
-		Limit: limit,
+// RollupAndPruneDay moves one whole UTC day of results into the daily history
+// and then deletes them, in one transaction. A day is the unit because the
+// rollup and the delete have to agree on exactly which rows they cover: done
+// separately, a day would be counted twice while the sweep is running.
+func (s *Store) RollupAndPruneDay(ctx context.Context, day time.Time) (int64, error) {
+	start := dayStartOf(day)
+	end := start.AddDate(0, 0, 1)
+	var removed int64
+	err := s.WithTx(ctx, func(q *dbgen.Queries) error {
+		if _, err := q.RollupDailyUptimeForRange(ctx, dbgen.RollupDailyUptimeForRangeParams{
+			Ts:   fmtTime(start),
+			Ts_2: fmtTime(end),
+		}); err != nil {
+			return fmt.Errorf("roll up %s: %w", start.Format("2006-01-02"), err)
+		}
+		deleted, err := q.DeleteCheckResultsOnDay(ctx, dbgen.DeleteCheckResultsOnDayParams{
+			Ts:   fmtTime(start),
+			Ts_2: fmtTime(end),
+		})
+		if err != nil {
+			return fmt.Errorf("delete %s: %w", start.Format("2006-01-02"), err)
+		}
+		removed = deleted
+		return nil
 	})
+	if err != nil {
+		return 0, err
+	}
+	return removed, nil
+}
+
+// CheckResultDaysBefore lists the UTC days that still hold results older than
+// before, oldest first. Pruning walks it so each day is one short write.
+func (s *Store) CheckResultDaysBefore(ctx context.Context, before time.Time) ([]time.Time, error) {
+	days, err := s.queries.ListCheckResultDaysBefore(ctx, fmtTime(before))
+	if err != nil {
+		return nil, fmt.Errorf("list check result days: %w", err)
+	}
+	out := make([]time.Time, 0, len(days))
+	for _, day := range days {
+		if start, ok := parseDay(day); ok {
+			out = append(out, start)
+		}
+	}
+	return out, nil
 }
 
 // CountCheckResults returns the total number of stored results.
@@ -144,7 +174,9 @@ func (s *Store) UptimeSummaryForMonitor(ctx context.Context, monitorID int64, pr
 }
 
 // AvailabilityForMonitor counts the checks of one monitor at one probe in
-// [from, to). An empty window is not an error: it reports zero checks.
+// [from, to). An empty window is not an error: it reports zero checks. Days
+// that retention already rolled up are added to the raw rows still on hand, so
+// a window longer than the retention period keeps its history.
 func (s *Store) AvailabilityForMonitor(ctx context.Context, monitorID int64, probeID string, from, to time.Time) (UptimePoint, error) {
 	row, err := s.queries.AvailabilityForMonitor(ctx, dbgen.AvailabilityForMonitorParams{
 		MonitorID: monitorID,
@@ -155,11 +187,26 @@ func (s *Store) AvailabilityForMonitor(ctx context.Context, monitorID int64, pro
 	if err != nil {
 		return UptimePoint{}, fmt.Errorf("availability for monitor: %w", err)
 	}
-	return UptimePoint{MonitorID: monitorID, ProbeID: probeID, Total: int(row.Total), OK: int(row.OkCount)}, nil
+	rolled, err := s.queries.AvailabilityRollupForMonitor(ctx, dbgen.AvailabilityRollupForMonitorParams{
+		MonitorID: monitorID,
+		ProbeID:   probeID,
+		Day:       dayKey(from),
+		Day_2:     dayKey(to),
+	})
+	if err != nil {
+		return UptimePoint{}, fmt.Errorf("availability for monitor: %w", err)
+	}
+	return UptimePoint{
+		MonitorID: monitorID,
+		ProbeID:   probeID,
+		Total:     int(row.Total + rolled.Total),
+		OK:        int(row.OkCount + rolled.OkCount),
+	}, nil
 }
 
 // FirstCheckResultAt returns when the oldest stored result of one monitor at
-// one probe was recorded, or the zero time when there is none.
+// one probe was recorded, or the zero time when there is none. A rolled-up day
+// is older than anything retention left behind, so it wins when present.
 func (s *Store) FirstCheckResultAt(ctx context.Context, monitorID int64, probeID string) (time.Time, error) {
 	raw, err := s.queries.MinCheckResultTsForMonitor(ctx, dbgen.MinCheckResultTsForMonitorParams{
 		MonitorID: monitorID,
@@ -168,7 +215,18 @@ func (s *Store) FirstCheckResultAt(ctx context.Context, monitorID int64, probeID
 	if err != nil {
 		return time.Time{}, fmt.Errorf("first check result: %w", err)
 	}
-	return parseTime(raw), nil
+	first := parseTime(raw)
+	day, err := s.queries.MinDailyUptimeDayForMonitor(ctx, dbgen.MinDailyUptimeDayForMonitorParams{
+		MonitorID: monitorID,
+		ProbeID:   probeID,
+	})
+	if err != nil {
+		return time.Time{}, fmt.Errorf("first check result: %w", err)
+	}
+	if rolledStart, ok := parseDay(day); ok && (first.IsZero() || rolledStart.Before(first)) {
+		return rolledStart, nil
+	}
+	return first, nil
 }
 
 // LatencySeries returns availability and latency aggregated into fixed buckets.
@@ -202,7 +260,8 @@ func (s *Store) LatencySeries(ctx context.Context, monitorID int64, probeID stri
 	return out, nil
 }
 
-// DailyUptime returns one availability point per UTC day.
+// DailyUptime returns one availability point per UTC day, drawing on the
+// rollup for the days retention has already pruned.
 func (s *Store) DailyUptime(ctx context.Context, monitorID int64, probeID string, from, to time.Time) ([]model.UptimeBucket, error) {
 	rows, err := s.queries.DailyUptimeSeries(ctx, dbgen.DailyUptimeSeriesParams{
 		MonitorID: monitorID,
@@ -213,22 +272,39 @@ func (s *Store) DailyUptime(ctx context.Context, monitorID int64, probeID string
 	if err != nil {
 		return nil, fmt.Errorf("daily uptime: %w", err)
 	}
-	out := make([]model.UptimeBucket, 0, len(rows))
+	dayTotals := make(map[string]UptimePoint, len(rows))
 	for _, row := range rows {
-		start, err := time.Parse("2006-01-02", row.Day)
-		if err != nil {
+		dayTotals[row.Day] = UptimePoint{Total: int(row.Total), OK: int(row.OkCount)}
+	}
+	rolled, err := s.queries.DailyUptimeRollupSeries(ctx, dbgen.DailyUptimeRollupSeriesParams{
+		MonitorID: monitorID,
+		ProbeID:   probeID,
+		Day:       dayKey(from),
+		Day_2:     dayKey(to),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("daily uptime: %w", err)
+	}
+	for _, row := range rolled {
+		point := dayTotals[row.Day]
+		point.Total += int(row.Total)
+		point.OK += int(row.OkCount)
+		dayTotals[row.Day] = point
+	}
+
+	out := make([]model.UptimeBucket, 0, len(dayTotals))
+	for day, point := range dayTotals {
+		start, ok := parseDay(day)
+		if !ok {
 			continue
 		}
-		bucket := model.UptimeBucket{
-			Start: start.UTC(),
-			Total: int(row.Total),
-			OK:    int(row.OkCount),
-		}
+		bucket := model.UptimeBucket{Start: start, Total: point.Total, OK: point.OK}
 		if bucket.Total > 0 {
 			bucket.UptimeRatio = float64(bucket.OK) / float64(bucket.Total)
 		}
 		out = append(out, bucket)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Start.Before(out[j].Start) })
 	return out, nil
 }
 
@@ -281,16 +357,55 @@ func (s *Store) DailyUptimeForMonitors(ctx context.Context, monitorIDs []int64, 
 	if err != nil {
 		return nil, fmt.Errorf("daily uptime for monitors: %w", err)
 	}
-	out := make([]DailyPoint, 0, len(rows))
+	type dailyKey struct {
+		monitorID int64
+		probeID   string
+		day       string
+	}
+	points := make(map[dailyKey]DailyPoint, len(rows))
 	for _, row := range rows {
-		out = append(out, DailyPoint{
+		key := dailyKey{monitorID: row.MonitorID, probeID: row.ProbeID, day: row.Day}
+		points[key] = DailyPoint{
 			MonitorID: row.MonitorID,
 			ProbeID:   row.ProbeID,
 			Day:       row.Day,
 			Total:     int(row.Total),
 			OK:        int(row.OkCount),
-		})
+		}
 	}
+	rolled, err := s.queries.DailyUptimeRollupForMonitors(ctx, dbgen.DailyUptimeRollupForMonitorsParams{
+		MonitorIds: monitorIDs,
+		Day:        dayKey(from),
+		Day_2:      dayKey(to),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("daily uptime for monitors: %w", err)
+	}
+	for _, row := range rolled {
+		key := dailyKey{monitorID: row.MonitorID, probeID: row.ProbeID, day: row.Day}
+		point := points[key]
+		point.MonitorID = row.MonitorID
+		point.ProbeID = row.ProbeID
+		point.Day = row.Day
+		point.Total += int(row.Total)
+		point.OK += int(row.OkCount)
+		points[key] = point
+	}
+
+	out := make([]DailyPoint, 0, len(points))
+	for _, point := range points {
+		out = append(out, point)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.MonitorID != b.MonitorID {
+			return a.MonitorID < b.MonitorID
+		}
+		if a.ProbeID != b.ProbeID {
+			return a.ProbeID < b.ProbeID
+		}
+		return a.Day < b.Day
+	})
 	return out, nil
 }
 
@@ -472,4 +587,22 @@ func monitorStateFromRow(row dbgen.MonitorState) model.MonitorState {
 		LastMessage:         row.LastMessage,
 		UpSince:             parseTimePtr(row.UpSince),
 	}
+}
+
+// dayStartOf is the instant the UTC day of t begins.
+func dayStartOf(t time.Time) time.Time {
+	u := t.UTC()
+	return time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// dayKey is the UTC day a rollup row belongs to.
+func dayKey(t time.Time) string { return t.UTC().Format("2006-01-02") }
+
+// parseDay reads a rollup day back into the instant it starts at.
+func parseDay(day string) (time.Time, bool) {
+	start, err := time.Parse("2006-01-02", day)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return start.UTC(), true
 }

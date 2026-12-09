@@ -58,7 +58,7 @@ func TestRunOncePrunesOnlyResultsPastTheWindow(t *testing.T) {
 	}
 }
 
-func TestPruneResultsStopsAtTheEndOfTheBacklog(t *testing.T) {
+func TestPruneResultsWalksEveryOldDay(t *testing.T) {
 	ctx := context.Background()
 	st := newTestStore(t)
 
@@ -70,22 +70,27 @@ func TestPruneResultsStopsAtTheEndOfTheBacklog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateMonitor: %v", err)
 	}
-	old := time.Now().UTC().AddDate(0, 0, -200)
-	// One row over a batch boundary, so the loop runs a second, partial batch.
-	total := store.CheckResultDeleteBatch + 1
-	for i := 0; i < total; i++ {
-		if err := st.InsertCheckResult(ctx, model.CheckResult{MonitorID: monitorID, At: old, OK: true}); err != nil {
-			t.Fatalf("InsertCheckResult: %v", err)
+	days := []time.Time{
+		time.Date(2025, 1, 1, 8, 0, 0, 0, time.UTC),
+		time.Date(2025, 1, 2, 8, 0, 0, 0, time.UTC),
+		time.Date(2025, 1, 3, 8, 0, 0, 0, time.UTC),
+	}
+	for _, day := range days {
+		for i := 0; i < 2; i++ {
+			if err := st.InsertCheckResult(ctx, model.CheckResult{MonitorID: monitorID, At: day.Add(time.Duration(i) * time.Minute), OK: true}); err != nil {
+				t.Fatalf("InsertCheckResult: %v", err)
+			}
 		}
 	}
 
 	cleaner := New(st, slog.New(slog.DiscardHandler))
-	removed, err := cleaner.pruneResults(ctx, time.Now().UTC().AddDate(0, 0, -90))
+	cutoff := days[len(days)-1].AddDate(0, 0, 1)
+	removed, err := cleaner.pruneResults(ctx, cutoff)
 	if err != nil {
 		t.Fatalf("pruneResults: %v", err)
 	}
-	if removed != int64(total) {
-		t.Errorf("expected %d rows pruned, got %d", total, removed)
+	if removed != 6 {
+		t.Errorf("expected every row of every old day pruned, got %d", removed)
 	}
 	remaining, err := st.CountCheckResults(ctx)
 	if err != nil {
@@ -93,5 +98,122 @@ func TestPruneResultsStopsAtTheEndOfTheBacklog(t *testing.T) {
 	}
 	if remaining != 0 {
 		t.Errorf("expected an empty table after the sweep, %d rows left", remaining)
+	}
+	availability, err := st.AvailabilityForMonitor(ctx, monitorID, model.LocalProbeID, days[0], cutoff)
+	if err != nil {
+		t.Fatalf("AvailabilityForMonitor: %v", err)
+	}
+	if availability.Total != 6 || availability.OK != 6 {
+		t.Errorf("availability = %+v, want every pruned day still counted", availability)
+	}
+}
+
+// Pruning must not take the long-term availability with it: what a page shows
+// for a year cannot depend on how many days of raw results happen to be left.
+func TestRunOnceKeepsTheHistoryItPrunes(t *testing.T) {
+	ctx := context.Background()
+	st := newTestStore(t)
+
+	monitorID, err := st.CreateMonitor(ctx, model.Monitor{
+		Name: "m", Kind: model.KindHTTP, Target: "https://example.com",
+		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateMonitor: %v", err)
+	}
+	old := time.Date(2025, 3, 4, 9, 30, 0, 0, time.UTC)
+	for i, ok := range []bool{true, true, false} {
+		if err := st.InsertCheckResult(ctx, model.CheckResult{MonitorID: monitorID, At: old.Add(time.Duration(i) * time.Minute), OK: ok}); err != nil {
+			t.Fatalf("InsertCheckResult: %v", err)
+		}
+	}
+	if err := st.InsertCheckResult(ctx, model.CheckResult{MonitorID: monitorID, At: time.Now().UTC(), OK: true}); err != nil {
+		t.Fatalf("InsertCheckResult: %v", err)
+	}
+
+	cleaner := New(st, slog.New(slog.DiscardHandler))
+	if err := cleaner.RunOnce(ctx); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if remaining, err := st.CountCheckResults(ctx); err != nil || remaining != 1 {
+		t.Fatalf("raw results: %d left (%v), want only the fresh one", remaining, err)
+	}
+
+	days, err := st.DailyUptime(ctx, monitorID, model.LocalProbeID, old.AddDate(0, 0, -1), time.Now().UTC())
+	if err != nil {
+		t.Fatalf("DailyUptime: %v", err)
+	}
+	var found bool
+	for _, day := range days {
+		if day.Start.Format("2006-01-02") != "2025-03-04" {
+			continue
+		}
+		found = true
+		if day.Total != 3 || day.OK != 2 {
+			t.Errorf("rolled-up day = %+v, want 3 checks and 2 of them up", day)
+		}
+	}
+	if !found {
+		t.Fatalf("the pruned day is missing from the daily history: %+v", days)
+	}
+
+	availability, err := st.AvailabilityForMonitor(ctx, monitorID, model.LocalProbeID, old.AddDate(0, 0, -1), time.Now().UTC().Add(time.Minute))
+	if err != nil {
+		t.Fatalf("AvailabilityForMonitor: %v", err)
+	}
+	if availability.Total != 4 || availability.OK != 3 {
+		t.Errorf("availability = %+v, want the pruned and the fresh checks together", availability)
+	}
+
+	first, err := st.FirstCheckResultAt(ctx, monitorID, model.LocalProbeID)
+	if err != nil {
+		t.Fatalf("FirstCheckResultAt: %v", err)
+	}
+	if first.Format("2006-01-02") != "2025-03-04" {
+		t.Errorf("first result = %s, want the rolled-up day", first)
+	}
+}
+
+// A result that arrives late for a day already rolled up is added, not
+// substituted, so the day keeps the checks it was already credited with.
+func TestRollupAccumulatesAcrossSweeps(t *testing.T) {
+	ctx := context.Background()
+	st := newTestStore(t)
+
+	monitorID, err := st.CreateMonitor(ctx, model.Monitor{
+		Name: "m", Kind: model.KindHTTP, Target: "https://example.com",
+		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateMonitor: %v", err)
+	}
+	day := time.Date(2025, 5, 1, 12, 0, 0, 0, time.UTC)
+	cutoff := day.AddDate(0, 0, 1)
+
+	if err := st.InsertCheckResult(ctx, model.CheckResult{MonitorID: monitorID, At: day, OK: true}); err != nil {
+		t.Fatalf("InsertCheckResult: %v", err)
+	}
+	if _, err := st.RollupAndPruneDay(ctx, day); err != nil {
+		t.Fatalf("RollupAndPruneDay: %v", err)
+	}
+
+	// A probe that was offline backfills a result for that same day, which the
+	// next sweep has to roll in rather than drop.
+	if err := st.InsertCheckResult(ctx, model.CheckResult{MonitorID: monitorID, At: day.Add(time.Hour), OK: false}); err != nil {
+		t.Fatalf("InsertCheckResult: %v", err)
+	}
+	cleaner := New(st, slog.New(slog.DiscardHandler))
+	if _, err := cleaner.pruneResults(ctx, cutoff); err != nil {
+		t.Fatalf("pruneResults: %v", err)
+	}
+
+	availability, err := st.AvailabilityForMonitor(ctx, monitorID, model.LocalProbeID, day, cutoff)
+	if err != nil {
+		t.Fatalf("AvailabilityForMonitor: %v", err)
+	}
+	if availability.Total != 2 || availability.OK != 1 {
+		t.Errorf("availability = %+v, want the late check added to the day", availability)
 	}
 }

@@ -29,6 +29,15 @@ type ConfigSecret struct {
 	UpdatedAt  string `json:"updated_at"`
 }
 
+type DailyUptime struct {
+	MonitorID    int64    `json:"monitor_id"`
+	ProbeID      string   `json:"probe_id"`
+	Day          string   `json:"day"`
+	Total        int64    `json:"total"`
+	OkCount      int64    `json:"ok_count"`
+	AvgLatencyMs *float64 `json:"avg_latency_ms"`
+}
+
 type Incident struct {
 	ID                  int64   `json:"id"`
 	MonitorID           int64   `json:"monitor_id"`

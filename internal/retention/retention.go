@@ -12,9 +12,14 @@ import (
 	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
-// batchPause is the gap between two pruning batches. It is short enough that a
-// large backlog still goes away in seconds and long enough for queued inserts.
-const batchPause = 10 * time.Millisecond
+// dayPause is the gap between two pruning days. It is short enough that a long
+// backlog still goes away in seconds and long enough for queued inserts.
+const dayPause = 10 * time.Millisecond
+
+// pruneRounds bounds how often the sweep re-lists the days it still has to
+// prune, so a target that keeps writing results with old timestamps cannot keep
+// the sweep running.
+const pruneRounds = 3
 
 // Cleaner deletes rows older than the configured retention period.
 type Cleaner struct {
@@ -54,7 +59,10 @@ func (c *Cleaner) RunOnce(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load settings: %w", err)
 	}
-	cutoff := time.Now().UTC().AddDate(0, 0, -cfg.RetentionDays)
+	// The cutoff is a day boundary: a day is rolled up and pruned as a whole,
+	// so the rollup can accumulate a day's checks without a later sweep seeing
+	// a fragment of it again.
+	cutoff := dayStart(time.Now().UTC().AddDate(0, 0, -cfg.RetentionDays))
 
 	results, err := c.pruneResults(ctx, cutoff)
 	if err != nil {
@@ -77,23 +85,41 @@ func (c *Cleaner) RunOnce(ctx context.Context) error {
 	return nil
 }
 
-// pruneResults removes old results in batches, pausing between them so that
-// inserts queued behind the single SQLite writer get through.
+// pruneResults walks the days that still hold results past the cutoff and
+// moves each into the daily history before deleting it. A day is one short
+// transaction, and the pause between days lets inserts queued behind the
+// single SQLite writer through.
+//
+// A round can leave a day behind: a probe that backfills a result for a day
+// already visited inserts it after the round passed it. The loop re-lists the
+// days, which is what keeps such a result from being pruned unrolled.
 func (c *Cleaner) pruneResults(ctx context.Context, cutoff time.Time) (int64, error) {
 	var total int64
-	for {
-		removed, err := c.store.DeleteCheckResultsBatch(ctx, cutoff, store.CheckResultDeleteBatch)
+	for round := 0; round < pruneRounds; round++ {
+		days, err := c.store.CheckResultDaysBefore(ctx, cutoff)
 		if err != nil {
 			return total, err
 		}
-		total += removed
-		if removed < store.CheckResultDeleteBatch {
+		if len(days) == 0 {
 			return total, nil
 		}
-		select {
-		case <-ctx.Done():
-			return total, ctx.Err()
-		case <-time.After(batchPause):
+		for _, day := range days {
+			removed, err := c.store.RollupAndPruneDay(ctx, day)
+			if err != nil {
+				return total, err
+			}
+			total += removed
+			select {
+			case <-ctx.Done():
+				return total, ctx.Err()
+			case <-time.After(dayPause):
+			}
 		}
 	}
+	return total, nil
+}
+
+// dayStart is the instant the UTC day of t begins.
+func dayStart(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }

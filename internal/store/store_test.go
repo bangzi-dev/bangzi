@@ -255,16 +255,23 @@ func TestRetentionPruning(t *testing.T) {
 		t.Fatalf("InsertCheckResult: %v", err)
 	}
 
-	removed, err := s.DeleteCheckResultsBatch(ctx, time.Now().UTC().Add(-90*24*time.Hour), 0)
+	removed, err := s.RollupAndPruneDay(ctx, old)
 	if err != nil {
-		t.Fatalf("DeleteCheckResultsBatch: %v", err)
+		t.Fatalf("RollupAndPruneDay: %v", err)
 	}
 	if removed != 1 {
 		t.Errorf("expected 1 pruned row, got %d", removed)
 	}
+	remaining, err := s.CountCheckResults(ctx)
+	if err != nil {
+		t.Fatalf("CountCheckResults: %v", err)
+	}
+	if remaining != 1 {
+		t.Errorf("a prune must only touch the day it was given, %d rows left", remaining)
+	}
 }
 
-func TestDeleteCheckResultsBatchHonoursLimit(t *testing.T) {
+func TestRollupAndPruneDayRecordsTheDayItRemoves(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 
@@ -276,27 +283,34 @@ func TestDeleteCheckResultsBatchHonoursLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateMonitor: %v", err)
 	}
-	old := time.Now().UTC().Add(-200 * 24 * time.Hour)
-	for i := 0; i < 3; i++ {
-		if err := s.InsertCheckResult(ctx, model.CheckResult{MonitorID: monitorID, At: old, OK: true}); err != nil {
+	day := time.Date(2025, 2, 3, 6, 0, 0, 0, time.UTC)
+	for i, ok := range []bool{true, false, true} {
+		if err := s.InsertCheckResult(ctx, model.CheckResult{MonitorID: monitorID, At: day.Add(time.Duration(i) * time.Minute), OK: ok}); err != nil {
 			t.Fatalf("InsertCheckResult: %v", err)
 		}
 	}
 
-	cutoff := time.Now().UTC().Add(-90 * 24 * time.Hour)
-	removed, err := s.DeleteCheckResultsBatch(ctx, cutoff, 2)
+	removed, err := s.RollupAndPruneDay(ctx, day.Add(9*time.Hour))
 	if err != nil {
-		t.Fatalf("DeleteCheckResultsBatch: %v", err)
+		t.Fatalf("RollupAndPruneDay: %v", err)
 	}
-	if removed != 2 {
-		t.Fatalf("expected the batch to stop at its limit, removed %d", removed)
+	if removed != 3 {
+		t.Fatalf("expected 3 rows pruned, got %d", removed)
 	}
-	remaining, err := s.CountCheckResults(ctx)
+
+	days, err := s.CheckResultDaysBefore(ctx, day.AddDate(0, 0, 1))
 	if err != nil {
-		t.Fatalf("CountCheckResults: %v", err)
+		t.Fatalf("CheckResultDaysBefore: %v", err)
 	}
-	if remaining != 1 {
-		t.Errorf("expected 1 row left after a limited batch, got %d", remaining)
+	if len(days) != 0 {
+		t.Errorf("the day should be pruned, %v still listed", days)
+	}
+	availability, err := s.AvailabilityForMonitor(ctx, monitorID, model.LocalProbeID, day, day.AddDate(0, 0, 1))
+	if err != nil {
+		t.Fatalf("AvailabilityForMonitor: %v", err)
+	}
+	if availability.Total != 3 || availability.OK != 2 {
+		t.Errorf("availability = %+v, want the pruned day to stay counted", availability)
 	}
 }
 
