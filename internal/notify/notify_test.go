@@ -350,3 +350,184 @@ func TestRenderBodyExpiryPlaceholdersAreEmptyWhenUnset(t *testing.T) {
 		t.Errorf("got %s want %s", out, want)
 	}
 }
+
+// A mistyped URL or a rejected token will never succeed, so retrying it only
+// hides the misconfiguration longer.
+func TestWebhookClassifiesARejectedRequest(t *testing.T) {
+	cases := []struct {
+		status    int
+		permanent bool
+	}{
+		{http.StatusBadRequest, true},
+		{http.StatusNotFound, true},
+		{http.StatusRequestEntityTooLarge, true},
+		{http.StatusRequestTimeout, false},
+		{http.StatusTooManyRequests, false},
+		{http.StatusInternalServerError, false},
+		{http.StatusServiceUnavailable, false},
+	}
+	for _, tc := range cases {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(tc.status)
+		}))
+		err := SendWebhook(context.Background(), srv.Client(), json.RawMessage(`{"url":"`+srv.URL+`"}`), sampleEvent())
+		srv.Close()
+		if err == nil {
+			t.Fatalf("%d: expected an error", tc.status)
+		}
+		if got := isPermanent(err); got != tc.permanent {
+			t.Errorf("%d: permanent = %v, want %v (%v)", tc.status, got, tc.permanent, err)
+		}
+	}
+}
+
+func TestWebhookTreatsAnUnreachableHostAsRetryable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	url := srv.URL
+	srv.Close() // nothing listens there any more
+
+	err := SendWebhook(context.Background(), &http.Client{Timeout: time.Second}, json.RawMessage(`{"url":"`+url+`"}`), sampleEvent())
+	if err == nil {
+		t.Fatal("expected a transport error")
+	}
+	if isPermanent(err) {
+		t.Errorf("a transport error must stay retryable: %v", err)
+	}
+}
+
+func TestParseRetryAfter(t *testing.T) {
+	cases := []struct {
+		header string
+		want   time.Duration
+		ok     bool
+	}{
+		{"120", 120 * time.Second, true},
+		{" 5 ", 5 * time.Second, true},
+		{"0", 0, true},
+		{"", 0, false},
+		{"soon", 0, false},
+		{"-3", 0, false},
+		{"999999", maxRetryAfter, true},
+	}
+	for _, tc := range cases {
+		got, ok := parseRetryAfter(tc.header)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("parseRetryAfter(%q) = %v,%v, want %v,%v", tc.header, got, ok, tc.want, tc.ok)
+		}
+	}
+
+	date := time.Now().Add(90 * time.Second).UTC().Format(http.TimeFormat)
+	if got, ok := parseRetryAfter(date); !ok || got < 85*time.Second || got > 95*time.Second {
+		t.Errorf("an HTTP date should be read as a pause, got %v,%v", got, ok)
+	}
+}
+
+func TestDispatcherDoesNotRetryAPermanentFailure(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer srv.Close()
+
+	d := New(nil, nil, slog.New(slog.DiscardHandler), Options{RetryAfter: 10 * time.Millisecond})
+	d.Start(context.Background())
+	defer d.Stop()
+
+	d.enqueue(job{
+		channel: model.NotificationChannel{
+			ID: 1, Name: "hook", Type: model.ChannelWebhook, Enabled: true,
+			Config: json.RawMessage(`{"url":"` + srv.URL + `"}`),
+		},
+		event: sampleEvent(),
+	})
+
+	time.Sleep(400 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("a 400 must be attempted once, saw %d", calls)
+	}
+}
+
+// A body template that names a placeholder which does not exist is a mistake
+// in the configuration, not a provider having a bad day.
+func TestDispatcherDoesNotRetryARenderFailure(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	d := New(nil, nil, slog.New(slog.DiscardHandler), Options{RetryAfter: 10 * time.Millisecond})
+	d.Start(context.Background())
+	defer d.Stop()
+
+	d.enqueue(job{
+		channel: model.NotificationChannel{
+			ID: 1, Name: "hook", Type: model.ChannelWebhook, Enabled: true,
+			Config: json.RawMessage(`{"url":"` + srv.URL + `","bodyTemplate":"{{monitor.nmae}}}"}`),
+		},
+		event: sampleEvent(),
+	})
+
+	time.Sleep(400 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("a template that cannot render must not reach the provider, saw %d calls", calls)
+	}
+}
+
+// A provider that says when to come back is obeyed instead of the computed
+// backoff; with an hour-long default, only the header can explain a retry.
+func TestDispatcherHonoursRetryAfter(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		attempt := calls
+		mu.Unlock()
+		if attempt == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	d := New(nil, nil, slog.New(slog.DiscardHandler), Options{RetryAfter: time.Hour})
+	d.Start(context.Background())
+	defer d.Stop()
+
+	d.enqueue(job{
+		channel: model.NotificationChannel{
+			ID: 1, Name: "hook", Type: model.ChannelWebhook, Enabled: true,
+			Config: json.RawMessage(`{"url":"` + srv.URL + `"}`),
+		},
+		event: sampleEvent(),
+	})
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		got := calls
+		mu.Unlock()
+		if got >= 2 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	t.Fatalf("Retry-After: 0 should have produced a second attempt at once, saw %d", calls)
+}

@@ -324,14 +324,21 @@ func (d *Dispatcher) attempt(ctx context.Context, j job) {
 
 func (d *Dispatcher) failed(ctx context.Context, j job, cause error) {
 	j.attempts++
-	if j.attempts >= d.maxAttempts {
+	// A rejected request or a broken configuration stays broken however often
+	// it is tried, so it is reported once instead of filling the retry list.
+	permanent := isPermanent(cause)
+	if permanent || j.attempts >= d.maxAttempts {
 		d.logger.Error("notification delivery failed",
 			"channel", j.channel.ID, "channelName", j.channel.Name,
 			"monitor", j.event.Monitor.ID, "event", j.event.Type,
-			"attempts", j.attempts, "error", cause)
+			"attempts", j.attempts, "permanent", permanent, "error", cause)
 		return
 	}
 	wait := d.retryAfter << (j.attempts - 1)
+	// A provider that names a pause knows better than the computed backoff.
+	if requested, ok := requestedWait(cause); ok {
+		wait = requested
+	}
 	d.logger.Warn("notification delivery failed, retrying",
 		"channel", j.channel.ID, "channelName", j.channel.Name,
 		"monitor", j.event.Monitor.ID, "event", j.event.Type,
