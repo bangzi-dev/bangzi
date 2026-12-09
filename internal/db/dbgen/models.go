@@ -4,6 +4,15 @@
 
 package dbgen
 
+type ApiToken struct {
+	ID         int64   `json:"id"`
+	Name       string  `json:"name"`
+	TokenHash  string  `json:"token_hash"`
+	CreatedAt  string  `json:"created_at"`
+	LastUsedAt *string `json:"last_used_at"`
+	ExpiresAt  *string `json:"expires_at"`
+}
+
 type CheckResult struct {
 	ID             int64   `json:"id"`
 	MonitorID      int64   `json:"monitor_id"`

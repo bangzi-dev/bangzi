@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alexedwards/scs/v2"
@@ -169,6 +170,21 @@ type StatusPageHost interface {
 type Server struct {
 	deps Dependencies
 	mux  *http.ServeMux
+
+	// now is the clock the token throttle reads; tests set it.
+	now func() time.Time
+	// tokenUsed is when each token last wrote its use, so an authenticated
+	// request does not become a write.
+	tokenMu   sync.Mutex
+	tokenUsed map[int64]time.Time
+}
+
+// clock is the server's notion of now.
+func (s *Server) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now().UTC()
 }
 
 // New builds a Server and its routing table.
@@ -176,7 +192,7 @@ func New(deps Dependencies) *Server {
 	if deps.Logger == nil {
 		deps.Logger = slog.Default()
 	}
-	s := &Server{deps: deps, mux: http.NewServeMux()}
+	s := &Server{deps: deps, mux: http.NewServeMux(), tokenUsed: make(map[int64]time.Time)}
 	s.routes()
 	return s
 }
@@ -266,6 +282,9 @@ func (s *Server) routes() {
 	m.Handle("POST /api/v1/market/upgrade", s.authenticated(s.handleUpgradePlugin))
 	m.Handle("POST /api/v1/market/rollback", s.authenticated(s.handleRollbackPlugin))
 
+	m.Handle("GET /api/v1/tokens", s.authenticated(s.handleListAPITokens))
+	m.Handle("POST /api/v1/tokens", s.authenticated(s.handleCreateAPIToken))
+	m.Handle("DELETE /api/v1/tokens/{id}", s.authenticated(s.handleDeleteAPIToken))
 	m.Handle("GET /api/v1/settings", s.authenticated(s.handleGetSettings))
 	m.Handle("PUT /api/v1/settings", s.authenticated(s.handleUpdateSettings))
 	m.Handle("POST /api/v1/settings/password", s.authenticated(s.handleChangePassword))
@@ -316,6 +335,12 @@ func (s *Server) routes() {
 // it.
 func (s *Server) authenticated(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A live API token is administrator-equivalent. A missing or malformed
+		// header is not a rejection: the request continues as a browser one.
+		if s.bearerAuthorised(r) {
+			next(w, r)
+			return
+		}
 		if s.currentUserID(r.Context()) == 0 {
 			writeError(w, http.StatusUnauthorized, "authentication required")
 			return
@@ -325,8 +350,10 @@ func (s *Server) authenticated(next http.HandlerFunc) http.Handler {
 }
 
 func (s *Server) currentUserID(ctx context.Context) int64 {
-	if id := s.deps.Sessions.GetInt64(ctx, SessionUserIDKey); id != 0 {
-		return id
+	if s.deps.Sessions != nil {
+		if id := s.deps.Sessions.GetInt64(ctx, SessionUserIDKey); id != 0 {
+			return id
+		}
 	}
 	// The development listener has no login screen to get past, so an anonymous
 	// request is the local administrator.

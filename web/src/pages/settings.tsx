@@ -1,4 +1,4 @@
-import { Check, Copy, KeyRound, Plus, Radio, SlidersHorizontal, Trash2, type LucideIcon } from "lucide-react";
+import { Check, Copy, KeyRound, Plus, Radio, SlidersHorizontal, Ticket, Trash2, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
@@ -19,8 +19,8 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { formatRelativeTime } from "@/lib/format";
-import type { Probe, Settings } from "@/lib/types";
+import { formatDateTime, formatRelativeTime } from "@/lib/format";
+import type { APIToken, Probe, Settings } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
@@ -51,6 +51,7 @@ export function SettingsPage() {
   const settings = useAsync(() => api.settings(), []);
   const pages = useAsync(() => api.statusPages(), []);
   const probes = useAsync(() => api.probes(), []);
+  const tokens = useAsync(() => api.tokens(), []);
 
   const [form, setForm] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
@@ -63,6 +64,10 @@ export function SettingsPage() {
   const [token, setToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [deletingProbe, setDeletingProbe] = useState<Probe | null>(null);
+  const [newTokenName, setNewTokenName] = useState("");
+  const [apiToken, setAPIToken] = useState<string | null>(null);
+  const [apiTokenCopied, setAPITokenCopied] = useState(false);
+  const [deletingToken, setDeletingToken] = useState<APIToken | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -142,6 +147,48 @@ export function SettingsPage() {
       toast.error(errorMessage(cause));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const createAPIToken = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const created = await api.createToken(newTokenName);
+      setAPIToken(created.token);
+      setNewTokenName("");
+      toast(t("settings.tokenCreatedToast"));
+      tokens.reload();
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeToken = async (token: APIToken) => {
+    setBusy(true);
+    try {
+      await api.deleteToken(token.id);
+      toast(t("settings.tokenRevoked"));
+      setDeletingToken(null);
+      tokens.reload();
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyAPIToken = async () => {
+    if (!apiToken) return;
+    try {
+      await navigator.clipboard.writeText(apiToken);
+      toast(t("action.copied"));
+      setAPITokenCopied(true);
+      window.setTimeout(() => setAPITokenCopied(false), 1600);
+    } catch (cause) {
+      toast.error(errorMessage(cause));
     }
   };
 
@@ -403,6 +450,83 @@ export function SettingsPage() {
         )}
       </Panel>
 
+      <Panel className="gap-0 py-0">
+        <CardHeader className="border-b py-4">
+          <PanelTitle icon={Ticket}>{t("settings.apiTokens")}</PanelTitle>
+          <CardDescription>{t("settings.apiTokensHint")}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4 py-5">
+          {tokens.error ? <ErrorBlock error={tokens.error} onRetry={tokens.reload} /> : null}
+
+          {apiToken ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-degraded-soft px-3.5 py-2.5 ring-1 ring-degraded/25">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-degraded">{t("settings.apiToken")}</p>
+                <p className="truncate font-mono text-xs">{apiToken}</p>
+                <p className="text-xs text-muted-foreground">{t("settings.apiTokenHint")}</p>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => void copyAPIToken()}>
+                {apiTokenCopied ? <Check /> : <Copy />}
+                {t("action.copy")}
+              </Button>
+            </div>
+          ) : null}
+
+          <form className="flex flex-wrap items-end gap-2" onSubmit={createAPIToken}>
+            <Field className="min-w-48 flex-1">
+              <FieldLabel htmlFor="token-name">{t("settings.tokenName")}</FieldLabel>
+              <Input
+                id="token-name"
+                value={newTokenName}
+                placeholder={t("settings.tokenNamePlaceholder")}
+                onChange={(event) => setNewTokenName(event.target.value)}
+                required
+              />
+            </Field>
+            <Button type="submit" variant="outline" disabled={busy}>
+              <Plus />
+              {t("settings.newToken")}
+            </Button>
+          </form>
+
+          {(tokens.data ?? []).length === 0 ? <EmptyBlock message={t("settings.noTokens")} /> : null}
+        </CardContent>
+
+        {(tokens.data ?? []).length === 0 ? null : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("settings.tokenName")}</TableHead>
+                <TableHead>{t("settings.tokenCreated")}</TableHead>
+                <TableHead>{t("settings.tokenLastUsed")}</TableHead>
+                <TableHead className="w-12" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {(tokens.data ?? []).map((token) => (
+                <TableRow key={token.id}>
+                  <TableCell className="font-medium">{token.name}</TableCell>
+                  <TableCell className="num text-xs text-muted-foreground">{formatDateTime(token.createdAt, locale)}</TableCell>
+                  <TableCell className="num text-xs text-muted-foreground">
+                    {token.lastUsedAt ? formatRelativeTime(token.lastUsedAt, Date.now(), locale) : t("settings.never")}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm" className={DANGER_ACTION}
+                      aria-label={t("action.remove")}
+                      onClick={() => setDeletingToken(token)}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </Panel>
+
       <AlertDialog open={deletingProbe !== null} onOpenChange={(open) => !open && setDeletingProbe(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -412,6 +536,23 @@ export function SettingsPage() {
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
             <AlertDialogAction variant="destructive" disabled={busy} onClick={() => deletingProbe && void removeProbe(deletingProbe)}>
+              {t("action.remove")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={deletingToken !== null} onOpenChange={(open) => !open && setDeletingToken(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("action.remove")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("settings.tokenDeletePrompt")} {deletingToken?.name ?? ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" disabled={busy} onClick={() => deletingToken && void removeToken(deletingToken)}>
               {t("action.remove")}
             </AlertDialogAction>
           </AlertDialogFooter>

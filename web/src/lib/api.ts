@@ -1,4 +1,6 @@
 import type {
+  APIToken,
+  APITokenCreated,
   Availability,
   Channel,
   ChannelInput,
@@ -209,6 +211,10 @@ export const api = {
   updateSettings: (settings: Settings) => request<Settings>("settings", { method: "PUT", ...json(settings) }),
   changePassword: (currentPassword: string, newPassword: string) =>
     request<void>("settings/password", { method: "POST", ...json({ currentPassword, newPassword }) }),
+
+  tokens: () => request<{ tokens: APIToken[] }>("tokens").then((r) => r.tokens ?? []),
+  createToken: (name: string) => request<APITokenCreated>("tokens", { method: "POST", ...json({ name }) }),
+  deleteToken: (id: number) => request<void>(`tokens/${id}`, { method: "DELETE" }),
 
   probes: () => request<Probe[]>("probes"),
   createProbe: (name: string, location: string) => request<ProbeCreated>("probes", { method: "POST", ...json({ name, location }) }),

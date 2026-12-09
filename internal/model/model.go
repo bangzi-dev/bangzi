@@ -163,6 +163,16 @@ type Plugin struct {
 	UpdatedAt    time.Time    `json:"updatedAt"`
 }
 
+// APIToken is a named credential for programmatic access. The secret itself is
+// never stored, so it is absent here by construction.
+type APIToken struct {
+	ID         int64      `json:"id"`
+	Name       string     `json:"name"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
+}
+
 // Probe is a registered remote check node.
 type Probe struct {
 	ID              string     `json:"id"`
