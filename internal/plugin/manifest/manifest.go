@@ -55,9 +55,10 @@ type Manifest struct {
 	Description    string           `json:"description,omitempty"`
 	Author         string           `json:"author,omitempty"`
 	Homepage       string           `json:"homepage,omitempty"`
-	// Icon is a package-relative path to the plugin's icon, e.g. "logo.svg".
-	// A plugin that omits it and ships a root logo.<ext> is still shown with that
-	// logo, which is why the theme packages need no manifest change.
+	// Icon is a package-relative path to the plugin's icon, e.g. "icon.svg".
+	// A plugin that omits it and ships a root icon.<ext> (or the legacy
+	// logo.<ext>) is still shown with that file, which is why a notifier or
+	// check needs no manifest change to carry its icon.
 	Icon         string          `json:"icon,omitempty"`
 	Entry        string          `json:"entry,omitempty"`
 	Permissions  Permissions     `json:"permissions"`

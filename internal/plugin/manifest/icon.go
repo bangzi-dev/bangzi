@@ -13,7 +13,7 @@ import (
 
 // LogoExtensions lists the image extensions a plugin may use for its icon, in
 // the order an undeclared icon is probed. It is the same set the unpacker
-// accepts for a package-root logo, so a file that installs can be served.
+// accepts for a package-root icon, so a file that installs can be served.
 var LogoExtensions = []string{".svg", ".png", ".webp", ".jpg", ".jpeg", ".gif"}
 
 // ErrNoIcon reports that a plugin ships no icon at all, which callers turn into
@@ -64,17 +64,20 @@ func IconFile(dir, declared string) ([]byte, string, error) {
 		}
 		return readIcon(full, declared)
 	}
-	for _, ext := range LogoExtensions {
-		name := "logo" + ext
-		candidate := filepath.Join(dir, name)
-		payload, err := os.ReadFile(candidate)
-		if err != nil {
-			continue
+	// Probe the current icon.<ext> convention across every extension before the
+	// legacy logo.<ext>, so a package shipping both names shows its current icon.
+	for _, stem := range []string{"icon", "logo"} {
+		for _, ext := range LogoExtensions {
+			name := stem + ext
+			payload, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				continue
+			}
+			if len(payload) > maxIconBytes {
+				return nil, "", fmt.Errorf("icon %q is larger than %d bytes", name, maxIconBytes)
+			}
+			return payload, LogoContentType(ext), nil
 		}
-		if len(payload) > maxIconBytes {
-			return nil, "", fmt.Errorf("icon %q is larger than %d bytes", name, maxIconBytes)
-		}
-		return payload, LogoContentType(ext), nil
 	}
 	return nil, "", ErrNoIcon
 }
@@ -127,7 +130,7 @@ func ValidateIconPath(icon string) error {
 	// "./logo.svg" and "assets//logo.png" cannot silently disagree with the
 	// file the package ships.
 	if cleaned := path.Clean(icon); cleaned != icon {
-		return fmt.Errorf("%q must be a clean relative path such as logo.svg or assets/icon.png", icon)
+		return fmt.Errorf("%q must be a clean relative path such as icon.svg or assets/icon.png", icon)
 	}
 	// A leading ".." is already clean, so it needs its own refusal.
 	if icon == ".." || strings.HasPrefix(icon, "../") {
