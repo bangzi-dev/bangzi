@@ -70,8 +70,15 @@ func placeholders(ev model.Event) map[string]string {
 
 		"check.status":     ev.Check.Status,
 		"check.error":      ev.Check.Error,
+		"check.warning":    ev.Check.Warning,
 		"check.latencyMs":  "",
 		"check.statusCode": "",
+		// A warning may be about a certificate that expires; the instant is
+		// empty for every other event.
+		"check.certNotAfter": "",
+	}
+	if ev.Check.CertNotAfter != nil {
+		values["check.certNotAfter"] = ev.Check.CertNotAfter.UTC().Format("2006-01-02T15:04:05Z07:00")
 	}
 	if ev.Check.LatencyMs != nil {
 		values["check.latencyMs"] = strconv.FormatInt(*ev.Check.LatencyMs, 10)
