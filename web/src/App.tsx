@@ -38,7 +38,7 @@ function Routes({ session, onSession }: { session: Session; onSession: () => voi
       {route.name === "plugins" ? <PluginsPage /> : null}
       {route.name === "status-pages" ? <StatusPagesPage /> : null}
       {route.name === "maintenance" ? <MaintenancePage /> : null}
-      {route.name === "status-page" ? <StatusPageEditorPage id={route.id} /> : null}
+      {route.name === "status-page" ? <StatusPageEditorPage key={route.id} id={route.id} /> : null}
       {route.name === "settings" ? <SettingsPage /> : null}
     </AppShell>
   );

@@ -440,6 +440,22 @@ func TestMaintenanceCrud(t *testing.T) {
 	}
 }
 
+// The console sends an empty window as null, and reads it back as absent.
+func TestMaintenanceWithoutWindow(t *testing.T) {
+	s := newDevAuthServer(t, true, true)
+
+	code, created := call(t, s, http.MethodPost, "/api/v1/maintenances", map[string]any{
+		"title": "Upgrade", "strategy": "manual", "active": true,
+		"startAt": nil, "endAt": nil,
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create = %d (%v)", code, created)
+	}
+	if _, ok := created["startAt"]; ok {
+		t.Errorf("a window without a start must not report one: %v", created)
+	}
+}
+
 func TestMaintenanceValidation(t *testing.T) {
 	s := newDevAuthServer(t, true, true)
 	monitorID := seedMonitor(t, s, "api")

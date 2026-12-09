@@ -29,24 +29,24 @@ type maintenanceInput struct {
 }
 
 type maintenanceView struct {
-	ID            int64     `json:"id"`
-	Title         string    `json:"title"`
-	Description   string    `json:"description"`
-	Strategy      string    `json:"strategy"`
-	Active        bool      `json:"active"`
-	Running       bool      `json:"running"`
-	StartAt       time.Time `json:"startAt"`
-	EndAt         time.Time `json:"endAt"`
-	Timezone      string    `json:"timezone"`
-	Recurrence    string    `json:"recurrence"`
-	Weekdays      []int     `json:"weekdays"`
-	DayOfMonth    int       `json:"dayOfMonth"`
-	WindowStart   string    `json:"windowStart"`
-	WindowEnd     string    `json:"windowEnd"`
-	MonitorIDs    []int64   `json:"monitorIds"`
-	StatusPageIDs []int64   `json:"statusPageIds"`
-	CreatedAt     time.Time `json:"createdAt"`
-	UpdatedAt     time.Time `json:"updatedAt"`
+	ID            int64      `json:"id"`
+	Title         string     `json:"title"`
+	Description   string     `json:"description"`
+	Strategy      string     `json:"strategy"`
+	Active        bool       `json:"active"`
+	Running       bool       `json:"running"`
+	StartAt       *time.Time `json:"startAt,omitempty"`
+	EndAt         *time.Time `json:"endAt,omitempty"`
+	Timezone      string     `json:"timezone"`
+	Recurrence    string     `json:"recurrence"`
+	Weekdays      []int      `json:"weekdays"`
+	DayOfMonth    int        `json:"dayOfMonth"`
+	WindowStart   string     `json:"windowStart"`
+	WindowEnd     string     `json:"windowEnd"`
+	MonitorIDs    []int64    `json:"monitorIds"`
+	StatusPageIDs []int64    `json:"statusPageIds"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	UpdatedAt     time.Time  `json:"updatedAt"`
 }
 
 func toMaintenanceView(m model.Maintenance, now time.Time) maintenanceView {
@@ -57,8 +57,6 @@ func toMaintenanceView(m model.Maintenance, now time.Time) maintenanceView {
 		Strategy:      m.Strategy,
 		Active:        m.Active,
 		Running:       m.Covers(now),
-		StartAt:       m.StartAt,
-		EndAt:         m.EndAt,
 		Timezone:      m.Timezone,
 		Recurrence:    m.Recurrence,
 		Weekdays:      m.Weekdays,
@@ -69,6 +67,12 @@ func toMaintenanceView(m model.Maintenance, now time.Time) maintenanceView {
 		StatusPageIDs: m.StatusPageIDs,
 		CreatedAt:     m.CreatedAt,
 		UpdatedAt:     m.UpdatedAt,
+	}
+	if !m.StartAt.IsZero() {
+		view.StartAt = &m.StartAt
+	}
+	if !m.EndAt.IsZero() {
+		view.EndAt = &m.EndAt
 	}
 	if view.Weekdays == nil {
 		view.Weekdays = []int{}

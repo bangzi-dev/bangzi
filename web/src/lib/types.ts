@@ -286,8 +286,8 @@ export type Maintenance = {
   active: boolean;
   /** Whether the window covers the moment the list was read. */
   running: boolean;
-  startAt: string;
-  endAt: string;
+  startAt: string | null;
+  endAt: string | null;
   timezone: string;
   recurrence: MaintenanceRecurrence;
   weekdays: number[];

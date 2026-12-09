@@ -67,8 +67,8 @@ function emptyMaintenance(): MaintenanceInput {
     description: "",
     strategy: "manual",
     active: true,
-    startAt: "",
-    endAt: "",
+    startAt: null,
+    endAt: null,
     timezone: "UTC",
     recurrence: "",
     weekdays: [],
@@ -81,7 +81,7 @@ function emptyMaintenance(): MaintenanceInput {
 }
 
 /** An ISO instant as the value a datetime-local input wants. */
-function toLocalInput(iso: string): string {
+function toLocalInput(iso: string | null): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -89,10 +89,10 @@ function toLocalInput(iso: string): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function fromLocalInput(value: string): string {
-  if (!value) return "";
+function fromLocalInput(value: string): string | null {
+  if (!value) return null;
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toISOString();
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
 export function MaintenancePage() {

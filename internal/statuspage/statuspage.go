@@ -466,7 +466,8 @@ func (r *Renderer) handleManifest(w http.ResponseWriter, req *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/manifest+json")
 	w.Header().Set("Cache-Control", "no-cache")
-	writeJSON(w, http.StatusOK, manifest)
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(manifest)
 }
 
 // pageForRequest resolves the page a request addresses and applies its access
