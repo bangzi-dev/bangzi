@@ -25,6 +25,21 @@ export function isHttpUrl(value: string): boolean {
   }
 }
 
+/** Trim and lowercase a domain as typed, matching the server's normalisation. */
+export function normalizeDomain(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+// Mirrors the server's domainPattern (api_statuspages.go) exactly: a bare
+// hostname with at least one dot, labels of 1-63 letters/digits/hyphens that
+// neither start nor end with a hyphen. No scheme, port, path or underscore.
+const BARE_HOSTNAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/** True when the value (after normalisation) is a bare hostname like `status.example.com`. */
+export function isBareHostname(value: string): boolean {
+  return BARE_HOSTNAME.test(normalizeDomain(value));
+}
+
 /** Status page slugs: lowercase letters, digits, single dashes between segments. */
 export function isSlug(value: string): boolean {
   return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value.trim());

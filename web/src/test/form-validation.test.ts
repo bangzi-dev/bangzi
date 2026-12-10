@@ -105,3 +105,24 @@ test("every analytics provider has a label and monogram tile", () => {
   expect(providerLabel("google")).toBe("Google Analytics");
   expect(providerLabel("unknown-provider")).toBe("unknown-provider");
 });
+
+import { isBareHostname, normalizeDomain } from "@/lib/form-validation";
+
+test("isBareHostname mirrors the server's bare-hostname rule", () => {
+  expect(isBareHostname("status.example.com")).toBe(true);
+  expect(isBareHostname("example.com")).toBe(true);
+  expect(isBareHostname("a.b")).toBe(true);
+  // Case and surrounding whitespace are normalised away, as on the server.
+  expect(isBareHostname("  Status.Example.COM ")).toBe(true);
+  expect(normalizeDomain("  Status.Example.COM ")).toBe("status.example.com");
+
+  expect(isBareHostname("localhost")).toBe(false);
+  expect(isBareHostname("https://example.com")).toBe(false);
+  expect(isBareHostname("example.com:8080")).toBe(false);
+  expect(isBareHostname("example.com/path")).toBe(false);
+  expect(isBareHostname("-bad.example.com")).toBe(false);
+  expect(isBareHostname("bad-.example.com")).toBe(false);
+  expect(isBareHostname("under_score.example.com")).toBe(false);
+  expect(isBareHostname("")).toBe(false);
+  expect(isBareHostname(`${"a".repeat(64)}.example.com`)).toBe(false);
+});

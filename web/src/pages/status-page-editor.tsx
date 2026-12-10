@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/field";
 import { Chip } from "@/components/chip";
 import { DiscardChangesDialog } from "@/components/dirty-close-dialog";
-import { isSlug, parseBoundedInteger } from "@/lib/form-validation";
+import { isBareHostname, isSlug, normalizeDomain, parseBoundedInteger } from "@/lib/form-validation";
 import { navigate } from "@/lib/router";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -87,6 +87,8 @@ export function StatusPageEditorPage({ id }: { id: number }) {
   const [passwordConfirm, setPasswordConfirm] = useState("");
   const [saveErrors, setSaveErrors] = useState<Record<string, boolean>>({});
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [domainInput, setDomainInput] = useState("");
+  const [domainError, setDomainError] = useState<"invalid" | "duplicate" | null>(null);
 
   // Background refetches must not clobber an in-progress edit: the form
   // resyncs from server data only while the draft is clean. Save/upload
@@ -794,21 +796,43 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                 className="flex flex-wrap items-start gap-2"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  const input = event.currentTarget.elements.namedItem("domain") as HTMLInputElement;
-                  const domain = input.value.trim().toLowerCase();
-                  if (domain === "" || form.domains.includes(domain)) return;
+                  const domain = normalizeDomain(domainInput);
+                  if (!isBareHostname(domain)) {
+                    setDomainError("invalid");
+                    return;
+                  }
+                  if (form.domains.includes(domain)) {
+                    setDomainError("duplicate");
+                    return;
+                  }
+                  setDomainError(null);
                   update("domains", [...form.domains, domain]);
-                  input.value = "";
+                  setDomainInput("");
                 }}
               >
-                <Field className="min-w-48 flex-1">
+                <Field className="min-w-48 flex-1" data-invalid={domainError !== null || undefined}>
+                  <FieldLabel htmlFor="domain">{t("statusPageEditor.domains")}</FieldLabel>
                   <Input
                     id="domain"
                     name="domain"
-                    aria-label={t("statusPageEditor.domains")}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
                     placeholder={t("statusPageEditor.domainPlaceholder")}
+                    aria-invalid={domainError !== null || undefined}
+                    value={domainInput}
+                    onChange={(event) => {
+                      setDomainInput(event.target.value);
+                      setDomainError(null);
+                    }}
                   />
-                  <FieldDescription>{t("statusPageEditor.domainHint")}</FieldDescription>
+                  {domainError === "duplicate" ? (
+                    <FieldErrorMessage>{t("statusPageEditor.domainDuplicate")}</FieldErrorMessage>
+                  ) : domainError === "invalid" || (domainInput.trim() !== "" && !isBareHostname(domainInput)) ? (
+                    <FieldErrorMessage>{t("statusPageEditor.domainInvalid")}</FieldErrorMessage>
+                  ) : (
+                    <FieldDescription>{t("statusPageEditor.domainHint")}</FieldDescription>
+                  )}
                 </Field>
                 <Button type="submit" variant="outline">
                   <Plus />

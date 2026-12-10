@@ -705,6 +705,8 @@ const en = {
     "Bangzi is free and open-source software (Apache-2.0). Browse the source, follow releases, or report a bug on GitHub.",
   "settings.section.about": "About",
   "monitors.pluginRequired": "Select a plugin first",
+  "statusPageEditor.domainInvalid": "Enter a bare hostname like status.example.com — no scheme, port, or path",
+  "statusPageEditor.domainDuplicate": "This domain is already added",
 };
 
 export type TranslationKey = keyof typeof en;
@@ -1404,6 +1406,8 @@ const zh: Record<TranslationKey, string> = {
   "project.description": "Bangzi 是自由开源软件（Apache-2.0）。可以在 GitHub 浏览源码、查看发布版本或反馈问题。",
   "settings.section.about": "关于",
   "monitors.pluginRequired": "请先选择插件",
+  "statusPageEditor.domainInvalid": "请输入裸域名，如 status.example.com，不要带协议、端口或路径",
+  "statusPageEditor.domainDuplicate": "该域名已添加",
 };
 
 export type Language = "en" | "zh";
