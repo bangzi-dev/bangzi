@@ -25,7 +25,24 @@ JavaScript plugins from the web UI. Named after the night watchman's clapper,
 which told the time and raised the alarm.
 
 **At a glance:** one binary · ≈11 MiB · checks from 10 s · status pages without
-JavaScript → [Quick start](#docker-recommended)
+JavaScript → [Quick start](#docker-compose-recommended)
+
+<p align="center">
+  <img src="assets/screenshots/dashboard.png" alt="Bangzi overview: every monitor operational, 100% availability over 24 hours" width="920" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="assets/screenshots/status-page.png" alt="Public status page: groups of monitors with 30-day uptime bars" width="100%" />
+      <p align="center"><em>Public status page, rendered on the server</em></p>
+    </td>
+    <td width="50%">
+      <img src="assets/screenshots/monitor-detail.png" alt="Monitor detail: response-time history and availability table" width="100%" />
+      <p align="center"><em>Monitor detail with response-time history</em></p>
+    </td>
+  </tr>
+</table>
 
 ## What it does
 
@@ -61,7 +78,12 @@ Deliberately narrow — one administrator, no built-in TLS, no multi-tenancy —
 
 ## Running it
 
-### Docker (recommended)
+Three ways to run Bangzi: with Docker Compose (recommended), as a single
+Docker container, or as a standalone binary with no Docker at all. All three
+end at <http://localhost:8080>, where you create the administrator account on
+first visit.
+
+### Docker Compose (recommended)
 
 Using the repo's [`docker-compose.yml`](docker-compose.yml):
 
@@ -70,35 +92,50 @@ mkdir -p data && chown -R 65532:65532 data
 docker compose up -d
 ```
 
-Then open <http://localhost:8080> and create the administrator account on first
-visit. Without the compose file, one container does the same job:
+Bangzi is now running at <http://localhost:8080>.
+
+> [!NOTE]
+> Keep `data` on a local disk: everything Bangzi persists — the SQLite
+> database, installed plugins and themes — lives there, and backing up is a
+> file copy.
+
+### Docker
 
 ```sh
-docker run -d --restart=unless-stopped -p 8080:8080 -v ./data:/data \
-  ghcr.io/bangzi-dev/bangzi:latest
+docker run -d --restart=unless-stopped --name bangzi -p 8080:8080 \
+  -v ./data:/data ghcr.io/bangzi-dev/bangzi:latest
 ```
 
-Both images are published to Docker Hub under the same tags —
-`docker.io/bangzidev/bangzi` and `docker.io/bangzidev/bangzi-probe` — so change
-the name if ghcr.io is hard to reach. Tags are `latest` plus `vX` / `vX.Y` /
-`vX.Y.Z` per release, and each one is a manifest covering linux/amd64 and
-linux/arm64.
+Bangzi is now running at <http://localhost:8080>. To bind it to this machine
+only instead of every interface, publish just the loopback port:
+`-p 127.0.0.1:8080:8080`.
 
-### Binary
+Both images are also published to Docker Hub under the same tags —
+`docker.io/bangzidev/bangzi` and `docker.io/bangzidev/bangzi-probe` — so swap
+the registry name if ghcr.io is hard to reach. Tags are `latest` plus
+`vX` / `vX.Y` / `vX.Y.Z` per release, and each one is a manifest covering
+linux/amd64 and linux/arm64.
 
-Releases carry `bangzi` and `bangzi-probe` for linux, darwin and windows on
-amd64 and arm64: <https://github.com/bangzi-dev/bangzi/releases>. Unpacked, the
-server needs only a data directory:
+### Manual install (no Docker)
+
+Download the `bangzi` archive for your platform from the
+[releases page](https://github.com/bangzi-dev/bangzi/releases) — linux,
+darwin and windows builds for amd64 and arm64, with `bangzi-probe` alongside —
+unpack it, and run the server with a data directory:
 
 ```sh
+mkdir -p data
 BANGZI_DATA_DIR=./data ./bangzi
 ```
 
-Or build it from a clone, which needs Bun only to produce the web UI that the
-binary embeds:
+Bangzi is now running at <http://localhost:8080>.
+
+To build from a clone instead, you need Bun only to produce the web UI that
+the binary embeds:
 
 ```sh
-cd web && bun install && cd ..
+git clone https://github.com/bangzi-dev/bangzi.git
+cd bangzi/web && bun install && cd ..
 make build     # web -> embed -> go build -o bangzi ./cmd/bangzi
 ```
 
