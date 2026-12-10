@@ -18,6 +18,10 @@ const (
 	KeyTimezone       = "timezone"
 	KeyEntryPageSlug  = "entry_page_slug"
 	KeyMetricsEnabled = "metrics_enabled"
+	// KeyIncidentRetentionDays bounds incident history. Zero, the default, keeps
+	// it forever: a resolved incident is a few hundred bytes and is the cheapest
+	// history in the schema.
+	KeyIncidentRetentionDays = "incident_retention_days"
 )
 
 // Defaults for a fresh installation.
@@ -41,6 +45,9 @@ type Settings struct {
 	// MetricsEnabled exposes the Prometheus scrape endpoint. Off by default:
 	// its labels carry monitor names.
 	MetricsEnabled bool `json:"metricsEnabled"`
+	// IncidentRetentionDays bounds how long resolved incidents are kept. Zero
+	// keeps them forever, which is the default.
+	IncidentRetentionDays int `json:"incidentRetentionDays"`
 }
 
 // Defaults returns the settings of a fresh installation.
@@ -79,6 +86,11 @@ func Load(ctx context.Context, st *store.Store) (Settings, error) {
 		out.EntryPageSlug = v
 	}
 	out.MetricsEnabled = raw[KeyMetricsEnabled] == "true"
+	if v, ok := raw[KeyIncidentRetentionDays]; ok {
+		if days, err := strconv.Atoi(v); err == nil && days > 0 {
+			out.IncidentRetentionDays = days
+		}
+	}
 	return out, nil
 }
 
@@ -88,12 +100,13 @@ func (s Settings) Save(ctx context.Context, st *store.Store) error {
 		return fmt.Errorf("retentionDays must be positive")
 	}
 	pairs := map[string]string{
-		KeyPluginRegistry: s.PluginRegistry,
-		KeyIndexURL:       s.IndexURL,
-		KeyRetentionDays:  strconv.Itoa(s.RetentionDays),
-		KeyTimezone:       s.Timezone,
-		KeyEntryPageSlug:  s.EntryPageSlug,
-		KeyMetricsEnabled: strconv.FormatBool(s.MetricsEnabled),
+		KeyPluginRegistry:        s.PluginRegistry,
+		KeyIndexURL:              s.IndexURL,
+		KeyRetentionDays:         strconv.Itoa(s.RetentionDays),
+		KeyTimezone:              s.Timezone,
+		KeyEntryPageSlug:         s.EntryPageSlug,
+		KeyMetricsEnabled:        strconv.FormatBool(s.MetricsEnabled),
+		KeyIncidentRetentionDays: strconv.Itoa(s.IncidentRetentionDays),
 	}
 	for key, value := range pairs {
 		if err := st.SetSetting(ctx, key, value); err != nil {

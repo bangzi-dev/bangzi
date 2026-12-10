@@ -256,6 +256,8 @@ export type Settings = {
   entryPageSlug: string;
   /** Whether /metrics is served; it always needs an API token. */
   metricsEnabled: boolean;
+  /** How long resolved incidents are kept; 0 keeps them forever. */
+  incidentRetentionDays: number;
 };
 
 export type AnnouncementStyle = "info" | "warning" | "danger" | "success";
