@@ -16,6 +16,7 @@ import (
 
 	"github.com/bangzi-dev/bangzi/internal/model"
 	"github.com/bangzi-dev/bangzi/internal/store"
+	"github.com/bangzi-dev/bangzi/internal/textutil"
 )
 
 // PluginSender delivers an event through a notifier plugin. The plugin runtime
@@ -319,6 +320,40 @@ func (d *Dispatcher) handle(ctx context.Context, j job) {
 func (d *Dispatcher) attempt(ctx context.Context, j job) {
 	if _, err := d.deliver(ctx, j.channel, j.event); err != nil {
 		d.failed(ctx, j, err)
+		return
+	}
+	d.recordDelivery(ctx, j, j.attempts+1, nil)
+}
+
+// deliveryErrorLimit bounds the stored error text. A provider can answer with a
+// page of HTML; the console needs the first line, not the page.
+const deliveryErrorLimit = 512
+
+// recordDelivery notes the final outcome of one notification. It is the answer
+// to "did the alert for last night actually go out", which is exactly when the
+// channel is the thing being debugged. A failure to record is only logged: the
+// delivery itself already happened.
+func (d *Dispatcher) recordDelivery(ctx context.Context, j job, attempts int, cause error) {
+	if d.store == nil || j.channel.ID == 0 {
+		return
+	}
+	record := model.NotificationDelivery{
+		ChannelID: j.channel.ID,
+		MonitorID: j.event.Monitor.ID,
+		EventType: string(j.event.Type),
+		At:        time.Now().UTC(),
+		Attempts:  attempts,
+		OK:        cause == nil,
+	}
+	if cause != nil {
+		record.Error = textutil.Truncate(cause.Error(), deliveryErrorLimit)
+	}
+	if err := d.store.RecordNotificationDelivery(ctx, record); err != nil {
+		d.logger.Error("record notification delivery", "channel", j.channel.ID, "error", err)
+		return
+	}
+	if err := d.store.TrimNotificationDeliveries(ctx, j.channel.ID, store.DeliveryKeepPerChannel); err != nil {
+		d.logger.Warn("trim notification deliveries", "channel", j.channel.ID, "error", err)
 	}
 }
 
@@ -332,6 +367,7 @@ func (d *Dispatcher) failed(ctx context.Context, j job, cause error) {
 			"channel", j.channel.ID, "channelName", j.channel.Name,
 			"monitor", j.event.Monitor.ID, "event", j.event.Type,
 			"attempts", j.attempts, "permanent", permanent, "error", cause)
+		d.recordDelivery(ctx, j, j.attempts, cause)
 		return
 	}
 	wait := d.retryAfter << (j.attempts - 1)

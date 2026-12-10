@@ -2,6 +2,7 @@ package retention
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"path/filepath"
 	"testing"
@@ -215,5 +216,45 @@ func TestRollupAccumulatesAcrossSweeps(t *testing.T) {
 	}
 	if availability.Total != 2 || availability.OK != 1 {
 		t.Errorf("availability = %+v, want the late check added to the day", availability)
+	}
+}
+
+// Delivery history is debugging material with a time bound, not an archive.
+func TestRunOncePrunesOldDeliveries(t *testing.T) {
+	ctx := context.Background()
+	st := newTestStore(t)
+
+	channelID, err := st.CreateChannel(ctx, model.NotificationChannel{
+		Name: "hook", Type: model.ChannelWebhook, Enabled: true,
+		Config: json.RawMessage(`{"url":"https://example.com/hook"}`),
+	})
+	if err != nil {
+		t.Fatalf("CreateChannel: %v", err)
+	}
+	old := time.Now().UTC().AddDate(0, 0, -200)
+	if err := st.RecordNotificationDelivery(ctx, model.NotificationDelivery{
+		ChannelID: channelID, MonitorID: 1, EventType: string(model.EventDown),
+		At: old, Attempts: 1, OK: false, Error: "old",
+	}); err != nil {
+		t.Fatalf("RecordNotificationDelivery: %v", err)
+	}
+	if err := st.RecordNotificationDelivery(ctx, model.NotificationDelivery{
+		ChannelID: channelID, MonitorID: 1, EventType: string(model.EventDown),
+		At: time.Now().UTC(), Attempts: 1, OK: true,
+	}); err != nil {
+		t.Fatalf("RecordNotificationDelivery: %v", err)
+	}
+
+	cleaner := New(st, slog.New(slog.DiscardHandler))
+	if err := cleaner.RunOnce(ctx); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+
+	rows, err := st.ListNotificationDeliveries(ctx, channelID, 10)
+	if err != nil {
+		t.Fatalf("ListNotificationDeliveries: %v", err)
+	}
+	if len(rows) != 1 || !rows[0].OK {
+		t.Errorf("only the fresh delivery should survive, got %+v", rows)
 	}
 }

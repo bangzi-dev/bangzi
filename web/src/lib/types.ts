@@ -332,6 +332,18 @@ export type InstallResult = { plugin: PluginInfo; permissions: string[] };
 export type ProbeCreated = { probe: Probe; token: string };
 
 // The secret is present only in the response that created the token.
+export type NotificationDelivery = {
+  id: number;
+  channelId: number;
+  monitorId: number;
+  monitorName?: string;
+  eventType: string;
+  at: string;
+  attempts: number;
+  ok: boolean;
+  error?: string;
+};
+
 export type APIToken = {
   id: number;
   name: string;

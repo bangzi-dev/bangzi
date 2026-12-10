@@ -1,4 +1,4 @@
-import { Pencil, Plus, Send, Trash2 } from "lucide-react";
+import { History, Pencil, Plus, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ChannelForm } from "@/components/channel-form";
 import { Chip } from "@/components/chip";
@@ -16,9 +16,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import type { Channel } from "@/lib/types";
+import { formatDateTime } from "@/lib/format";
+import type { Channel, NotificationDelivery } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
@@ -32,6 +34,20 @@ export function ChannelsPage() {
   const [editing, setEditing] = useState<Channel | undefined>(undefined);
   const [deleting, setDeleting] = useState<Channel | undefined>(undefined);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [historyChannel, setHistoryChannel] = useState<Channel | null>(null);
+  const [deliveries, setDeliveries] = useState<NotificationDelivery[] | null>(null);
+  const [historyError, setHistoryError] = useState<unknown>(null);
+
+  const openHistory = async (channel: Channel) => {
+    setHistoryChannel(channel);
+    setDeliveries(null);
+    setHistoryError(null);
+    try {
+      setDeliveries(await api.channelDeliveries(channel.id));
+    } catch (cause) {
+      setHistoryError(cause);
+    }
+  };
 
   const sendTest = async (channel: Channel) => {
     setBusyId(channel.id);
@@ -159,6 +175,14 @@ export function ChannelsPage() {
                         <Button
                           variant="ghost"
                           size="icon-sm" className={ROW_ACTION}
+                          aria-label={t("channels.history")}
+                          onClick={() => void openHistory(channel)}
+                        >
+                          <History />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm" className={ROW_ACTION}
                           aria-label={t("action.edit")}
                           onClick={() => {
                             setEditing(channel);
@@ -188,6 +212,49 @@ export function ChannelsPage() {
       {formOpen ? (
         <ChannelForm open={formOpen} onOpenChange={setFormOpen} channel={editing} onSaved={reload} />
       ) : null}
+
+      <Dialog open={historyChannel !== null} onOpenChange={(open) => !open && setHistoryChannel(null)}>
+        <DialogContent className="sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>{t("channels.deliveries")}</DialogTitle>
+            <DialogDescription>{t("channels.deliveriesHint")}</DialogDescription>
+          </DialogHeader>
+          {historyError ? <ErrorBlock error={historyError} onRetry={() => historyChannel && void openHistory(historyChannel)} /> : null}
+          {deliveries === null && !historyError ? <LoadingBlock rows={3} /> : null}
+          {deliveries !== null && deliveries.length === 0 ? <EmptyBlock message={t("channels.noDeliveries")} /> : null}
+          {deliveries !== null && deliveries.length > 0 ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("channels.deliveryAt")}</TableHead>
+                  <TableHead>{t("channels.deliveryMonitor")}</TableHead>
+                  <TableHead>{t("channels.deliveryEvent")}</TableHead>
+                  <TableHead>{t("channels.deliveryAttempts")}</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {deliveries.map((delivery) => (
+                  <TableRow key={delivery.id}>
+                    <TableCell className="num text-xs text-muted-foreground">{formatDateTime(delivery.at)}</TableCell>
+                    <TableCell className="text-xs">{delivery.monitorName || `#${delivery.monitorId}`}</TableCell>
+                    <TableCell className="font-mono text-xs">{delivery.eventType}</TableCell>
+                    <TableCell className="num text-xs">{delivery.attempts}</TableCell>
+                    <TableCell className="text-xs">
+                      {delivery.ok ? (
+                        <span className="text-up">{t("channels.deliveryOk")}</span>
+                      ) : (
+                        <span className="text-down" title={delivery.error}>{t("channels.deliveryFailed")}</span>
+                      )}
+                      {delivery.error ? <p className="mt-1 max-w-96 truncate text-muted-foreground">{delivery.error}</p> : null}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog open={deleting !== undefined} onOpenChange={(open) => !open && setDeleting(undefined)}>
         <AlertDialogContent>

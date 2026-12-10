@@ -163,6 +163,20 @@ type Plugin struct {
 	UpdatedAt    time.Time    `json:"updatedAt"`
 }
 
+// NotificationDelivery is the outcome of one notification, as the console shows
+// it. The payload is deliberately absent: it may carry a token.
+type NotificationDelivery struct {
+	ID          int64     `json:"id"`
+	ChannelID   int64     `json:"channelId"`
+	MonitorID   int64     `json:"monitorId"`
+	MonitorName string    `json:"monitorName,omitempty"`
+	EventType   string    `json:"eventType"`
+	At          time.Time `json:"at"`
+	Attempts    int       `json:"attempts"`
+	OK          bool      `json:"ok"`
+	Error       string    `json:"error,omitempty"`
+}
+
 // APIToken is a named credential for programmatic access. The secret itself is
 // never stored, so it is absent here by construction.
 type APIToken struct {

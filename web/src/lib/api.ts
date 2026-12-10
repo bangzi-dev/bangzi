@@ -1,6 +1,7 @@
 import type {
   APIToken,
   APITokenCreated,
+  NotificationDelivery,
   Availability,
   Channel,
   ChannelInput,
@@ -211,6 +212,9 @@ export const api = {
   updateSettings: (settings: Settings) => request<Settings>("settings", { method: "PUT", ...json(settings) }),
   changePassword: (currentPassword: string, newPassword: string) =>
     request<void>("settings/password", { method: "POST", ...json({ currentPassword, newPassword }) }),
+
+  channelDeliveries: (id: number, limit = 20) =>
+    request<{ deliveries: NotificationDelivery[] }>(`channels/${id}/deliveries?limit=${limit}`).then((r) => r.deliveries ?? []),
 
   tokens: () => request<{ tokens: APIToken[] }>("tokens").then((r) => r.tokens ?? []),
   createToken: (name: string) => request<APITokenCreated>("tokens", { method: "POST", ...json({ name }) }),

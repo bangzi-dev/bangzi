@@ -72,7 +72,11 @@ func (c *Cleaner) RunOnce(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("prune incidents: %w", err)
 	}
-	if results > 0 || incidents > 0 {
+	deliveries, err := c.store.DeleteNotificationDeliveriesBefore(ctx, cutoff)
+	if err != nil {
+		return fmt.Errorf("prune notification deliveries: %w", err)
+	}
+	if results > 0 || incidents > 0 || deliveries > 0 {
 		// The deleted pages still occupy the write-ahead log, which is what
 		// makes the data directory shrink again after a first big sweep.
 		if err := c.store.CheckpointWAL(ctx); err != nil {
@@ -80,7 +84,7 @@ func (c *Cleaner) RunOnce(ctx context.Context) error {
 		}
 		c.logger.Info("retention sweep complete",
 			"cutoff", cutoff.Format(time.RFC3339),
-			"checkResults", results, "incidents", incidents)
+			"checkResults", results, "incidents", incidents, "deliveries", deliveries)
 	}
 	return nil
 }

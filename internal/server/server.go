@@ -271,6 +271,7 @@ func (s *Server) routes() {
 	m.Handle("PUT /api/v1/channels/{id}", s.authenticated(s.handleUpdateChannel))
 	m.Handle("DELETE /api/v1/channels/{id}", s.authenticated(s.handleDeleteChannel))
 	m.Handle("POST /api/v1/channels/{id}/test", s.authenticated(s.handleTestChannel))
+	m.Handle("GET /api/v1/channels/{id}/deliveries", s.authenticated(s.handleChannelDeliveries))
 
 	m.Handle("GET /api/v1/plugins", s.authenticated(s.handleListPlugins))
 	m.Handle("GET /api/v1/plugins/{id}", s.authenticated(s.handleGetPlugin))
