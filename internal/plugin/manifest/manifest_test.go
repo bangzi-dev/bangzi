@@ -30,6 +30,20 @@ func TestValidateAcceptsCompleteNotifier(t *testing.T) {
 	}
 }
 
+func TestValidateAcceptsNotifierEndpointFields(t *testing.T) {
+	m := notifier()
+	m.Permissions.Network = nil
+	m.Permissions.EndpointFields = &EndpointFields{Host: "host", Port: "port"}
+	m.ConfigSchema = json.RawMessage(`{"type":"object","properties":{"host":{"type":"string"},"port":{"type":"integer"}}}`)
+	if err := m.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	m.Permissions.Network = []string{"api.example.test"}
+	if err := m.Validate(); err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+		t.Fatalf("expected mutually exclusive permissions, got %v", err)
+	}
+}
+
 func TestValidateRejectsBadID(t *testing.T) {
 	for _, id := range []string{"", "DingTalk", "-leading", "with space", "under_score", "with.dot"} {
 		m := notifier()

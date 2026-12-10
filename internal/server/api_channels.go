@@ -3,11 +3,13 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 
 	"github.com/bangzi-dev/bangzi/internal/model"
 	"github.com/bangzi-dev/bangzi/internal/notify"
+	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
 	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
@@ -195,6 +197,45 @@ func (s *Server) handleTestChannel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": message})
 }
 
+func validEndpointHost(host string) bool {
+	if host == "" || strings.TrimSpace(host) != host || strings.ContainsAny(host, "/:@?#\\") || strings.Contains(host, "..") {
+		return false
+	}
+	if net.ParseIP(host) != nil {
+		return true
+	}
+	if len(host) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func channelEndpoint(raw json.RawMessage, fields *manifest.EndpointFields) (string, int, error) {
+	var config map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &config); err != nil {
+		return "", 0, fmt.Errorf("decode endpoint configuration: %w", err)
+	}
+	var host string
+	var port int
+	if err := json.Unmarshal(config[fields.Host], &host); err != nil || !validEndpointHost(host) {
+		return "", 0, fmt.Errorf("endpoint host %q is invalid", fields.Host)
+	}
+	if err := json.Unmarshal(config[fields.Port], &port); err != nil || port < 1 || port > 65535 {
+		return "", 0, fmt.Errorf("endpoint port %q must be between 1 and 65535", fields.Port)
+	}
+	return host, port, nil
+}
+
 func (s *Server) validateChannel(r *http.Request, ch model.NotificationChannel) error {
 	if ch.Name == "" {
 		return fmt.Errorf("name is required")
@@ -221,6 +262,11 @@ func (s *Server) validateChannel(r *http.Request, ch model.NotificationChannel) 
 		}
 		if err := validateAgainstSchema(detail.ConfigSchema, ch.Config); err != nil {
 			return err
+		}
+		if fields := detail.Permissions.EndpointFields; fields != nil {
+			if _, _, err := channelEndpoint(ch.Config, fields); err != nil {
+				return err
+			}
 		}
 		return nil
 	default:

@@ -182,7 +182,7 @@ func (s *PluginService) Get(ctx context.Context, id string) (server.PluginDetail
 	detail := server.PluginDetail{
 		PluginView:        toView(record),
 		Manifest:          json.RawMessage(raw),
-		Permissions:       server.Permissions{Network: man.Permissions.Network},
+		Permissions:       server.Permissions{Network: man.Permissions.Network, EndpointFields: man.Permissions.EndpointFields},
 		InstalledVersions: s.installer.RetainedVersions(id),
 	}
 	if len(man.ConfigSchema) > 0 {

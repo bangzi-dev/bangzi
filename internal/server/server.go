@@ -20,6 +20,7 @@ import (
 	"github.com/bangzi-dev/bangzi/internal/config"
 	"github.com/bangzi-dev/bangzi/internal/model"
 	"github.com/bangzi-dev/bangzi/internal/notify"
+	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
 	"github.com/bangzi-dev/bangzi/internal/scheduler"
 	"github.com/bangzi-dev/bangzi/internal/secrets"
 	"github.com/bangzi-dev/bangzi/internal/store"
@@ -45,7 +46,8 @@ type PluginView struct {
 
 // Permissions is the declared capability set of a plugin.
 type Permissions struct {
-	Network []string `json:"network"`
+	Network        []string                 `json:"network"`
+	EndpointFields *manifest.EndpointFields `json:"endpointFields,omitempty"`
 }
 
 // PluginDetail extends PluginView with the manifest and schema needed to

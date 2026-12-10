@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
 )
 
 // echoListener accepts connections and echoes everything back.
@@ -46,6 +48,19 @@ func testCaps(t *testing.T, network []string) *Capabilities {
 		Network:    network,
 		Deadline:   time.Now().Add(10 * time.Second),
 		SleepMaxMs: 1000,
+	}
+}
+
+func TestEndpointPermissionPinsTCPHostAndPort(t *testing.T) {
+	caps := &Capabilities{EndpointFields: &manifest.EndpointFields{Host: "mail.example.test", Port: "port"}, EndpointHost: "mail.example.test", EndpointPort: 587}
+	if err := caps.netTargetAllowed(context.Background(), "mail.example.test", 587); err != nil {
+		t.Fatalf("configured endpoint rejected: %v", err)
+	}
+	if err := caps.netTargetAllowed(context.Background(), "mail.example.test", 465); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("different port was allowed: %v", err)
+	}
+	if _, err := caps.checkTarget("https://mail.example.test/"); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("HTTP was allowed: %v", err)
 	}
 }
 

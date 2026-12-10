@@ -28,7 +28,7 @@ const (
 	// API is a minor bump: every published plugin declares "^1.0.0", which stays
 	// satisfied, while a plugin that pinned an exact minor would stop loading.
 	// 1.2.0 added host.net conn.startTls and host.crypto.rsaEncrypt.
-	HostAPIVersion = "1.2.0"
+	HostAPIVersion = "1.3.0"
 	// DefaultTimeoutMs applies when a manifest omits timeoutMs.
 	DefaultTimeoutMs = 10000
 	// MaxTimeoutMs is the hard ceiling for one plugin call.
@@ -47,7 +47,13 @@ var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 // Permissions lists the host capabilities a plugin asks for.
 type Permissions struct {
 	// Network is the hostname whitelist; an empty list denies all egress.
-	Network []string `json:"network"`
+	Network        []string        `json:"network"`
+	EndpointFields *EndpointFields `json:"endpointFields,omitempty"`
+}
+
+type EndpointFields struct {
+	Host string `json:"host"`
+	Port string `json:"port"`
 }
 
 // Manifest is the parsed manifest.json of a plugin.
@@ -70,6 +76,10 @@ type Manifest struct {
 	ConfigSchema json.RawMessage `json:"configSchema,omitempty"`
 	TimeoutMs    int             `json:"timeoutMs,omitempty"`
 }
+
+var configPropertyPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
+
+func validConfigProperty(name string) bool { return configPropertyPattern.MatchString(name) }
 
 // FieldError is one validation problem, addressed by its manifest field.
 type FieldError struct {
@@ -210,8 +220,17 @@ func (m Manifest) Validate() error {
 		// hosts. A check plugin instead talks to whatever the operator
 		// configured as the monitor target, which no manifest can enumerate;
 		// the host restricts those connections to that target instead.
-		if m.Kind == model.PluginNotifier && len(m.Permissions.Network) == 0 {
-			add("permissions.network", fmt.Sprintf("must list at least one hostname for kind %q", m.Kind))
+		if m.Kind == model.PluginNotifier && len(m.Permissions.Network) == 0 && m.Permissions.EndpointFields == nil {
+			add("permissions.network", fmt.Sprintf("must list at least one hostname for kind %q or declare endpointFields", m.Kind))
+		}
+		if m.Permissions.EndpointFields != nil {
+			if len(m.Permissions.Network) > 0 {
+				add("permissions.endpointFields", "cannot be combined with permissions.network")
+			}
+			f := m.Permissions.EndpointFields
+			if m.Kind != model.PluginNotifier || !validConfigProperty(f.Host) || !validConfigProperty(f.Port) || f.Host == f.Port {
+				add("permissions.endpointFields", "requires a notifier and distinct top-level config property names")
+			}
 		}
 		if len(m.ConfigSchema) == 0 {
 			add("configSchema", fmt.Sprintf("is required for kind %q", m.Kind))

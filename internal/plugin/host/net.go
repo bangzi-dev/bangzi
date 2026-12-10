@@ -96,6 +96,22 @@ type NetUDPResult struct {
 // reach any port on the target host could probe services the operator never
 // asked it to touch. Every other plugin is held to its manifest whitelist.
 func (c *Capabilities) netTargetAllowed(ctx context.Context, host string, port int) error {
+	if c.EndpointFields != nil {
+		if port != c.EndpointPort {
+			return fmt.Errorf("%w: port %d is not the configured endpoint port %d", ErrNotPermitted, port, c.EndpointPort)
+		}
+		if strings.EqualFold(host, c.EndpointHost) {
+			return nil
+		}
+		if addrs, err := net.DefaultResolver.LookupHost(ctx, c.EndpointHost); err == nil {
+			for _, addr := range addrs {
+				if strings.EqualFold(addr, host) {
+					return nil
+				}
+			}
+		}
+		return fmt.Errorf("%w: host %q is not the configured endpoint %q", ErrNotPermitted, host, c.EndpointHost)
+	}
 	if c.NetAllowed != "" {
 		if c.NetAllowedPort != 0 && port != c.NetAllowedPort {
 			return fmt.Errorf("%w: port %d is not the monitor target port %d", ErrNotPermitted, port, c.NetAllowedPort)
@@ -172,7 +188,17 @@ func (c *Capabilities) net() *netSession {
 
 // NetConnect opens one TCP connection and returns its handle id; the socket stays on the host.
 func (c *Capabilities) NetConnect(ctx context.Context, opts NetConnectOptions) (string, error) {
-	if err := c.netTargetAllowed(ctx, opts.Host, opts.Port); err != nil {
+	if c.EndpointFields != nil {
+		if c.EndpointHost == "" || c.EndpointPort < 1 || c.EndpointPort > 65535 {
+			return "", fmt.Errorf("%w: configured endpoint is invalid", ErrNotPermitted)
+		}
+		if opts.Port != c.EndpointPort {
+			return "", fmt.Errorf("%w: port %d is outside the configured endpoint", ErrNotPermitted, opts.Port)
+		}
+		if err := c.netTargetAllowed(ctx, opts.Host, opts.Port); err != nil {
+			return "", err
+		}
+	} else if err := c.netTargetAllowed(ctx, opts.Host, opts.Port); err != nil {
 		return "", err
 	}
 	if opts.Port <= 0 || opts.Port > 65535 {
@@ -433,6 +459,9 @@ func tlsVersionName(version uint16) string {
 
 // NetUDP sends one datagram and waits for one answer.
 func (c *Capabilities) NetUDP(ctx context.Context, opts NetUDPOptions) (NetUDPResult, error) {
+	if c.EndpointFields != nil {
+		return NetUDPResult{}, fmt.Errorf("%w: UDP is unavailable to endpoint-scoped plugins", ErrNotPermitted)
+	}
 	if err := c.netTargetAllowed(ctx, opts.Host, opts.Port); err != nil {
 		return NetUDPResult{}, err
 	}
