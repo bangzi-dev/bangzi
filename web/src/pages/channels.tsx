@@ -1,4 +1,4 @@
-import { History, Pencil, Plus, Send, Trash2 } from "lucide-react";
+import { Globe, History, Pencil, Plus, Puzzle, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ChannelForm } from "@/components/channel-form";
 import { Chip } from "@/components/chip";
@@ -166,9 +166,13 @@ export function ChannelsPage() {
                     <TableCell className="font-medium">{channel.name}</TableCell>
                     <TableCell>
                       {channel.type === "webhook" ? (
-                        <Chip>{t("channels.typeWebhook")}</Chip>
+                        <Chip>
+                          <Globe className="size-3" />
+                          {t("channels.typeWebhook")}
+                        </Chip>
                       ) : (
                         <Chip variant="ink" className="font-mono">
+                          <Puzzle className="size-3" />
                           {channel.pluginId}
                         </Chip>
                       )}

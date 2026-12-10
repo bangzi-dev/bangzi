@@ -94,7 +94,7 @@ function StatCard({
         {status ? <StatusDot status={status} className="size-4" /> : null}
         {label}
       </span>
-      <span className="num text-2xl font-semibold tracking-tight">{value}</span>
+      <span className="stat-num text-2xl font-semibold">{value}</span>
       {onSelect ? (
         <button
           type="button"

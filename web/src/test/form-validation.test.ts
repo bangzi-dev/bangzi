@@ -93,3 +93,15 @@ test("a secret field never receives an example placeholder", () => {
   });
   expect(fields[0]?.placeholder).toBeUndefined();
 });
+
+import { PROVIDER_META, providerLabel } from "@/components/provider-icon";
+
+test("every analytics provider has a label and monogram tile", () => {
+  expect(Object.keys(PROVIDER_META).sort()).toEqual(["google", "matomo", "plausible", "rybbit", "umami"]);
+  for (const meta of Object.values(PROVIDER_META)) {
+    expect(meta.label.length).toBeGreaterThan(0);
+    expect(meta.initials.length).toBeGreaterThan(0);
+  }
+  expect(providerLabel("google")).toBe("Google Analytics");
+  expect(providerLabel("unknown-provider")).toBe("unknown-provider");
+});

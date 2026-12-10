@@ -18,6 +18,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { ArrowDown, ArrowUp, ExternalLink, GripVertical, Plus, Save, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { AnnouncementsPanel } from "@/components/announcements-panel";
+import { ProviderIcon, providerLabel } from "@/components/provider-icon";
 import { Panel } from "@/components/panel";
 import { ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -819,7 +820,10 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                     <SelectItem value={NONE}>{t("statusPageEditor.analyticsNone")}</SelectItem>
                     {ANALYTICS.map((type) => (
                       <SelectItem key={type} value={type}>
-                        {type}
+                        <span className="flex items-center gap-2">
+                          <ProviderIcon type={type} />
+                          {providerLabel(type)}
+                        </span>
                       </SelectItem>
                     ))}
                   </SelectContent>

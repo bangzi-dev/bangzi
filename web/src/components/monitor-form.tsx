@@ -10,6 +10,7 @@ import { SchemaForm } from "@/components/schema-form";
 import { CheckList } from "@/components/check-list";
 import { DiscardChangesDialog, useDirtyClose } from "@/components/dirty-close-dialog";
 import { RouteLink } from "@/components/route-link";
+import { KindIcon } from "@/components/kind-icon";
 import { ErrorBlock } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import {
@@ -310,7 +311,10 @@ export function MonitorForm({
                     <SelectContent>
                       {KINDS.map((option) => (
                         <SelectItem key={option} value={option}>
-                          {monitorKindLabel(t, option)}
+                          <span className="flex items-center gap-2">
+                            <KindIcon kind={option} />
+                            {monitorKindLabel(t, option)}
+                          </span>
                         </SelectItem>
                       ))}
                     </SelectContent>

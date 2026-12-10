@@ -35,6 +35,7 @@ import {
 import { RouteLink } from "@/components/route-link";
 import { aggregateStatus, type Status } from "@/lib/status";
 import { monitorKindLabel } from "@/lib/kind-label";
+import { KindIcon } from "@/components/kind-icon";
 import type { AvailabilityRow, CheckPhases, MonitorState, TimeRange } from "@/lib/types";
 import { useI18n } from "@/lib/use-i18n";
 import { useQueryClient } from "@tanstack/react-query";
@@ -107,11 +108,13 @@ function ResponseTooltip({
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, numeric = false }: { label: string; value: string; numeric?: boolean }) {
   return (
     <Panel className="gap-2 p-5">
       <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="num text-2xl font-semibold tracking-tight">{value}</span>
+      <span className={numeric ? "stat-num text-2xl font-semibold" : "num text-2xl font-semibold tracking-tight"}>
+        {value}
+      </span>
     </Panel>
   );
 }
@@ -276,7 +279,10 @@ export function MonitorDetailPage({ id }: { id: number }) {
                   {monitor.enabled ? t(`status.${status}`) : t("monitors.paused")}
                 </span>
                 <span> · {t("monitors.checkedEvery", { interval: formatInterval(monitor.intervalSec) })}</span>
-                <span> · {monitorKindLabel(t, monitor.kind)}</span>
+                <span>
+                  {" "}
+                  · <KindIcon kind={monitor.kind} className="mb-0.5 inline" /> {monitorKindLabel(t, monitor.kind)}
+                </span>
               </p>
             ) : null}
             {monitor?.target ? (
@@ -344,7 +350,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
               value={upForSec === undefined ? EMPTY : formatDuration(upForSec, locale)}
             />
             <Stat label={t("monitors.lastCheckedAt")} value={formatRelativeTime(lastCheckAt, now, locale)} />
-            <Stat label={t("monitors.incidents")} value={allTime ? String(allTime.incidents) : EMPTY} />
+            <Stat label={t("monitors.incidents")} value={allTime ? String(allTime.incidents) : EMPTY} numeric />
           </div>
 
           <Panel>

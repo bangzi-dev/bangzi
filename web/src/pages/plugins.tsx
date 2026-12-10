@@ -40,6 +40,7 @@ import { invalidatePluginQueries, useMarketQuery, usePluginQuery, usePluginsQuer
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
 import { pluginKindLabel } from "@/lib/kind-label";
+import { PluginKindIcon } from "@/components/kind-icon";
 import { toast } from "sonner";
 import { DANGER_ACTION } from "@/lib/styles";
 
@@ -461,7 +462,12 @@ export function PluginsPage() {
                             <span className="block max-w-64 truncate text-xs text-down">{plugin.lastError}</span>
                           ) : null}
                         </TableCell>
-                        <TableCell className="text-xs">{pluginKindLabel(t, plugin.kind)}</TableCell>
+                        <TableCell className="text-xs">
+                          <span className="inline-flex items-center gap-1.5">
+                            <PluginKindIcon kind={plugin.kind} />
+                            {pluginKindLabel(t, plugin.kind)}
+                          </span>
+                        </TableCell>
                         <TableCell className="num font-mono text-xs">{plugin.version}</TableCell>
                         <TableCell>
                           <SourceBadge source={plugin.source} />
@@ -539,7 +545,10 @@ export function PluginsPage() {
                   <SelectItem value={ALL_KINDS}>{t("plugins.allKinds")}</SelectItem>
                   {KINDS.map((option) => (
                     <SelectItem key={option} value={option}>
-                      {pluginKindLabel(t, option)}
+                      <span className="flex items-center gap-2">
+                        <PluginKindIcon kind={option} />
+                        {pluginKindLabel(t, option)}
+                      </span>
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -599,7 +608,12 @@ export function PluginsPage() {
                           </div>
                           <span className="block truncate text-xs text-muted-foreground">{description}</span>
                         </TableCell>
-                        <TableCell className="text-xs">{pluginKindLabel(t, entry.kind)}</TableCell>
+                        <TableCell className="text-xs">
+                          <span className="inline-flex items-center gap-1.5">
+                            <PluginKindIcon kind={entry.kind} />
+                            {pluginKindLabel(t, entry.kind)}
+                          </span>
+                        </TableCell>
                         <TableCell className="text-xs">
                           <div className="flex items-center gap-1.5">
                             <SourceBadge source={entry.source} />

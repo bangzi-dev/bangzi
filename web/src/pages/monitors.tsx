@@ -48,6 +48,7 @@ import { formatInterval, formatUptimeDuration } from "@/lib/format";
 import { RouteLink } from "@/components/route-link";
 import { aggregateStatus, statusRank, type Status } from "@/lib/status";
 import { monitorKindLabel } from "@/lib/kind-label";
+import { KindIcon } from "@/components/kind-icon";
 import type { TranslationKey } from "@/lib/i18n";
 import { ROW_ACTION } from "@/lib/styles";
 import type { Monitor, MonitorCard, MonitorKind, MonitorState } from "@/lib/types";
@@ -395,7 +396,10 @@ export function MonitorsPage() {
                     <SelectItem value="all">{t("monitors.allKinds")}</SelectItem>
                     {KINDS.map((kind) => (
                       <SelectItem key={kind} value={kind}>
-                        {monitorKindLabel(t, kind)}
+                        <span className="flex items-center gap-2">
+                          <KindIcon kind={kind} />
+                          {monitorKindLabel(t, kind)}
+                        </span>
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -441,6 +445,7 @@ export function MonitorsPage() {
               <DropdownMenuContent align="end">
                 {KINDS.map((kind) => (
                   <DropdownMenuItem key={kind} onSelect={() => openCreate(kind)}>
+                    <KindIcon kind={kind} />
                     {t("monitors.createKind", { kind: monitorKindLabel(t, kind) })}
                   </DropdownMenuItem>
                 ))}

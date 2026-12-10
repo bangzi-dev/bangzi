@@ -236,3 +236,34 @@
     "tnum" 1,
     "cv11" 1;
 }
+
+/* Display numerals (stat cards, counters): the mono face reads as an
+   instrument readout and keeps digit widths perfectly even while counting. */
+.stat-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* Unobtrusive scrollbars: thin, transparent until the pane is hovered. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+*:hover {
+  scrollbar-color: color-mix(in oklch, var(--foreground) 22%, transparent) transparent;
+}
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: transparent;
+}
+*:hover::-webkit-scrollbar-thumb {
+  background: color-mix(in oklch, var(--foreground) 22%, transparent);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
