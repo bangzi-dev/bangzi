@@ -31,6 +31,7 @@ test("every key resolves to a non-empty string in both languages", () => {
     "monitors.checkedEvery",
     "channels.typeWebhook",
     "plugins.permissions",
+    "plugins.tcpEndpointFromConfig",
     "settings.probeToken",
     "form.secretHint",
     "form.secretConfigured",

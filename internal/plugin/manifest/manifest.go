@@ -28,6 +28,7 @@ const (
 	// API is a minor bump: every published plugin declares "^1.0.0", which stays
 	// satisfied, while a plugin that pinned an exact minor would stop loading.
 	// 1.2.0 added host.net conn.startTls and host.crypto.rsaEncrypt.
+	// 1.3.0 added permissions.endpointFields (TCP to an operator-configured endpoint).
 	HostAPIVersion = "1.3.0"
 	// DefaultTimeoutMs applies when a manifest omits timeoutMs.
 	DefaultTimeoutMs = 10000
@@ -223,15 +224,6 @@ func (m Manifest) Validate() error {
 		if m.Kind == model.PluginNotifier && len(m.Permissions.Network) == 0 && m.Permissions.EndpointFields == nil {
 			add("permissions.network", fmt.Sprintf("must list at least one hostname for kind %q or declare endpointFields", m.Kind))
 		}
-		if m.Permissions.EndpointFields != nil {
-			if len(m.Permissions.Network) > 0 {
-				add("permissions.endpointFields", "cannot be combined with permissions.network")
-			}
-			f := m.Permissions.EndpointFields
-			if m.Kind != model.PluginNotifier || !validConfigProperty(f.Host) || !validConfigProperty(f.Port) || f.Host == f.Port {
-				add("permissions.endpointFields", "requires a notifier and distinct top-level config property names")
-			}
-		}
 		if len(m.ConfigSchema) == 0 {
 			add("configSchema", fmt.Sprintf("is required for kind %q", m.Kind))
 		} else if _, err := compileSchema(m.ConfigSchema); err != nil {
@@ -255,6 +247,22 @@ func (m Manifest) Validate() error {
 		add("kind", "is required")
 	default:
 		add("kind", fmt.Sprintf("%q must be one of notifier, check, theme", m.Kind))
+	}
+
+	// Endpoint-scoped access is checked outside the kind switch so no kind
+	// can slip past it: only a notifier may declare it, never combined with
+	// the static whitelist, and the named fields must be declared in the
+	// config schema with the shapes Resolve reads.
+	if m.Permissions.EndpointFields != nil {
+		f := m.Permissions.EndpointFields
+		if len(m.Permissions.Network) > 0 {
+			add("permissions.endpointFields", "cannot be combined with permissions.network")
+		}
+		if m.Kind != model.PluginNotifier || !validConfigProperty(f.Host) || !validConfigProperty(f.Port) || f.Host == f.Port {
+			add("permissions.endpointFields", "requires a notifier and distinct top-level config property names")
+		} else if problem := endpointSchemaProblem(m.ConfigSchema, f); problem != "" {
+			add("permissions.endpointFields", problem)
+		}
 	}
 
 	for _, entry := range m.Permissions.Network {

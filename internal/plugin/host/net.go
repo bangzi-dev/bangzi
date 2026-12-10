@@ -88,6 +88,44 @@ type NetUDPResult struct {
 	Bytes int    `json:"bytes"`
 }
 
+// endpointAddresses resolves an endpoint-scoped destination to the IP
+// addresses the dialer may use. The configured host is resolved here, at
+// authorization time, and the caller dials those addresses directly: handing
+// the dialer the hostname instead would resolve it a second time, and the
+// second answer is under no obligation to match the first. A plugin may
+// name the configured host (every resolved address is then dialable) or one
+// specific resolved address, in any textual form.
+func (c *Capabilities) endpointAddresses(ctx context.Context, host string, port int) ([]string, error) {
+	if c.EndpointFields == nil {
+		return []string{host}, nil
+	}
+	if c.EndpointHost == "" || c.EndpointPort < 1 || c.EndpointPort > 65535 || port != c.EndpointPort {
+		return nil, fmt.Errorf("%w: destination is outside the configured endpoint", ErrNotPermitted)
+	}
+	resolved, err := net.DefaultResolver.LookupHost(ctx, c.EndpointHost)
+	if err != nil || len(resolved) == 0 {
+		if err == nil {
+			err = errors.New("host resolved to no addresses")
+		}
+		return nil, fmt.Errorf("%w: resolve configured endpoint host %q: %w", ErrNotPermitted, c.EndpointHost, err)
+	}
+	if sameEndpointName(host, c.EndpointHost) {
+		return resolved, nil
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		for _, addr := range resolved {
+			if resolvedIP := net.ParseIP(addr); resolvedIP != nil && resolvedIP.Equal(ip) {
+				return []string{addr}, nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("%w: host %q is outside the configured endpoint", ErrNotPermitted, host)
+}
+
+func sameEndpointName(a, b string) bool {
+	return strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, "."))
+}
+
 // netTargetAllowed decides whether a plugin may open a connection.
 //
 // A check plugin is pinned to the monitor target: it may connect to that
@@ -95,30 +133,9 @@ type NetUDPResult struct {
 // nothing else. Pinning the port as well matters because a plugin that could
 // reach any port on the target host could probe services the operator never
 // asked it to touch. Every other plugin is held to its manifest whitelist.
-func (c *Capabilities) endpointAddress(ctx context.Context, host string, port int) (string, error) {
-	if c.EndpointFields == nil {
-		return host, nil
-	}
-	if c.EndpointHost == "" || c.EndpointPort < 1 || c.EndpointPort > 65535 || port != c.EndpointPort {
-		return "", fmt.Errorf("%w: destination is outside the configured endpoint", ErrNotPermitted)
-	}
-	if strings.EqualFold(host, c.EndpointHost) {
-		return c.EndpointHost, nil
-	}
-	addrs, err := net.DefaultResolver.LookupHost(ctx, c.EndpointHost)
-	if err == nil {
-		for _, addr := range addrs {
-			if strings.EqualFold(addr, host) {
-				return addr, nil
-			}
-		}
-	}
-	return "", fmt.Errorf("%w: host %q is outside the configured endpoint", ErrNotPermitted, host)
-}
-
 func (c *Capabilities) netTargetAllowed(ctx context.Context, host string, port int) error {
 	if c.EndpointFields != nil {
-		_, err := c.endpointAddress(ctx, host, port)
+		_, err := c.endpointAddresses(ctx, host, port)
 		return err
 	}
 	if c.NetAllowed != "" {
@@ -197,10 +214,12 @@ func (c *Capabilities) net() *netSession {
 
 // NetConnect opens one TCP connection and returns its handle id; the socket stays on the host.
 func (c *Capabilities) NetConnect(ctx context.Context, opts NetConnectOptions) (string, error) {
-	addrHost := opts.Host
+	addrHosts := []string{opts.Host}
 	if c.EndpointFields != nil {
+		// Dial the addresses resolved during authorization, never the
+		// hostname itself: see endpointAddresses.
 		var err error
-		addrHost, err = c.endpointAddress(ctx, opts.Host, opts.Port)
+		addrHosts, err = c.endpointAddresses(ctx, opts.Host, opts.Port)
 		if err != nil {
 			return "", err
 		}
@@ -232,37 +251,49 @@ func (c *Capabilities) NetConnect(ctx context.Context, opts NetConnectOptions) (
 	dialCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 
-	addr := net.JoinHostPort(addrHost, fmt.Sprint(opts.Port))
+	// An endpoint host may resolve to several addresses (A and AAAA); try
+	// each pinned address until one completes the connection, TLS included.
 	var d net.Dialer
-	conn, err := d.DialContext(dialCtx, "tcp", addr)
-	if err != nil {
-		return "", fmt.Errorf("host: connect %s: %w", addr, err)
-	}
-	tracked := &trackedConn{conn: conn, host: opts.Host}
-	if opts.TLS {
-		// Implicit TLS: the handshake happens before the plugin touches the
-		// socket, which is right for a service that speaks TLS from the first
-		// byte. A protocol that negotiates TLS in band cannot be served from
-		// here, because the host does not know those request bytes; it calls
-		// NetStartTLS after writing them instead.
-		tlsConn := tls.Client(conn, &tls.Config{ServerName: opts.Host, MinVersion: tls.VersionTLS12})
-		if err := tlsConn.HandshakeContext(dialCtx); err != nil {
-			conn.Close()
-			return "", fmt.Errorf("host: tls handshake with %s: %w", addr, err)
+	var lastAddr string
+	var lastErr error
+	for _, addrHost := range addrHosts {
+		addr := net.JoinHostPort(addrHost, fmt.Sprint(opts.Port))
+		lastAddr = addr
+		conn, err := d.DialContext(dialCtx, "tcp", addr)
+		if err != nil {
+			lastErr = err
+			continue
 		}
-		tracked.conn = tlsConn
-		tracked.secure = true
-	}
-	if err := tracked.conn.SetDeadline(s.deadline); err != nil {
-		tracked.conn.Close()
-		return "", fmt.Errorf("host: set deadline: %w", err)
-	}
+		tracked := &trackedConn{conn: conn, host: opts.Host}
+		if opts.TLS {
+			// Implicit TLS: the handshake happens before the plugin touches the
+			// socket, which is right for a service that speaks TLS from the first
+			// byte. A protocol that negotiates TLS in band cannot be served from
+			// here, because the host does not know those request bytes; it calls
+			// NetStartTLS after writing them instead. The ServerName is the
+			// name the plugin dialled, not the pinned IP.
+			tlsConn := tls.Client(conn, &tls.Config{ServerName: opts.Host, MinVersion: tls.VersionTLS12})
+			if err := tlsConn.HandshakeContext(dialCtx); err != nil {
+				conn.Close()
+				lastErr = fmt.Errorf("tls handshake with %s: %w", addr, err)
+				continue
+			}
+			tracked.conn = tlsConn
+			tracked.secure = true
+		}
+		if err := tracked.conn.SetDeadline(s.deadline); err != nil {
+			tracked.conn.Close()
+			lastErr = fmt.Errorf("set deadline: %w", err)
+			continue
+		}
 
-	s.connects++
-	s.nextID++
-	id := fmt.Sprintf("h%d", s.nextID)
-	s.conns[id] = tracked
-	return id, nil
+		s.connects++
+		s.nextID++
+		id := fmt.Sprintf("h%d", s.nextID)
+		s.conns[id] = tracked
+		return id, nil
+	}
+	return "", fmt.Errorf("host: connect %s: %w", lastAddr, lastErr)
 }
 
 // NetRead reads at most n bytes from a handle. eof reports a clean end of stream, in which case data is empty.

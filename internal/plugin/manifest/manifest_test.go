@@ -44,6 +44,170 @@ func TestValidateAcceptsNotifierEndpointFields(t *testing.T) {
 	}
 }
 
+func endpointNotifier(schema string) Manifest {
+	m := notifier()
+	m.Permissions.Network = nil
+	m.Permissions.EndpointFields = &EndpointFields{Host: "host", Port: "port"}
+	m.ConfigSchema = json.RawMessage(schema)
+	return m
+}
+
+func TestValidateEndpointFieldsAgainstConfigSchema(t *testing.T) {
+	rejected := []struct {
+		name   string
+		schema string
+	}{
+		{"fields absent from schema", `{"type":"object","properties":{"other":{"type":"string"}}}`},
+		{"no properties at all", `{"type":"object"}`},
+		{"host has wrong type", `{"type":"object","properties":{"host":{"type":"integer"},"port":{"type":"integer"}}}`},
+		{"port has wrong type", `{"type":"object","properties":{"host":{"type":"string"},"port":{"type":"string"}}}`},
+		{"port is a number not an integer", `{"type":"object","properties":{"host":{"type":"string"},"port":{"type":"number"}}}`},
+		{"host is a secret field", `{"type":"object","properties":{"host":{"type":"string","format":"password"},"port":{"type":"integer"}}}`},
+		{"port is a secret field", `{"type":"object","properties":{"host":{"type":"string"},"port":{"type":"integer","format":"password"}}}`},
+		{"host type is undeclared", `{"type":"object","properties":{"host":{},"port":{"type":"integer"}}}`},
+	}
+	for _, tc := range rejected {
+		m := endpointNotifier(tc.schema)
+		err := m.Validate()
+		if err == nil || !strings.Contains(err.Error(), "permissions.endpointFields") {
+			t.Errorf("%s: expected an endpointFields error, got %v", tc.name, err)
+		}
+	}
+
+	// A JSON Schema type may be a list of alternatives; the endpoint types
+	// only need to be among them.
+	accepted := endpointNotifier(`{"type":"object","properties":{"host":{"type":["string","null"]},"port":{"type":["integer","null"]}}}`)
+	if err := accepted.Validate(); err != nil {
+		t.Fatalf("type lists containing string/integer must be accepted: %v", err)
+	}
+}
+
+func TestValidateEndpointFieldsRequiresNotifier(t *testing.T) {
+	for _, kind := range []model.PluginKind{model.PluginCheck, model.PluginTheme} {
+		m := endpointNotifier(`{"type":"object","properties":{"host":{"type":"string"},"port":{"type":"integer"}}}`)
+		m.Kind = kind
+		if kind == model.PluginTheme {
+			// A theme must not carry a configSchema either, but endpointFields
+			// on its own is already a rejection reason.
+			m.ConfigSchema = nil
+		}
+		m.Permissions.Network = nil
+		err := m.Validate()
+		if err == nil || !strings.Contains(err.Error(), "permissions.endpointFields") {
+			t.Errorf("kind %q with endpointFields: expected an endpointFields error, got %v", kind, err)
+		}
+	}
+}
+
+func TestValidateEndpointFieldsRejectsBadPropertyNames(t *testing.T) {
+	for _, fields := range []*EndpointFields{
+		{Host: "", Port: "port"},
+		{Host: "host", Port: ""},
+		{Host: "host", Port: "host"},
+		{Host: "__proto__", Port: "port"},
+		{Host: "1host", Port: "port"},
+		{Host: "ho-st", Port: "port"},
+		{Host: "host", Port: "port "},
+		{Host: "host.name", Port: "port"},
+	} {
+		m := endpointNotifier(`{"type":"object","properties":{"host":{"type":"string"},"port":{"type":"integer"}}}`)
+		m.Permissions.EndpointFields = fields
+		err := m.Validate()
+		if err == nil || !strings.Contains(err.Error(), "permissions.endpointFields") {
+			t.Errorf("fields %+v: expected an endpointFields error, got %v", fields, err)
+		}
+	}
+}
+
+func TestValidEndpointHost(t *testing.T) {
+	accepted := []string{
+		"mail.example.test",
+		"mail.example.test.", // a trailing dot is the DNS root, not a different host
+		"localhost",
+		"a-b.example.test",
+		"192.0.2.25",
+		"::1",
+		"2001:db8::25",
+		"xn--mnchen-3ya.example.test",
+	}
+	for _, host := range accepted {
+		if !ValidEndpointHost(host) {
+			t.Errorf("%q must be accepted", host)
+		}
+	}
+
+	rejected := []string{
+		"", " ", " mail.example.test", "mail.example.test ",
+		"mail..example.test", ".mail.example.test", "mail.example.test..",
+		"-mail.example.test", "mail-.example.test",
+		"mail_example.test", "mail/example.test", "mail.test:25",
+		"user@mail.test", "[::1]", "服务.example.test",
+		strings.Repeat("a", 64) + ".test",
+		"a." + strings.Repeat("a", 250) + ".test",
+	}
+	for _, host := range rejected {
+		if ValidEndpointHost(host) {
+			t.Errorf("%q must be rejected", host)
+		}
+	}
+}
+
+func TestEndpointFieldsResolve(t *testing.T) {
+	fields := &EndpointFields{Host: "host", Port: "port"}
+
+	host, port, err := fields.Resolve(json.RawMessage(`{"host":"Mail.Example.Test.","port":587}`))
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if host != "Mail.Example.Test" || port != 587 {
+		t.Fatalf("Resolve = %q:%d, want Mail.Example.Test:587 (root dot trimmed)", host, port)
+	}
+
+	host, port, err = fields.Resolve(json.RawMessage(`{"host":"2001:db8::25","port":465}`))
+	if err != nil || host != "2001:db8::25" || port != 465 {
+		t.Fatalf("IPv6 Resolve = %q:%d, %v", host, port, err)
+	}
+
+	rejected := []struct {
+		name string
+		raw  string
+	}{
+		{"missing host", `{"port":587}`},
+		{"missing port", `{"host":"mail.example.test"}`},
+		{"host is a number", `{"host":42,"port":587}`},
+		{"host has an underscore", `{"host":"mail_smtp.example.test","port":587}`},
+		{"host is empty", `{"host":"","port":587}`},
+		{"port is a string", `{"host":"mail.example.test","port":"587"}`},
+		{"port is fractional", `{"host":"mail.example.test","port":58.7}`},
+		{"port is zero", `{"host":"mail.example.test","port":0}`},
+		{"port is negative", `{"host":"mail.example.test","port":-1}`},
+		{"port is too large", `{"host":"mail.example.test","port":65536}`},
+		{"config is not an object", `["mail.example.test",587]`},
+		{"config is empty", ``},
+	}
+	for _, tc := range rejected {
+		if _, _, err := fields.Resolve(json.RawMessage(tc.raw)); err == nil {
+			t.Errorf("%s: expected an error", tc.name)
+		}
+	}
+
+	var nilFields *EndpointFields
+	if _, _, err := nilFields.Resolve(json.RawMessage(`{"host":"mail.example.test","port":587}`)); err == nil {
+		t.Error("a nil EndpointFields must not resolve")
+	}
+
+	// The error names both the field and the offending value so the channel
+	// form can show the administrator what they typed wrong.
+	_, _, err = fields.Resolve(json.RawMessage(`{"host":"bad_host","port":587}`))
+	if err == nil || !strings.Contains(err.Error(), `"host"`) || !strings.Contains(err.Error(), "bad_host") {
+		t.Fatalf("error should name the field and value, got %v", err)
+	}
+	_, _, err = fields.Resolve(json.RawMessage(`{"host":"mail.example.test","port":70000}`))
+	if err == nil || !strings.Contains(err.Error(), `"port"`) {
+		t.Fatalf("port error should name the port field, got %v", err)
+	}
+}
+
 func TestValidateRejectsBadID(t *testing.T) {
 	for _, id := range []string{"", "DingTalk", "-leading", "with space", "under_score", "with.dot"} {
 		m := notifier()

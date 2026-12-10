@@ -141,7 +141,9 @@ export type Manifest = {
   homepage?: string;
   icon?: string;
   entry?: string;
-  permissions: { network: string[]; endpointFields?: { host: string; port: string } };
+  // An endpoint-scoped manifest omits network entirely; the detail payload
+  // below always carries it (as an empty list) for the console.
+  permissions: { network?: string[]; endpointFields?: { host: string; port: string } };
   configSchema?: Record<string, unknown>;
   timeoutMs?: number;
   i18n?: PluginI18n;

@@ -12,6 +12,7 @@ import (
 
 	"github.com/bangzi-dev/bangzi/internal/db"
 	"github.com/bangzi-dev/bangzi/internal/model"
+	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
 	"github.com/bangzi-dev/bangzi/internal/secrets"
 	"github.com/bangzi-dev/bangzi/internal/store"
 )
@@ -43,15 +44,32 @@ func (f fakePlugins) Icon(context.Context, string) ([]byte, string, error) {
 	}
 	return f.icon, "image/svg+xml", nil
 }
+
+const endpointSchema = `{
+	"type": "object",
+	"required": ["host", "port"],
+	"properties": {
+		"host": {"type": "string"},
+		"port": {"type": "integer", "minimum": 1, "maximum": 65535},
+		"password": {"type": "string", "format": "password"}
+	}
+}`
+
 func (fakePlugins) Get(_ context.Context, id string) (PluginDetail, error) {
 	kind := string(model.PluginCheck)
 	if id == "dingtalk" {
 		kind = string(model.PluginNotifier)
 	}
-	return PluginDetail{
+	detail := PluginDetail{
 		PluginView:   PluginView{ID: id, Kind: kind},
 		ConfigSchema: json.RawMessage(checkSchema),
-	}, nil
+	}
+	if id == "smtp-notifier" {
+		detail.PluginView.Kind = string(model.PluginNotifier)
+		detail.ConfigSchema = json.RawMessage(endpointSchema)
+		detail.Permissions.EndpointFields = &manifest.EndpointFields{Host: "host", Port: "port"}
+	}
+	return detail, nil
 }
 func (fakePlugins) SetEnabled(context.Context, string, bool) error { return nil }
 func (fakePlugins) Uninstall(context.Context, string) error        { return nil }

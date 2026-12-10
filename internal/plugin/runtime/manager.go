@@ -264,29 +264,6 @@ func (m *Manager) Enable(ctx context.Context, pluginID string, enabled bool) err
 // callLock returns the mutex that serializes the calls of one plugin. A worker
 // answers one call at a time on a single stream, so two callers sharing it
 // would read each other's replies and hostcalls.
-func validEndpointHost(host string) bool {
-	if host == "" || strings.TrimSpace(host) != host || strings.ContainsAny(host, "/:@?#\\") || strings.Contains(host, "..") {
-		return false
-	}
-	if net.ParseIP(host) != nil {
-		return true
-	}
-	if len(host) > 253 {
-		return false
-	}
-	for _, label := range strings.Split(host, ".") {
-		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return false
-		}
-		for _, r := range label {
-			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
-				return false
-			}
-		}
-	}
-	return true
-}
-
 func (m *Manager) callLock(pluginID string) *sync.Mutex {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -296,22 +273,6 @@ func (m *Manager) callLock(pluginID string) *sync.Mutex {
 		m.callLocks[pluginID] = lock
 	}
 	return lock
-}
-
-func configuredEndpoint(raw json.RawMessage, fields *manifest.EndpointFields) (string, int, error) {
-	var config map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &config); err != nil {
-		return "", 0, fmt.Errorf("runtime: decode endpoint configuration: %w", err)
-	}
-	var host string
-	var port int
-	if err := json.Unmarshal(config[fields.Host], &host); err != nil || !validEndpointHost(host) {
-		return "", 0, fmt.Errorf("runtime: invalid endpoint host")
-	}
-	if err := json.Unmarshal(config[fields.Port], &port); err != nil || port < 1 || port > 65535 {
-		return "", 0, fmt.Errorf("runtime: endpoint port must be between 1 and 65535")
-	}
-	return host, port, nil
 }
 
 // run performs one plugin call with failure accounting around it.
@@ -356,13 +317,19 @@ func (m *Manager) run(ctx context.Context, pluginID string, kind model.PluginKin
 		return nil, m.report(pluginID, redactError(redactor, err))
 	}
 
+	// Resolve the endpoint once, here, so a mistyped configuration is
+	// reported without counting against the plugin and the invocation below
+	// cannot re-derive a different answer.
+	endpointHost, endpointPort := "", 0
 	if man.Permissions.EndpointFields != nil {
-		if _, _, err := configuredEndpoint(cfg, man.Permissions.EndpointFields); err != nil {
+		var err error
+		endpointHost, endpointPort, err = man.Permissions.EndpointFields.Resolve(cfg)
+		if err != nil {
 			return nil, m.report(pluginID, err)
 		}
 	}
 
-	value, err := m.invoke(ctx, pluginID, dir, man, fn, args, netAllowed, cfg, redactor)
+	value, err := m.invoke(ctx, pluginID, dir, man, fn, args, netAllowed, cfg, endpointHost, endpointPort, redactor)
 	if err != nil {
 		redacted := redactError(redactor, err)
 		if isVerdict(err) {
@@ -378,7 +345,7 @@ func (m *Manager) run(ctx context.Context, pluginID string, kind model.PluginKin
 }
 
 // invoke sends one call to the plugin worker and services its hostcalls.
-func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest.Manifest, fn string, args map[string]any, netAllowed netTarget, cfg json.RawMessage, redactor *secrets.Redactor) (json.RawMessage, error) {
+func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest.Manifest, fn string, args map[string]any, netAllowed netTarget, cfg json.RawMessage, endpointHost string, endpointPort int, redactor *secrets.Redactor) (json.RawMessage, error) {
 	proc, err := m.worker(ctx, pluginID, dir, man)
 	if err != nil {
 		return nil, err
@@ -400,12 +367,8 @@ func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest
 		SleepMaxMs:     defaultSleepMaxMs,
 	}
 	caps.EndpointFields = man.Permissions.EndpointFields
-	if caps.EndpointFields != nil {
-		caps.EndpointHost, caps.EndpointPort, err = configuredEndpoint(cfg, caps.EndpointFields)
-		if err != nil {
-			return nil, err
-		}
-	}
+	caps.EndpointHost = endpointHost
+	caps.EndpointPort = endpointPort
 
 	// A connection the plugin forgot to close must not outlive the call.
 	defer caps.Close()

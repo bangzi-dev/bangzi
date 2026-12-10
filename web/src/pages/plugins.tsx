@@ -177,8 +177,8 @@ function DetailDialog({
           {detail.data ? (
             <div className="space-y-1.5">
               <h4 className="font-medium">{t("plugins.permissions")}</h4>
-              <PermissionList permissions={permissions} />
-              {endpointFields ? <p className="text-xs text-muted-foreground">TCP endpoint from config: <code>{endpointFields.host}</code>:<code>{endpointFields.port}</code></p> : null}
+              {permissions.length > 0 || !endpointFields ? <PermissionList permissions={permissions} /> : null}
+              {endpointFields ? <p className="text-xs text-muted-foreground">{t("plugins.tcpEndpointFromConfig")} <code>{endpointFields.host}</code>:<code>{endpointFields.port}</code></p> : null}
             </div>
           ) : null}
 
