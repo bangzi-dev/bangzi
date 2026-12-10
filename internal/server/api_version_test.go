@@ -81,3 +81,58 @@ func TestVersionIsGetOnly(t *testing.T) {
 		t.Errorf("status = %d body %s, want no answer", rec.Code, rec.Body.String())
 	}
 }
+
+// The version contract, decided once so no client has to guess: `version` is the
+// bare form the CLI prints ("bangzi 0.0.1"), because that is what main links in
+// from the tag GoReleaser stripped. `tag` is the same release in the spelling
+// operators use ("v0.0.1"), and it is absent when the build is not a release, so
+// "vdev" can never appear.
+func TestVersionReportsTheBareFormAndTheTag(t *testing.T) {
+	s := newDevAuthServer(t, false, false)
+	s.deps.Version = "1.2.3"
+
+	_, body := get(t, s, "/api/v1/version")
+	if got, want := body["version"], "1.2.3"; got != want {
+		t.Errorf("version = %v, want %q", got, want)
+	}
+	if got, want := body["tag"], "v1.2.3"; got != want {
+		t.Errorf("tag = %v, want %q", got, want)
+	}
+}
+
+// A prerelease keeps its suffix in the tag: v1.2.3-rc.1 is a real tag shape.
+func TestVersionTagKeepsAPrereleaseSuffix(t *testing.T) {
+	s := newDevAuthServer(t, false, false)
+	s.deps.Version = "1.2.3-rc.1"
+
+	_, body := get(t, s, "/api/v1/version")
+	if got, want := body["tag"], "v1.2.3-rc.1"; got != want {
+		t.Errorf("tag = %v, want %q", got, want)
+	}
+}
+
+// No tag for anything that is not a release: "vdev" or "v2026-01-02-gitabc"
+// would invent a tag that no image exists under.
+func TestVersionOmitsTheTagForNonReleaseBuilds(t *testing.T) {
+	for _, version := range []string{"dev", "2026-01-02-gitabc", "1.2"} {
+		s := newDevAuthServer(t, false, false)
+		s.deps.Version = version
+
+		if _, body := get(t, s, "/api/v1/version"); body["tag"] != nil {
+			t.Errorf("%q: tag = %v, want absent", version, body["tag"])
+		}
+	}
+}
+
+// The answer changes exactly when the binary does, and an operator behind a CDN
+// must not be served a version from before their upgrade. no-store keeps every
+// cache on the path out of the decision.
+func TestVersionIsNotCacheable(t *testing.T) {
+	s := newDevAuthServer(t, false, false)
+
+	rec := httptest.NewRecorder()
+	s.handleVersion(rec, httptest.NewRequest(http.MethodGet, "/api/v1/version", nil))
+	if got, want := rec.Header().Get("Cache-Control"), "no-store"; got != want {
+		t.Errorf("Cache-Control = %q, want %q", got, want)
+	}
+}

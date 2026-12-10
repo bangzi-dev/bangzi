@@ -1,7 +1,8 @@
 import { ThemeProvider } from "next-themes";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "./components/app-shell";
 import { api, UNAUTHORIZED_EVENT } from "./lib/api";
+import { loadBuild } from "./lib/build-info";
 import type { BuildInfo, Session } from "./lib/types";
 import { I18nProvider } from "./lib/use-i18n";
 import { useRoute } from "./lib/use-route";
@@ -49,27 +50,38 @@ export function App() {
   // Fetched once and kept for the life of the page: it cannot change without a
   // restart, and the footer showing it is the point of the endpoint.
   const [build, setBuild] = useState<BuildInfo | null>(null);
+  // Mirrored in a ref so refresh can ask "do we have one already" without
+  // capturing stale state, and so two callers never race the same fetch.
+  const buildState = useRef<{ value: BuildInfo | null; loading: boolean }>({ value: null, loading: false });
 
-  const refresh = () => {
+  const ensureBuild = useCallback(async () => {
+    const state = buildState.current;
+    if (state.value || state.loading) return;
+    state.loading = true;
+    const info = await loadBuild(() => api.version());
+    state.loading = false;
+    if (info) {
+      state.value = info;
+      setBuild(info);
+    }
+  }, []);
+
+  const refresh = useCallback(() => {
     void api
       .session()
       .then(setSession)
       .catch(() => setSession({ authenticated: false, setupRequired: false }));
-  };
+    // A version lost to a proxy that was restarting comes back with the next
+    // session refresh, instead of leaving the tab without one until a reload.
+    void ensureBuild();
+  }, [ensureBuild]);
 
-  useEffect(refresh, []);
-
-  useEffect(() => {
-    void api
-      .version()
-      .then(setBuild)
-      .catch(() => setBuild(null));
-  }, []);
+  useEffect(refresh, [refresh]);
 
   useEffect(() => {
     window.addEventListener(UNAUTHORIZED_EVENT, refresh);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, refresh);
-  }, []);
+  }, [refresh]);
 
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="bangzi.theme">

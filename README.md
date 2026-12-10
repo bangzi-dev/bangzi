@@ -226,12 +226,27 @@ version` prints, minus the Go toolchain line:
 
 ```sh
 curl -s https://monitor.example.com/api/v1/version
-{"version":"0.0.1","commit":"1a2b3c4","date":"2026-12-09T01:35:59Z"}
+{"version":"0.0.1","tag":"v0.0.1","commit":"1a2b3c4","date":"2026-12-09T01:35:59Z"}
 ```
 
-A source build has no commit or date to report and leaves both fields out. The
-console shows the version under the account name, and hovering it reveals the
-hash.
+The two spellings are both deliberate, and this is the contract clients rely on:
+
+- `version` is the bare form — the same string `bangzi version` prints as
+  `bangzi 0.0.1`, and the value backup archives record. Quote this in a report.
+- `tag` is the same release as a tag, `v0.0.1`, which is what the container
+  images and GitHub releases are named. It is absent for anything that is not a
+  release, so `vdev` cannot appear.
+
+A client that wants to show a version prints `tag` when it exists and `version`
+otherwise; it should not add a `v` itself. The console does exactly that.
+
+A source build has no commit, date or tag to report and leaves all three fields
+out. The response carries `Cache-Control: no-store`: an operator behind a CDN
+must not be handed the version from before their upgrade.
+
+The console shows the version under the account name, and activating it (a
+click, or Enter on the focused button) reveals the commit hash and build date,
+with the date in RFC3339 so it can be pasted into a report unchanged.
 
 ## API tokens
 

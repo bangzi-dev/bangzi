@@ -333,7 +333,11 @@ export type Session = {
 
 /** The build a deployment is running; commit and date are absent outside a release. */
 export type BuildInfo = {
+  // The bare form the CLI prints ("0.0.1"); see GET /api/v1/version.
   version: string;
+  // The same release as a tag ("v0.0.1"), absent for a source build. Printing
+  // this when it exists is the whole version contract; nothing is guessed.
+  tag?: string;
   commit?: string;
   date?: string;
 };

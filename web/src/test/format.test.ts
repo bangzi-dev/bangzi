@@ -49,11 +49,15 @@ test("formats a check interval with at most two units", () => {
   expect(formatInterval(0)).toBe(EMPTY);
 });
 
-test("labels the running build without inventing a v for source builds", () => {
-  expect(formatBuildVersion({ version: "0.0.1" })).toBe("v0.0.1");
-  expect(formatBuildVersion({ version: "0.0.1-rc.1" })).toBe("v0.0.1-rc.1");
-  // A caller that already has the tag form must not come out as "vv0.0.1".
-  expect(formatBuildVersion({ version: "v0.0.1" })).toBe("v0.0.1");
+test("labels the running build from the tag the server reports", () => {
+  // The server sends both spellings; the client prints `tag` when it has one and
+  // never guesses a v of its own. That is the whole version contract.
+  expect(formatBuildVersion({ version: "0.0.1", tag: "v0.0.1" })).toBe("v0.0.1");
+  expect(formatBuildVersion({ version: "0.0.1-rc.1", tag: "v0.0.1-rc.1" })).toBe("v0.0.1-rc.1");
+  // A server that predates `tag` (or one probed by an older client build) still
+  // answers with the bare form, which is what gets shown.
+  expect(formatBuildVersion({ version: "0.0.1" })).toBe("0.0.1");
+  // Source builds have no tag, and the client must not invent one.
   expect(formatBuildVersion({ version: "dev" })).toBe("dev");
   expect(formatBuildVersion({ version: "2026-01-02-gitabc" })).toBe("2026-01-02-gitabc");
   expect(formatBuildVersion(null)).toBe("");
@@ -61,10 +65,12 @@ test("labels the running build without inventing a v for source builds", () => {
 });
 
 test("puts the commit hash behind the version rather than beside it", () => {
-  expect(formatBuildDetail({ version: "0.0.1" })).toBe("v0.0.1");
-  expect(formatBuildDetail({ version: "0.0.1", commit: "1a2b3c4" })).toBe("v0.0.1 · 1a2b3c4");
-  expect(formatBuildDetail({ version: "0.0.1", commit: "1a2b3c4", date: "2026-12-10T00:00:00Z" })).toBe(
-    "v0.0.1 · 1a2b3c4 · 2026-12-10T00:00:00Z",
-  );
+  // The date stays raw RFC3339: this string exists to be pasted into a bug
+  // report, and a localized time is neither unambiguous nor copy-pasteable.
+  expect(formatBuildDetail({ version: "0.0.1", tag: "v0.0.1" })).toBe("v0.0.1");
+  expect(formatBuildDetail({ version: "0.0.1", tag: "v0.0.1", commit: "1a2b3c4" })).toBe("v0.0.1 · 1a2b3c4");
+  expect(
+    formatBuildDetail({ version: "0.0.1", tag: "v0.0.1", commit: "1a2b3c4", date: "2026-12-10T00:00:00Z" }),
+  ).toBe("v0.0.1 · 1a2b3c4 · 2026-12-10T00:00:00Z");
   expect(formatBuildDetail(undefined)).toBe("");
 });
