@@ -50,9 +50,11 @@ func (w *worker) hostObject(vm *goja.Runtime, man manifest.Manifest) (*goja.Obje
 		}))
 	}
 	// A check plugin declares no hosts because its destination is the monitor
-	// target, so host.net is injected for that kind regardless of the manifest
-	// whitelist. The host still restricts where it may connect.
-	if man.Kind == model.PluginCheck || len(man.Permissions.Network) > 0 {
+	// target, and an endpoint-scoped notifier declares none because its
+	// destination is the configured endpoint, so host.net is injected for
+	// both regardless of the manifest whitelist. The host still restricts
+	// where either may connect, and neither gains host.http from this.
+	if man.Kind == model.PluginCheck || len(man.Permissions.Network) > 0 || man.Permissions.EndpointFields != nil {
 		b.set(host, "net", b.obj(map[string]any{
 			"connect": w.netConnect(vm),
 			"udp":     w.bind(vm, ipc.APINetUDP),
