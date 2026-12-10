@@ -179,6 +179,32 @@ module.exports = { probe: function () { return { http: typeof host.http, net: ty
 	}
 }
 
+// An endpoint-scoped notifier declares no hostname whitelist — its
+// destination comes from the channel configuration — but it still needs
+// host.net to reach that one endpoint. It must not gain host.http.
+func TestWorkerInjectsNetForEndpointNotifier(t *testing.T) {
+	h := newHarness(t)
+	man := manifestWith(nil, 5000)
+	man.Permissions.EndpointFields = &manifest.EndpointFields{Host: "host", Port: "port"}
+	h.load(man, `
+module.exports = { probe: function () { return { http: typeof host.http, net: typeof host.net }; } };`)
+
+	raw, err := h.call("probe", nil, noReply)
+	if err != nil {
+		t.Fatalf("call: %v", err)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got["net"] != "object" {
+		t.Fatalf("endpoint-scoped notifier must get host.net: %v", got)
+	}
+	if got["http"] != "undefined" {
+		t.Fatalf("endpoint-scoped notifier must not get host.http: %v", got)
+	}
+}
+
 func TestWorkerHostcallRoundTrip(t *testing.T) {
 	h := newHarness(t)
 	h.load(manifestWith([]string{"example.test"}, 5000), `

@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
 )
 
 // echoListener accepts connections and echoes everything back.
@@ -46,6 +48,108 @@ func testCaps(t *testing.T, network []string) *Capabilities {
 		Network:    network,
 		Deadline:   time.Now().Add(10 * time.Second),
 		SleepMaxMs: 1000,
+	}
+}
+
+func endpointCaps(host string, port int) *Capabilities {
+	return &Capabilities{
+		PluginID:       "test",
+		EndpointFields: &manifest.EndpointFields{Host: "host", Port: "port"},
+		EndpointHost:   host,
+		EndpointPort:   port,
+		Deadline:       time.Now().Add(10 * time.Second),
+	}
+}
+
+func TestEndpointPermissionPinsTCPHostAndPort(t *testing.T) {
+	caps := endpointCaps("localhost", 587)
+	if err := caps.netTargetAllowed(context.Background(), "localhost", 587); err != nil {
+		t.Fatalf("configured endpoint rejected: %v", err)
+	}
+	if err := caps.netTargetAllowed(context.Background(), "localhost", 465); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("different port was allowed: %v", err)
+	}
+	if err := caps.netTargetAllowed(context.Background(), "evil.example.test", 587); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("different host was allowed: %v", err)
+	}
+	if _, err := caps.checkTarget("https://localhost/"); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("HTTP was allowed: %v", err)
+	}
+	if _, err := caps.NetUDP(context.Background(), NetUDPOptions{Host: "localhost", Port: 587, Send: ""}); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("UDP was allowed: %v", err)
+	}
+}
+
+// The pinning guarantee: when a plugin names the configured hostname, the
+// addresses handed to the dialer are the IPs resolved at authorization time,
+// never the hostname itself (which would be resolved a second time, at dial
+// time, with no check on what it then returns).
+func TestEndpointAddressesArePinnedIPs(t *testing.T) {
+	caps := endpointCaps("localhost", 587)
+	for _, name := range []string{"localhost", "LOCALHOST", "localhost."} {
+		addrs, err := caps.endpointAddresses(context.Background(), name, 587)
+		if err != nil {
+			t.Fatalf("%q: %v", name, err)
+		}
+		if len(addrs) == 0 {
+			t.Fatalf("%q: no addresses", name)
+		}
+		for _, addr := range addrs {
+			if net.ParseIP(addr) == nil {
+				t.Fatalf("%q: dial address %q is not a pinned IP", name, addr)
+			}
+		}
+	}
+
+	// An IP literal that is one of the endpoint's addresses pins to itself.
+	byIP := endpointCaps("127.0.0.1", 587)
+	addrs, err := byIP.endpointAddresses(context.Background(), "127.0.0.1", 587)
+	if err != nil || len(addrs) != 1 || addrs[0] != "127.0.0.1" {
+		t.Fatalf("IP endpoint = %v, %v", addrs, err)
+	}
+	if _, err := byIP.endpointAddresses(context.Background(), "127.0.0.2", 587); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("neighbouring IP was allowed: %v", err)
+	}
+
+	// The same IPv6 address in a different textual form is the same address.
+	v6 := endpointCaps("::1", 465)
+	addrs, err = v6.endpointAddresses(context.Background(), "0:0:0:0:0:0:0:1", 465)
+	if err != nil || len(addrs) != 1 || addrs[0] != "::1" {
+		t.Fatalf("IPv6 endpoint = %v, %v", addrs, err)
+	}
+}
+
+func TestEndpointNetConnectViaResolvedHostname(t *testing.T) {
+	ln := echoListener(t)
+	_, portStr, _ := net.SplitHostPort(ln.Addr().String())
+	port := 0
+	fmtSscan(portStr, &port)
+
+	caps := endpointCaps("localhost", port)
+	defer caps.Close()
+	handle, err := caps.NetConnect(context.Background(), NetConnectOptions{Host: "localhost", Port: port, TimeoutMs: 3000})
+	if err != nil {
+		t.Fatalf("NetConnect via resolved hostname: %v", err)
+	}
+	if _, err := caps.NetWrite(context.Background(), handle, []byte("ping"), 2000); err != nil {
+		t.Fatalf("NetWrite: %v", err)
+	}
+	data, _, err := caps.NetRead(context.Background(), handle, 4, 2000)
+	if err != nil || string(data) != "ping" {
+		t.Fatalf("NetRead = %q, %v", data, err)
+	}
+}
+
+func TestEndpointNetConnectRejectsWrongDestination(t *testing.T) {
+	caps := endpointCaps("localhost", 587)
+	defer caps.Close()
+	for _, opts := range []NetConnectOptions{
+		{Host: "localhost", Port: 465},
+		{Host: "evil.example.test", Port: 587},
+	} {
+		if _, err := caps.NetConnect(context.Background(), opts); !errors.Is(err, ErrNotPermitted) {
+			t.Errorf("%+v: expected ErrNotPermitted, got %v", opts, err)
+		}
 	}
 }
 

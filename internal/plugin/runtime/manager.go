@@ -317,7 +317,19 @@ func (m *Manager) run(ctx context.Context, pluginID string, kind model.PluginKin
 		return nil, m.report(pluginID, redactError(redactor, err))
 	}
 
-	value, err := m.invoke(ctx, pluginID, dir, man, fn, args, netAllowed, cfg, redactor)
+	// Resolve the endpoint once, here, so a mistyped configuration is
+	// reported without counting against the plugin and the invocation below
+	// cannot re-derive a different answer.
+	endpointHost, endpointPort := "", 0
+	if man.Permissions.EndpointFields != nil {
+		var err error
+		endpointHost, endpointPort, err = man.Permissions.EndpointFields.Resolve(cfg)
+		if err != nil {
+			return nil, m.report(pluginID, err)
+		}
+	}
+
+	value, err := m.invoke(ctx, pluginID, dir, man, fn, args, netAllowed, cfg, endpointHost, endpointPort, redactor)
 	if err != nil {
 		redacted := redactError(redactor, err)
 		if isVerdict(err) {
@@ -333,7 +345,7 @@ func (m *Manager) run(ctx context.Context, pluginID string, kind model.PluginKin
 }
 
 // invoke sends one call to the plugin worker and services its hostcalls.
-func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest.Manifest, fn string, args map[string]any, netAllowed netTarget, cfg json.RawMessage, redactor *secrets.Redactor) (json.RawMessage, error) {
+func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest.Manifest, fn string, args map[string]any, netAllowed netTarget, cfg json.RawMessage, endpointHost string, endpointPort int, redactor *secrets.Redactor) (json.RawMessage, error) {
 	proc, err := m.worker(ctx, pluginID, dir, man)
 	if err != nil {
 		return nil, err
@@ -354,6 +366,10 @@ func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest
 		Deadline:       time.Now().Add(man.Timeout()),
 		SleepMaxMs:     defaultSleepMaxMs,
 	}
+	caps.EndpointFields = man.Permissions.EndpointFields
+	caps.EndpointHost = endpointHost
+	caps.EndpointPort = endpointPort
+
 	// A connection the plugin forgot to close must not outlive the call.
 	defer caps.Close()
 

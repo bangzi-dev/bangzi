@@ -60,6 +60,10 @@ type Capabilities struct {
 	// NetAllowedPort is the port of that target. Zero means the monitor target
 	// carried no port, in which case only the host is pinned.
 	NetAllowedPort int
+	// EndpointFields authorizes TCP only to the configured host:port.
+	EndpointFields *manifest.EndpointFields
+	EndpointHost   string
+	EndpointPort   int
 	// Store backs config and KV access.
 	Store *store.Store
 	// HTTPClient performs host.http requests; nil means a default client.
@@ -172,6 +176,9 @@ func (c *Capabilities) do(ctx context.Context, method, rawURL string, opts HTTPO
 
 // checkTarget rejects any URL the plugin may not reach, before a connection is attempted.
 func (c *Capabilities) checkTarget(rawURL string) (*url.URL, error) {
+	if c.EndpointFields != nil {
+		return nil, fmt.Errorf("%w: HTTP is unavailable to endpoint-scoped plugins", ErrNotPermitted)
+	}
 	if len(c.Network) == 0 {
 		return nil, fmt.Errorf("%w: plugin has no network permission", ErrNotPermitted)
 	}

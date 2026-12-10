@@ -82,6 +82,7 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
                 <Input
                   id={index === 0 ? id : undefined}
                   type={field.itemType === "number" || field.itemType === "integer" ? "number" : "text"}
+                  placeholder={field.itemPlaceholder}
                   value={item === undefined || item === null ? "" : String(item)}
                   aria-invalid={Boolean(error)}
                   onChange={(event) =>
@@ -186,7 +187,7 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
           id={id}
           type={field.secret ? "password" : numeric ? "number" : "text"}
           value={value === undefined || value === null ? "" : String(value)}
-          placeholder={secretKept ? t("form.secretConfigured") : undefined}
+          placeholder={secretKept ? t("form.secretConfigured") : field.placeholder}
           aria-invalid={Boolean(error)}
           autoComplete={field.secret ? "new-password" : undefined}
           onChange={(event) => onChange(field.path, event.target.value)}

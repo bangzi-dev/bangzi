@@ -9,6 +9,8 @@ export type FormField = {
   type: FieldType;
   title: string;
   description?: string;
+  /** Display-only hint taken from the first string/number schema example. */
+  placeholder?: string;
   required: boolean;
   enum?: Array<string | number>;
   default?: unknown;
@@ -16,6 +18,7 @@ export type FormField = {
   /** Whether a value is already stored for a secret, and whether it can be read. */
   configured?: "set" | "unreadable";
   itemType?: FieldType;
+  itemPlaceholder?: string;
   fields?: FormField[];
 };
 
@@ -52,6 +55,18 @@ function itemFieldType(schema: JsonSchema): FieldType {
   return "json";
 }
 
+// The placeholder is the first string or number in the schema's examples:
+// a standard JSON Schema keyword the validator ignores, so an example can
+// illustrate the field without ever seeding or constraining its value.
+function placeholderFromExamples(schema: JsonSchema): string | undefined {
+  if (!Array.isArray(schema.examples)) return undefined;
+  for (const example of schema.examples) {
+    if (typeof example === "string" && example.length > 0) return example;
+    if (typeof example === "number") return String(example);
+  }
+  return undefined;
+}
+
 function fieldType(schema: JsonSchema): FieldType {
   const type = schema.type;
   if (type === "string") return "string";
@@ -78,13 +93,23 @@ function toField(name: string, path: string, raw: unknown, required: boolean, se
     secret: schema.format === "password" || schema.writeOnly === true,
   };
   if (field.secret && secrets[path]) field.configured = secrets[path];
+  // A secret never gets an example placeholder: suggesting a sample secret
+  // in the field that is about to hold the real one invites pasting it in.
+  if (!field.secret) {
+    const placeholder = placeholderFromExamples(schema);
+    if (placeholder !== undefined) field.placeholder = placeholder;
+  }
   if (typeof schema.description === "string" && schema.description.length > 0) field.description = schema.description;
   if (Array.isArray(schema.enum)) {
     const options = schema.enum.filter((value): value is string | number => typeof value === "string" || typeof value === "number");
     if (options.length > 0) field.enum = options;
   }
   if (schema.default !== undefined) field.default = schema.default;
-  if (field.type === "array") field.itemType = itemFieldType(schema);
+  if (field.type === "array") {
+    field.itemType = itemFieldType(schema);
+    const itemPlaceholder = isRecord(schema.items) ? placeholderFromExamples(schema.items) : undefined;
+    if (itemPlaceholder !== undefined) field.itemPlaceholder = itemPlaceholder;
+  }
   if (type === "object") {
     const properties = isRecord(schema.properties) ? schema.properties : {};
     const nested = Array.isArray(schema.required) ? schema.required.filter((value): value is string => typeof value === "string") : [];

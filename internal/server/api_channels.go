@@ -222,6 +222,11 @@ func (s *Server) validateChannel(r *http.Request, ch model.NotificationChannel) 
 		if err := validateAgainstSchema(detail.ConfigSchema, ch.Config); err != nil {
 			return err
 		}
+		if fields := detail.Permissions.EndpointFields; fields != nil {
+			if _, _, err := fields.Resolve(ch.Config); err != nil {
+				return err
+			}
+		}
 		return nil
 	default:
 		return fmt.Errorf("unknown channel type %q", ch.Type)

@@ -107,6 +107,7 @@ function DetailDialog({
 
   const manifest = detail.data?.manifest;
   const permissions = detail.data?.permissions.network ?? [];
+  const endpointFields = detail.data?.permissions.endpointFields;
   const versions = detail.data?.installedVersions ?? [];
   // Waiting for the version keeps the URL identical to the one the row already
   // loaded, so opening the dialog reuses the cached image instead of refetching.
@@ -176,7 +177,8 @@ function DetailDialog({
           {detail.data ? (
             <div className="space-y-1.5">
               <h4 className="font-medium">{t("plugins.permissions")}</h4>
-              <PermissionList permissions={permissions} />
+              {permissions.length > 0 || !endpointFields ? <PermissionList permissions={permissions} /> : null}
+              {endpointFields ? <p className="text-xs text-muted-foreground">{t("plugins.tcpEndpointFromConfig")} <code>{endpointFields.host}</code>:<code>{endpointFields.port}</code></p> : null}
             </div>
           ) : null}
 
