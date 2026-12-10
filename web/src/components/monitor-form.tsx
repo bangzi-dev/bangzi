@@ -20,7 +20,9 @@ import {
 } from "@/lib/schema-form";
 import { localizeSchema } from "@/lib/plugin-i18n";
 import type { Monitor, MonitorInput, MonitorKind } from "@/lib/types";
-import { useAsync } from "@/lib/use-async";
+import { useChannelsQuery } from "@/lib/queries/channels";
+import { usePluginQuery, usePluginsQuery } from "@/lib/queries/plugins";
+import { useProbesQuery } from "@/lib/queries/settings";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage, parseTags } from "@/lib/utils";
 import { toast } from "sonner";
@@ -101,15 +103,10 @@ export function MonitorForm({
   const [error, setError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const lookups = useAsync(() => Promise.all([api.channels(), api.probes(), api.plugins()]), [], {
-    cacheKey: "monitor-form-lookups",
-  });
-
-  const pluginDetail = useAsync(
-    () => (kind === "plugin" && pluginId !== NO_PLUGIN ? api.plugin(pluginId) : Promise.resolve(undefined)),
-    [kind, pluginId],
-    { cacheKey: kind === "plugin" && pluginId !== NO_PLUGIN ? `plugin:${pluginId}` : undefined },
-  );
+  const channelsQuery = useChannelsQuery();
+  const probesQuery = useProbesQuery();
+  const pluginsQuery = usePluginsQuery();
+  const pluginDetail = usePluginQuery(kind === "plugin" && pluginId !== NO_PLUGIN ? pluginId : null);
 
   const schema = useMemo(() => {
     if (kind !== "plugin") return monitorConfigSchema(kind, t);
@@ -127,9 +124,9 @@ export function MonitorForm({
     setConfigErrors({});
   }, [fields, monitor]);
 
-  const channels = lookups.data?.[0] ?? [];
-  const probes = lookups.data?.[1] ?? [];
-  const checkPlugins = (lookups.data?.[2] ?? []).filter((plugin) => plugin.kind === "check" && plugin.enabled);
+  const channels = channelsQuery.data ?? [];
+  const probes = probesQuery.data ?? [];
+  const checkPlugins = (pluginsQuery.data ?? []).filter((plugin) => plugin.kind === "check" && plugin.enabled);
 
   const probeOptions: Option[] = [
     { value: "local", label: "local" },

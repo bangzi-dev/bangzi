@@ -1,5 +1,5 @@
 import { Check, Copy, KeyRound, Plus, Radio, SlidersHorizontal, Ticket, Trash2, type LucideIcon } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { Panel } from "@/components/panel";
@@ -23,7 +23,16 @@ import { api } from "@/lib/api";
 import { BUILD_REFRESH_EVENT } from "@/lib/build-info";
 import { formatDateTime, formatRelativeTime } from "@/lib/format";
 import type { APIToken, Probe, Settings } from "@/lib/types";
-import { useAsync } from "@/lib/use-async";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  cacheSettings,
+  invalidateProbeQueries,
+  invalidateTokenQueries,
+  useProbesQuery,
+  useSettingsQuery,
+  useTokensQuery,
+} from "@/lib/queries/settings";
+import { useStatusPagesQuery } from "@/lib/queries/status-pages";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
@@ -50,10 +59,11 @@ function timeZones(): string[] {
 
 export function SettingsPage() {
   const { t, locale } = useI18n();
-  const settings = useAsync(() => api.settings(), [], { cacheKey: "settings" });
-  const pages = useAsync(() => api.statusPages(), [], { cacheKey: "status-pages" });
-  const probes = useAsync(() => api.probes(), [], { cacheKey: "probes" });
-  const tokens = useAsync(() => api.tokens(), [], { cacheKey: "tokens" });
+  const queryClient = useQueryClient();
+  const settings = useSettingsQuery();
+  const pages = useStatusPagesQuery();
+  const probes = useProbesQuery();
+  const tokens = useTokensQuery();
 
   const [form, setForm] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
@@ -72,8 +82,15 @@ export function SettingsPage() {
   const [deletingToken, setDeletingToken] = useState<APIToken | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Initialize the form once from the first payload (cached or fresh).
+  // Later background refetches must not overwrite in-progress edits; the
+  // header refresh button is the explicit reset path (see refreshSettings).
+  const formInitialized = useRef(false);
   useEffect(() => {
-    if (settings.data) setForm(settings.data);
+    if (settings.data && !formInitialized.current) {
+      formInitialized.current = true;
+      setForm(settings.data);
+    }
   }, [settings.data]);
 
   // A stored zone the browser does not list would leave the select blank.
@@ -92,6 +109,7 @@ export function SettingsPage() {
     try {
       const saved = await api.updateSettings(form);
       setForm(saved);
+      cacheSettings(queryClient, saved);
       // Turning the update check on should show the notice now, not after a
       // reload: the badge refetches the version when this fires.
       window.dispatchEvent(new Event(BUILD_REFRESH_EVENT));
@@ -133,7 +151,7 @@ export function SettingsPage() {
       setProbeName("");
       setProbeLocation("");
       toast(t("settings.probeCreated"));
-      probes.reload();
+      void invalidateProbeQueries(queryClient);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
@@ -147,7 +165,7 @@ export function SettingsPage() {
       await api.deleteProbe(probe.id);
       toast(t("settings.probeDeleted"));
       setDeletingProbe(null);
-      probes.reload();
+      void invalidateProbeQueries(queryClient);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
@@ -163,7 +181,7 @@ export function SettingsPage() {
       setAPIToken(created.token);
       setNewTokenName("");
       toast(t("settings.tokenCreatedToast"));
-      tokens.reload();
+      void invalidateTokenQueries(queryClient);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
@@ -177,12 +195,20 @@ export function SettingsPage() {
       await api.deleteToken(token.id);
       toast(t("settings.tokenRevoked"));
       setDeletingToken(null);
-      tokens.reload();
+      void invalidateTokenQueries(queryClient);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
       setBusy(false);
     }
+  };
+
+  // The header refresh is an explicit reset: refetch everything and adopt
+  // the fresh settings into the form (the background sync effect above
+  // deliberately does not overwrite edits on its own).
+  const refreshSettings = async () => {
+    const [fresh] = await Promise.all([settings.refetch(), pages.refetch(), probes.refetch()]);
+    if (fresh.data) setForm(fresh.data);
   };
 
   const copyAPIToken = async () => {
@@ -216,18 +242,14 @@ export function SettingsPage() {
         description={t("settings.subtitle")}
         actions={
           <RefreshButton
-            onRefresh={() => {
-              settings.reload();
-              pages.reload();
-              probes.reload();
-            }}
-            busy={settings.reloading || pages.reloading || probes.reloading}
+            onRefresh={() => void refreshSettings()}
+            busy={settings.isFetching || pages.isFetching || probes.isFetching}
           />
         }
       />
 
-      {settings.error ? <ErrorBlock error={settings.error} onRetry={settings.reload} /> : null}
-      {settings.loading && !form ? <LoadingBlock rows={5} /> : null}
+      {settings.error ? <ErrorBlock error={settings.error} onRetry={() => void settings.refetch()} /> : null}
+      {settings.isPending && !form ? <LoadingBlock rows={5} /> : null}
 
       {form ? (
         <form className="grid gap-4 lg:grid-cols-2" onSubmit={save}>
@@ -413,7 +435,7 @@ export function SettingsPage() {
           <CardDescription>{t("settings.probesHint")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 py-5">
-          {probes.error ? <ErrorBlock error={probes.error} onRetry={probes.reload} /> : null}
+          {probes.error ? <ErrorBlock error={probes.error} onRetry={() => void probes.refetch()} /> : null}
 
           {token ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-degraded-soft px-3.5 py-2.5 ring-1 ring-degraded/25">
@@ -497,7 +519,7 @@ export function SettingsPage() {
           <CardDescription>{t("settings.apiTokensHint")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 py-5">
-          {tokens.error ? <ErrorBlock error={tokens.error} onRetry={tokens.reload} /> : null}
+          {tokens.error ? <ErrorBlock error={tokens.error} onRetry={() => void tokens.refetch()} /> : null}
 
           {apiToken ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-degraded-soft px-3.5 py-2.5 ring-1 ring-degraded/25">

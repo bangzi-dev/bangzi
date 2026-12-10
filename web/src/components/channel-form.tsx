@@ -20,7 +20,7 @@ import {
 } from "@/lib/schema-form";
 import { localizeSchema } from "@/lib/plugin-i18n";
 import type { Channel, ChannelInput, ChannelType } from "@/lib/types";
-import { useAsync } from "@/lib/use-async";
+import { usePluginQuery, usePluginsQuery } from "@/lib/queries/plugins";
 import { useI18n } from "@/lib/use-i18n";
 import { cn, errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
@@ -63,13 +63,9 @@ export function ChannelForm({
   const [submitting, setSubmitting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
-  const plugins = useAsync(() => api.plugins(), [], { cacheKey: "plugins" });
+  const plugins = usePluginsQuery();
   const notifiers = (plugins.data ?? []).filter((plugin) => plugin.kind === "notifier" && plugin.enabled);
-  const pluginDetail = useAsync(
-    () => (type === "plugin" && pluginId !== NO_PLUGIN ? api.plugin(pluginId) : Promise.resolve(undefined)),
-    [type, pluginId],
-    { cacheKey: type === "plugin" && pluginId !== NO_PLUGIN ? `plugin:${pluginId}` : undefined },
-  );
+  const pluginDetail = usePluginQuery(type === "plugin" && pluginId !== NO_PLUGIN ? pluginId : null);
 
   const schema = type === "plugin" ? (pluginDetail.data?.configSchema ?? pluginDetail.data?.manifest.configSchema) : undefined;
   // The plugin's own table localizes the form labels; the path that did not

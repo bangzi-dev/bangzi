@@ -1,8 +1,9 @@
 import { ThemeProvider } from "next-themes";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "./components/app-shell";
 import { api, UNAUTHORIZED_EVENT } from "./lib/api";
-import { clearAsyncCache } from "./lib/async-cache";
+import { createQueryClient } from "./lib/query-client";
 import { BUILD_REFRESH_EVENT, loadBuild } from "./lib/build-info";
 import type { BuildInfo, Session } from "./lib/types";
 import { I18nProvider } from "./lib/use-i18n";
@@ -54,6 +55,7 @@ function Routes({ session, build, onSession }: { session: Session; build: BuildI
 }
 
 export function App() {
+  const [queryClient] = useState(createQueryClient);
   const [session, setSession] = useState<Session | null>(null);
   // Fetched once and kept for the life of the page: it cannot change without a
   // restart, and the footer showing it is the point of the endpoint.
@@ -85,14 +87,14 @@ export function App() {
     void api
       .session()
       .then((fresh) => {
-        if (!fresh.authenticated) clearAsyncCache();
+        if (!fresh.authenticated) queryClient.clear();
         setSession(fresh);
       })
       .catch(() => setSession({ authenticated: false, setupRequired: false }));
     // A version lost to a proxy that was restarting comes back with the next
     // session refresh, instead of leaving the tab without one until a reload.
     void ensureBuild();
-  }, [ensureBuild]);
+  }, [ensureBuild, queryClient]);
 
   useEffect(refresh, [refresh]);
 
@@ -106,17 +108,19 @@ export function App() {
   }, [refresh, reloadBuild]);
 
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="bangzi.theme">
-      <I18nProvider>
-        {session === null ? (
-          <div className="mx-auto max-w-md p-10">
-            <LoadingBlock rows={4} />
-          </div>
-        ) : (
-          <Routes session={session} build={build} onSession={refresh} />
-        )}
-        <Toaster />
-      </I18nProvider>
-    </ThemeProvider>
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="bangzi.theme">
+        <I18nProvider>
+          {session === null ? (
+            <div className="mx-auto max-w-md p-10">
+              <LoadingBlock rows={4} />
+            </div>
+          ) : (
+            <Routes session={session} build={build} onSession={refresh} />
+          )}
+          <Toaster />
+        </I18nProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
   );
 }

@@ -20,8 +20,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import type { Channel, NotificationDelivery } from "@/lib/types";
-import { useAsync } from "@/lib/use-async";
+import type { Channel } from "@/lib/types";
+import { useQueryClient } from "@tanstack/react-query";
+import { invalidateChannelQueries, useChannelDeliveriesQuery, useChannelsQuery } from "@/lib/queries/channels";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
@@ -29,25 +30,18 @@ import { DANGER_ACTION, ROW_ACTION } from "@/lib/styles";
 
 export function ChannelsPage() {
   const { t } = useI18n();
-  const { data, error, loading, reloading, reload } = useAsync(() => api.channels(), [], { cacheKey: "channels" });
+  const queryClient = useQueryClient();
+  const { data, error, isPending, isFetching, refetch } = useChannelsQuery();
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Channel | undefined>(undefined);
   const [deleting, setDeleting] = useState<Channel | undefined>(undefined);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [historyChannel, setHistoryChannel] = useState<Channel | null>(null);
-  const [deliveries, setDeliveries] = useState<NotificationDelivery[] | null>(null);
-  const [historyError, setHistoryError] = useState<unknown>(null);
+  const deliveriesQuery = useChannelDeliveriesQuery(historyChannel?.id ?? null);
+  const deliveries = deliveriesQuery.data ?? null;
+  const historyError = deliveriesQuery.error;
 
-  const openHistory = async (channel: Channel) => {
-    setHistoryChannel(channel);
-    setDeliveries(null);
-    setHistoryError(null);
-    try {
-      setDeliveries(await api.channelDeliveries(channel.id));
-    } catch (cause) {
-      setHistoryError(cause);
-    }
-  };
+  const openHistory = (channel: Channel) => setHistoryChannel(channel);
 
   const sendTest = async (channel: Channel) => {
     setBusyId(channel.id);
@@ -77,7 +71,7 @@ export function ChannelsPage() {
         config: channel.config,
         enabled,
       });
-      reload();
+      void invalidateChannelQueries(queryClient);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
@@ -91,7 +85,7 @@ export function ChannelsPage() {
       await api.deleteChannel(channel.id);
       toast(t("channels.deleted"));
       setDeleting(undefined);
-      reload();
+      void invalidateChannelQueries(queryClient);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
@@ -108,7 +102,7 @@ export function ChannelsPage() {
         description={t("channels.subtitle")}
         actions={
           <>
-            <RefreshButton onRefresh={reload} busy={reloading} />
+            <RefreshButton onRefresh={() => void refetch()} busy={isFetching} />
             <Button
               size="sm"
               onClick={() => {
@@ -123,8 +117,8 @@ export function ChannelsPage() {
         }
       />
 
-      {error ? <ErrorBlock error={error} onRetry={reload} /> : null}
-      {loading && !data ? <LoadingBlock rows={4} /> : null}
+      {error ? <ErrorBlock error={error} onRetry={() => void refetch()} /> : null}
+      {isPending ? <LoadingBlock rows={4} /> : null}
 
       {data ? (
         channels.length === 0 ? (
@@ -176,7 +170,7 @@ export function ChannelsPage() {
                           variant="ghost"
                           size="icon-sm" className={ROW_ACTION}
                           aria-label={t("channels.history")}
-                          onClick={() => void openHistory(channel)}
+                          onClick={() => openHistory(channel)}
                         >
                           <History />
                         </Button>
@@ -210,7 +204,7 @@ export function ChannelsPage() {
       ) : null}
 
       {formOpen ? (
-        <ChannelForm open={formOpen} onOpenChange={setFormOpen} channel={editing} onSaved={reload} />
+        <ChannelForm open={formOpen} onOpenChange={setFormOpen} channel={editing} onSaved={() => void invalidateChannelQueries(queryClient)} />
       ) : null}
 
       <Dialog open={historyChannel !== null} onOpenChange={(open) => !open && setHistoryChannel(null)}>
@@ -219,7 +213,7 @@ export function ChannelsPage() {
             <DialogTitle>{t("channels.deliveries")}</DialogTitle>
             <DialogDescription>{t("channels.deliveriesHint")}</DialogDescription>
           </DialogHeader>
-          {historyError ? <ErrorBlock error={historyError} onRetry={() => historyChannel && void openHistory(historyChannel)} /> : null}
+          {historyError ? <ErrorBlock error={historyError} onRetry={() => void deliveriesQuery.refetch()} /> : null}
           {deliveries === null && !historyError ? <LoadingBlock rows={3} /> : null}
           {deliveries !== null && deliveries.length === 0 ? <EmptyBlock message={t("channels.noDeliveries")} /> : null}
           {deliveries !== null && deliveries.length > 0 ? (

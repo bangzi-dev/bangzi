@@ -10,7 +10,7 @@ import {
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowDown, ArrowUp, ExternalLink, GripVertical, Plus, Save, Trash2, Upload } from "lucide-react";
-import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { AnnouncementsPanel } from "@/components/announcements-panel";
 import { Panel } from "@/components/panel";
 import { ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
@@ -37,7 +37,11 @@ import {
 } from "@/lib/status-page";
 import { DANGER_ACTION } from "@/lib/styles";
 import type { Monitor, StatusPageAnalyticsType, StatusPageInput } from "@/lib/types";
-import { useAsync } from "@/lib/use-async";
+import { useQueryClient } from "@tanstack/react-query";
+import { useMonitorsQuery } from "@/lib/queries/monitors";
+import { usePluginsQuery } from "@/lib/queries/plugins";
+import { useProbesQuery } from "@/lib/queries/settings";
+import { cacheStatusPage, useStatusPageQuery } from "@/lib/queries/status-pages";
 import { useI18n } from "@/lib/use-i18n";
 import { cn, errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
@@ -47,10 +51,11 @@ const LOGO_TYPES = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml";
 
 export function StatusPageEditorPage({ id }: { id: number }) {
   const { t } = useI18n();
-  const page = useAsync(() => api.statusPage(id), [id], { cacheKey: `status-page:${id}` });
-  const monitors = useAsync(() => api.monitors(), [], { cacheKey: "monitors" });
-  const probes = useAsync(() => api.probes(), [], { cacheKey: "probes" });
-  const plugins = useAsync(() => api.plugins(), [], { cacheKey: "plugins" });
+  const queryClient = useQueryClient();
+  const page = useStatusPageQuery(id);
+  const monitors = useMonitorsQuery();
+  const probes = useProbesQuery();
+  const plugins = usePluginsQuery();
 
   const [form, setForm] = useState<StatusPageInput | null>(null);
   const [groups, setGroups] = useState<DraftGroup[]>([]);
@@ -60,8 +65,17 @@ export function StatusPageEditorPage({ id }: { id: number }) {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  // Background refetches must not clobber an in-progress edit: the form
+  // resyncs from server data only while the draft is clean. Save/upload
+  // handlers set the form explicitly and clear dirty, after which the
+  // next refetch resyncing is both safe and desired (fresh logo state).
+  const dirtyRef = useRef(false);
   useEffect(() => {
-    if (!page.data) return;
+    dirtyRef.current = dirty;
+  }, [dirty]);
+
+  useEffect(() => {
+    if (!page.data || dirtyRef.current) return;
     setForm(toStatusPageInput(page.data));
     setGroups(toDraftGroups(page.data));
     setHasLogo(page.data.hasLogo);
@@ -97,6 +111,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
     setSaving(true);
     try {
       const saved = await api.updateStatusPage(id, { ...form, groups: fromDraftGroups(groups) });
+      cacheStatusPage(queryClient, saved);
       setForm(toStatusPageInput(saved));
       setGroups(toDraftGroups(saved));
       setHasLogo(saved.hasLogo);
@@ -116,6 +131,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
     if (!file) return;
     try {
       const saved = await api.uploadStatusPageLogo(id, file);
+      cacheStatusPage(queryClient, saved);
       setHasLogo(saved.hasLogo);
       setLogoVersion(saved.updatedAt);
       toast(t("state.saved"));
@@ -145,7 +161,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
     changeGroups(arrayMove(groups, from, to));
   };
 
-  if (page.error) return <ErrorBlock error={page.error} onRetry={page.reload} />;
+  if (page.error) return <ErrorBlock error={page.error} onRetry={() => void page.refetch()} />;
   if (!form) return <LoadingBlock rows={6} />;
 
   const themes = (plugins.data ?? []).filter((plugin) => plugin.kind === "theme");

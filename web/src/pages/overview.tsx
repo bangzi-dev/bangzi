@@ -6,13 +6,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { StatusDot, StatusMeter } from "@/components/status-badge";
-import { api } from "@/lib/api";
 import { EMPTY, formatDuration, formatInterval, formatLatency, formatPercent, formatRelativeTime, formatUptimeDuration } from "@/lib/format";
 import { RouteLink } from "@/components/route-link";
 import { aggregateStatus, isOngoing, statusRank, type Status } from "@/lib/status";
 import type { TranslationKey } from "@/lib/i18n";
 import type { Incident, MonitorCard } from "@/lib/types";
-import { useAsync } from "@/lib/use-async";
+import { useDashboardQuery } from "@/lib/queries/dashboard";
 import { useI18n } from "@/lib/use-i18n";
 import { cn } from "@/lib/utils";
 
@@ -240,7 +239,7 @@ function IncidentRow({ incident, name }: { incident: Incident; name: string }) {
 
 export function OverviewPage() {
   const { t } = useI18n();
-  const { data, error, loading, reloading, reload } = useAsync(() => api.dashboard(), [], { pollMs: POLL_MS, cacheKey: "dashboard" });
+  const { data, error, isPending, isFetching, refetch } = useDashboardQuery(POLL_MS);
   const [filter, setFilter] = useState<Filter>(null);
   const [sort, setSort] = useState<Sort>("status");
   const [incidentView, setIncidentView] = useState<"ongoing" | "resolved">("ongoing");
@@ -298,11 +297,11 @@ export function OverviewPage() {
       <PageHeader
         title={t("overview.title")}
         description={t("overview.subtitle")}
-        actions={<RefreshButton onRefresh={reload} busy={reloading} />}
+        actions={<RefreshButton onRefresh={() => void refetch()} busy={isFetching} />}
       />
 
-      {error ? <ErrorBlock error={error} onRetry={reload} /> : null}
-      {loading && !data ? <LoadingBlock rows={4} /> : null}
+      {error ? <ErrorBlock error={error} onRetry={() => void refetch()} /> : null}
+      {isPending ? <LoadingBlock rows={4} /> : null}
 
       {data ? (
         <>

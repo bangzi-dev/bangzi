@@ -45,7 +45,10 @@ import type {
   Monitor,
   StatusPage,
 } from "@/lib/types";
-import { useAsync } from "@/lib/use-async";
+import { useQueryClient } from "@tanstack/react-query";
+import { useMonitorsQuery } from "@/lib/queries/monitors";
+import { invalidateMaintenanceQueries, useMaintenancesQuery } from "@/lib/queries/settings";
+import { useStatusPagesQuery } from "@/lib/queries/status-pages";
 import { useI18n } from "@/lib/use-i18n";
 import { cn, errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
@@ -97,9 +100,10 @@ function fromLocalInput(value: string): string | null {
 
 export function MaintenancePage() {
   const { t } = useI18n();
-  const windows = useAsync(() => api.maintenances(), [], { cacheKey: "maintenances" });
-  const monitors = useAsync(() => api.monitors(), [], { cacheKey: "monitors" });
-  const pages = useAsync(() => api.statusPages(), [], { cacheKey: "status-pages" });
+  const queryClient = useQueryClient();
+  const windows = useMaintenancesQuery();
+  const monitors = useMonitorsQuery();
+  const pages = useStatusPagesQuery();
   const [editing, setEditing] = useState<Maintenance | undefined>(undefined);
   const [formOpen, setFormOpen] = useState(false);
   const [deleting, setDeleting] = useState<Maintenance | undefined>(undefined);
@@ -111,7 +115,7 @@ export function MaintenancePage() {
       await api.deleteMaintenance(window.id);
       toast(t("maintenance.deleted"));
       setDeleting(undefined);
-      windows.reload();
+      void invalidateMaintenanceQueries(queryClient);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
@@ -126,7 +130,7 @@ export function MaintenancePage() {
         description={t("maintenance.subtitle")}
         actions={
           <>
-            <RefreshButton onRefresh={windows.reload} busy={windows.reloading} />
+            <RefreshButton onRefresh={() => void windows.refetch()} busy={windows.isFetching} />
             <Button
               onClick={() => {
                 setEditing(undefined);
@@ -140,8 +144,8 @@ export function MaintenancePage() {
         }
       />
 
-      {windows.error ? <ErrorBlock error={windows.error} onRetry={windows.reload} /> : null}
-      {windows.loading && !windows.data ? <LoadingBlock rows={4} /> : null}
+      {windows.error ? <ErrorBlock error={windows.error} onRetry={() => void windows.refetch()} /> : null}
+      {windows.isPending ? <LoadingBlock rows={4} /> : null}
 
       {windows.data ? (
         windows.data.length === 0 ? (
@@ -198,7 +202,7 @@ export function MaintenancePage() {
           pages={pages.data ?? []}
           onOpenChange={setFormOpen}
           onSaved={() => {
-            windows.reload();
+            void invalidateMaintenanceQueries(queryClient);
             setFormOpen(false);
           }}
         />
