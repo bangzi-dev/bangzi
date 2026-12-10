@@ -7,7 +7,13 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowDown, ArrowUp, ExternalLink, GripVertical, Plus, Save, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
@@ -192,8 +198,13 @@ export function StatusPageEditorPage({ id }: { id: number }) {
       />
 
       <Tabs defaultValue="general" className="gap-4">
-        <TabsList variant="line" className="w-full justify-start overflow-x-auto border-b border-border/60 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {(["general", "access", "appearance", "monitors", "incidents", "domains", "analytics", "preview"] as const).map((tab) => (
+        <TabsList
+          variant="line"
+          className="w-full justify-start overflow-x-auto border-b border-border/60 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {(
+            ["general", "access", "appearance", "monitors", "incidents", "domains", "analytics", "preview"] as const
+          ).map((tab) => (
             <TabsTrigger key={tab} value={tab} className="flex-none">
               {t(`statusPageEditor.tab.${tab}`)}
             </TabsTrigger>
@@ -212,7 +223,12 @@ export function StatusPageEditorPage({ id }: { id: number }) {
               </Field>
               <Field>
                 <FieldLabel htmlFor="page-slug">{t("statusPageEditor.slug")}</FieldLabel>
-                <Input id="page-slug" className="font-mono" value={form.slug} onChange={(event) => update("slug", event.target.value)} />
+                <Input
+                  id="page-slug"
+                  className="font-mono"
+                  value={form.slug}
+                  onChange={(event) => update("slug", event.target.value)}
+                />
                 <FieldDescription>{t("statusPages.slugHint", { slug: form.slug || "example" })}</FieldDescription>
               </Field>
               <Field>
@@ -227,12 +243,21 @@ export function StatusPageEditorPage({ id }: { id: number }) {
               </Field>
               <Field>
                 <FieldLabel htmlFor="page-footer">{t("statusPageEditor.footer")}</FieldLabel>
-                <Textarea id="page-footer" rows={2} value={form.footerText} onChange={(event) => update("footerText", event.target.value)} />
+                <Textarea
+                  id="page-footer"
+                  rows={2}
+                  value={form.footerText}
+                  onChange={(event) => update("footerText", event.target.value)}
+                />
                 <FieldDescription>{t("statusPageEditor.markdownHint")}</FieldDescription>
               </Field>
               <Field>
                 <FieldLabel htmlFor="page-rss">{t("statusPageEditor.rssTitle")}</FieldLabel>
-                <Input id="page-rss" value={form.rssTitle} onChange={(event) => update("rssTitle", event.target.value)} />
+                <Input
+                  id="page-rss"
+                  value={form.rssTitle}
+                  onChange={(event) => update("rssTitle", event.target.value)}
+                />
                 <FieldDescription>{t("statusPageEditor.rssTitleHint")}</FieldDescription>
               </Field>
               <Field>
@@ -268,7 +293,10 @@ export function StatusPageEditorPage({ id }: { id: number }) {
               </div>
               <div className="flex items-center justify-between gap-3">
                 <span className="text-xs font-medium">{t("statusPageEditor.indexing")}</span>
-                <Switch checked={form.searchEngineIndex} onCheckedChange={(checked) => update("searchEngineIndex", checked)} />
+                <Switch
+                  checked={form.searchEngineIndex}
+                  onCheckedChange={(checked) => update("searchEngineIndex", checked)}
+                />
               </div>
               <Field>
                 <FieldLabel htmlFor="page-password">{t("statusPageEditor.password")}</FieldLabel>
@@ -287,7 +315,10 @@ export function StatusPageEditorPage({ id }: { id: number }) {
               {hasPassword ? (
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs font-medium">{t("statusPageEditor.clearPassword")}</span>
-                  <Switch checked={form.clearPassword} onCheckedChange={(checked) => update("clearPassword", checked)} />
+                  <Switch
+                    checked={form.clearPassword}
+                    onCheckedChange={(checked) => update("clearPassword", checked)}
+                  />
                 </div>
               ) : null}
             </CardContent>
@@ -303,7 +334,10 @@ export function StatusPageEditorPage({ id }: { id: number }) {
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field>
                   <FieldLabel htmlFor="page-theme">{t("statusPageEditor.theme")}</FieldLabel>
-                  <Select value={form.themeId || NONE} onValueChange={(value) => update("themeId", value === NONE ? "" : value)}>
+                  <Select
+                    value={form.themeId || NONE}
+                    onValueChange={(value) => update("themeId", value === NONE ? "" : value)}
+                  >
                     <SelectTrigger id="page-theme">
                       <SelectValue />
                     </SelectTrigger>
@@ -319,7 +353,10 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="page-scheme">{t("statusPageEditor.colorScheme")}</FieldLabel>
-                  <Select value={form.colorScheme} onValueChange={(value) => update("colorScheme", value as StatusPageInput["colorScheme"])}>
+                  <Select
+                    value={form.colorScheme}
+                    onValueChange={(value) => update("colorScheme", value as StatusPageInput["colorScheme"])}
+                  >
                     <SelectTrigger id="page-scheme">
                       <SelectValue />
                     </SelectTrigger>
@@ -338,9 +375,19 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                 <FieldLabel htmlFor="page-logo">{t("statusPageEditor.logo")}</FieldLabel>
                 <div className="flex flex-wrap items-center gap-3">
                   {hasLogo ? (
-                    <img src={api.statusPageLogoURL(id, logoVersion)} alt="" className="size-10 rounded-lg object-contain ring-1 ring-border/60" />
+                    <img
+                      src={api.statusPageLogoURL(id, logoVersion)}
+                      alt=""
+                      className="size-10 rounded-lg object-contain ring-1 ring-border/60"
+                    />
                   ) : null}
-                  <Input id="page-logo" type="file" accept={LOGO_TYPES} className="sr-only" onChange={(event) => void uploadLogo(event)} />
+                  <Input
+                    id="page-logo"
+                    type="file"
+                    accept={LOGO_TYPES}
+                    className="sr-only"
+                    onChange={(event) => void uploadLogo(event)}
+                  />
                   <Button variant="outline" size="sm" asChild>
                     <label htmlFor="page-logo" className="cursor-pointer">
                       <Upload />
@@ -371,7 +418,10 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="page-bar-mode">{t("statusPageEditor.barMode")}</FieldLabel>
-                  <Select value={form.barMode} onValueChange={(value) => update("barMode", value as StatusPageInput["barMode"])}>
+                  <Select
+                    value={form.barMode}
+                    onValueChange={(value) => update("barMode", value as StatusPageInput["barMode"])}
+                  >
                     <SelectTrigger id="page-bar-mode">
                       <SelectValue />
                     </SelectTrigger>
@@ -400,7 +450,9 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                 <FieldLabel htmlFor="page-scope">{t("statusPageEditor.probeScope")}</FieldLabel>
                 <Select
                   value={selectedProbes.length > 0 ? "selected" : form.probeScope}
-                  onValueChange={(value) => update("probeScope", value === "selected" ? (selectedProbes[0] ?? "local") : value)}
+                  onValueChange={(value) =>
+                    update("probeScope", value === "selected" ? (selectedProbes[0] ?? "local") : value)
+                  }
                 >
                   <SelectTrigger id="page-scope">
                     <SelectValue />
@@ -413,20 +465,22 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                 </Select>
                 {selectedProbes.length > 0 ? (
                   <div className="mt-2 flex flex-wrap gap-3">
-                    {[{ id: "local", name: t("statusPageEditor.probeScope.local") }, ...(probes.data ?? [])].map((probe) => (
-                      <label key={probe.id} className="flex items-center gap-2 text-xs">
-                        <Checkbox
-                          checked={selectedProbes.includes(probe.id)}
-                          onCheckedChange={(checked) => {
-                            const next = checked
-                              ? [...selectedProbes, probe.id]
-                              : selectedProbes.filter((value) => value !== probe.id);
-                            update("probeScope", next.length === 0 ? "local" : next.join(","));
-                          }}
-                        />
-                        {probe.name}
-                      </label>
-                    ))}
+                    {[{ id: "local", name: t("statusPageEditor.probeScope.local") }, ...(probes.data ?? [])].map(
+                      (probe) => (
+                        <label key={probe.id} className="flex items-center gap-2 text-xs">
+                          <Checkbox
+                            checked={selectedProbes.includes(probe.id)}
+                            onCheckedChange={(checked) => {
+                              const next = checked
+                                ? [...selectedProbes, probe.id]
+                                : selectedProbes.filter((value) => value !== probe.id);
+                              update("probeScope", next.length === 0 ? "local" : next.join(","));
+                            }}
+                          />
+                          {probe.name}
+                        </label>
+                      ),
+                    )}
                   </div>
                 ) : null}
               </Field>
@@ -473,7 +527,9 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                         handle={handle}
                         monitors={monitors.data ?? []}
                         usedMonitorIds={groups.flatMap((entry) => entry.monitors.map((monitor) => monitor.monitorId))}
-                        onChange={(next) => changeGroups(groups.map((entry) => (entry.key === group.key ? next : entry)))}
+                        onChange={(next) =>
+                          changeGroups(groups.map((entry) => (entry.key === group.key ? next : entry)))
+                        }
                         onMove={(delta) => {
                           const to = index + delta;
                           if (to < 0 || to >= groups.length) return;
@@ -487,7 +543,13 @@ export function StatusPageEditorPage({ id }: { id: number }) {
               </SortableContext>
             </DndContext>
 
-            <Button variant="outline" className="self-start" onClick={() => changeGroups([...groups, { key: nextKey("group"), name: "", visible: true, monitors: [] }])}>
+            <Button
+              variant="outline"
+              className="self-start"
+              onClick={() =>
+                changeGroups([...groups, { key: nextKey("group"), name: "", visible: true, monitors: [] }])
+              }
+            >
               <Plus />
               {t("statusPageEditor.addGroup")}
             </Button>
@@ -516,7 +578,12 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                 }}
               >
                 <Field className="min-w-48 flex-1">
-                  <Input id="domain" name="domain" aria-label={t("statusPageEditor.domains")} placeholder={t("statusPageEditor.domainPlaceholder")} />
+                  <Input
+                    id="domain"
+                    name="domain"
+                    aria-label={t("statusPageEditor.domains")}
+                    placeholder={t("statusPageEditor.domainPlaceholder")}
+                  />
                   <FieldDescription>{t("statusPageEditor.domainHint")}</FieldDescription>
                 </Field>
                 <Button type="submit" variant="outline">
@@ -526,14 +593,22 @@ export function StatusPageEditorPage({ id }: { id: number }) {
               </form>
 
               {form.domains.map((domain) => (
-                <div key={domain} className="flex items-center justify-between gap-3 rounded-xl px-3 py-2 ring-1 ring-border/60">
+                <div
+                  key={domain}
+                  className="flex items-center justify-between gap-3 rounded-xl px-3 py-2 ring-1 ring-border/60"
+                >
                   <span className="font-mono text-xs">{domain}</span>
                   <Button
                     variant="ghost"
                     size="icon-sm"
                     className={DANGER_ACTION}
                     aria-label={t("statusPageEditor.removeDomain")}
-                    onClick={() => update("domains", form.domains.filter((value) => value !== domain))}
+                    onClick={() =>
+                      update(
+                        "domains",
+                        form.domains.filter((value) => value !== domain),
+                      )
+                    }
                   >
                     <Trash2 />
                   </Button>
@@ -553,7 +628,9 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                 <FieldLabel htmlFor="analytics-type">{t("statusPageEditor.analyticsType")}</FieldLabel>
                 <Select
                   value={form.analyticsType || NONE}
-                  onValueChange={(value) => update("analyticsType", (value === NONE ? "" : value) as StatusPageAnalyticsType)}
+                  onValueChange={(value) =>
+                    update("analyticsType", (value === NONE ? "" : value) as StatusPageAnalyticsType)
+                  }
                 >
                   <SelectTrigger id="analytics-type">
                     <SelectValue />
@@ -615,7 +692,11 @@ export function StatusPageEditorPage({ id }: { id: number }) {
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <p className="text-xs text-muted-foreground">{t("statusPageEditor.previewHint")}</p>
-              <iframe title={t("statusPageEditor.tab.preview")} src={`/status/${form.slug}`} className="h-[38rem] w-full rounded-xl ring-1 ring-border/60" />
+              <iframe
+                title={t("statusPageEditor.tab.preview")}
+                src={`/status/${form.slug}`}
+                className="h-[38rem] w-full rounded-xl ring-1 ring-border/60"
+              />
             </CardContent>
           </Panel>
         </TabsContent>
@@ -624,7 +705,15 @@ export function StatusPageEditorPage({ id }: { id: number }) {
   );
 }
 
-function SortableGroup({ id, label, children }: { id: string; label: string; children: (handle: ReactNode) => ReactNode }) {
+function SortableGroup({
+  id,
+  label,
+  children,
+}: {
+  id: string;
+  label: string;
+  children: (handle: ReactNode) => ReactNode;
+}) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
   return (
     <div
@@ -633,7 +722,13 @@ function SortableGroup({ id, label, children }: { id: string; label: string; chi
       className={cn(isDragging && "opacity-60")}
     >
       {children(
-        <button type="button" {...attributes} {...listeners} aria-label={label} className="cursor-grab text-muted-foreground hover:text-foreground">
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          aria-label={label}
+          className="cursor-grab text-muted-foreground hover:text-foreground"
+        >
           <GripVertical className="size-4" />
         </button>,
       )}
@@ -683,41 +778,76 @@ function GroupCard({
           onChange={(event) => onChange({ ...group, name: event.target.value })}
         />
         <label className="flex items-center gap-2 text-xs">
-          <Checkbox checked={group.visible} onCheckedChange={(checked) => onChange({ ...group, visible: checked === true })} />
+          <Checkbox
+            checked={group.visible}
+            onCheckedChange={(checked) => onChange({ ...group, visible: checked === true })}
+          />
           {t("statusPageEditor.groupVisible")}
         </label>
         <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" size="icon-sm" disabled={index === 0} aria-label={t("statusPageEditor.moveUp")} onClick={() => onMove(-1)}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={index === 0}
+            aria-label={t("statusPageEditor.moveUp")}
+            onClick={() => onMove(-1)}
+          >
             <ArrowUp />
           </Button>
-          <Button variant="ghost" size="icon-sm" disabled={index === total - 1} aria-label={t("statusPageEditor.moveDown")} onClick={() => onMove(1)}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={index === total - 1}
+            aria-label={t("statusPageEditor.moveDown")}
+            onClick={() => onMove(1)}
+          >
             <ArrowDown />
           </Button>
-          <Button variant="ghost" size="icon-sm" className={DANGER_ACTION} aria-label={t("statusPageEditor.removeGroup")} onClick={onRemove}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={DANGER_ACTION}
+            aria-label={t("statusPageEditor.removeGroup")}
+            onClick={onRemove}
+          >
             <Trash2 />
           </Button>
         </div>
       </CardHeader>
 
       <CardContent className="flex flex-col gap-2">
-        {group.monitors.length === 0 ? <p className="text-xs text-muted-foreground">{t("statusPageEditor.emptyGroup")}</p> : null}
+        {group.monitors.length === 0 ? (
+          <p className="text-xs text-muted-foreground">{t("statusPageEditor.emptyGroup")}</p>
+        ) : null}
 
         {group.monitors.map((entry, position) => (
           <div key={entry.key} className="flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 ring-1 ring-border/60">
-            <span className="min-w-32 flex-1 truncate text-sm">{byId.get(entry.monitorId)?.name ?? `#${entry.monitorId}`}</span>
+            <span className="min-w-32 flex-1 truncate text-sm">
+              {byId.get(entry.monitorId)?.name ?? `#${entry.monitorId}`}
+            </span>
             <Input
               className="w-48"
               placeholder={t("statusPageEditor.monitorName")}
               value={entry.customName}
               onChange={(event) =>
-                setMonitors(group.monitors.map((item) => (item.key === entry.key ? { ...item, customName: event.target.value } : item)))
+                setMonitors(
+                  group.monitors.map((item) =>
+                    item.key === entry.key ? { ...item, customName: event.target.value } : item,
+                  ),
+                )
               }
             />
             <Input
               className="w-56 font-mono text-xs"
               placeholder={t("statusPageEditor.monitorLink")}
               value={entry.linkUrl}
-              onChange={(event) => setMonitors(group.monitors.map((item) => (item.key === entry.key ? { ...item, linkUrl: event.target.value } : item)))}
+              onChange={(event) =>
+                setMonitors(
+                  group.monitors.map((item) =>
+                    item.key === entry.key ? { ...item, linkUrl: event.target.value } : item,
+                  ),
+                )
+              }
             />
             <div className="flex items-center gap-1">
               <Button

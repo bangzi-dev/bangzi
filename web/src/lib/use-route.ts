@@ -14,6 +14,10 @@ function subscribe(onChange: () => void): () => void {
 
 // The hash string is the external store snapshot; parsing is cheap and keeps the store identity stable.
 export function useRoute(): Route {
-  const hash = useSyncExternalStore(subscribe, () => window.location.hash, () => "");
+  const hash = useSyncExternalStore(
+    subscribe,
+    () => window.location.hash,
+    () => "",
+  );
   return parseRoute(hash);
 }

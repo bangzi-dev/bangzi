@@ -16,7 +16,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -179,7 +186,12 @@ function DetailDialog({
             <div className="space-y-1.5">
               <h4 className="font-medium">{t("plugins.permissions")}</h4>
               {permissions.length > 0 || !endpointFields ? <PermissionList permissions={permissions} /> : null}
-              {endpointFields ? <p className="text-xs text-muted-foreground">{t("plugins.tcpEndpointFromConfig")} <code>{endpointFields.host}</code>:<code>{endpointFields.port}</code></p> : null}
+              {endpointFields ? (
+                <p className="text-xs text-muted-foreground">
+                  {t("plugins.tcpEndpointFromConfig")} <code>{endpointFields.host}</code>:
+                  <code>{endpointFields.port}</code>
+                </p>
+              ) : null}
             </div>
           ) : null}
 
@@ -209,7 +221,10 @@ function DetailDialog({
                   checked={detail.data.enabled}
                   disabled={busy}
                   onCheckedChange={(checked) =>
-                    void run(() => api.setPluginEnabled(pluginId ?? "", checked), checked ? "plugins.enabled" : "plugins.disabled")
+                    void run(
+                      () => api.setPluginEnabled(pluginId ?? "", checked),
+                      checked ? "plugins.enabled" : "plugins.disabled",
+                    )
                   }
                 />
               </div>
@@ -253,7 +268,8 @@ export function PluginsPage() {
       });
   }, [market.data, search, kind, locale]);
 
-  const entryName = (entry: MarketEntry | null) => (entry ? (pickLocalized(entry.i18n, locale).name ?? entry.name) : "");
+  const entryName = (entry: MarketEntry | null) =>
+    entry ? (pickLocalized(entry.i18n, locale).name ?? entry.name) : "";
 
   const refreshAll = () => {
     void installed.refetch();
@@ -358,7 +374,11 @@ export function PluginsPage() {
                       <TableRow key={plugin.id}>
                         <TableCell>
                           <div className="flex items-center gap-2">
-                            <PluginIcon size="sm" kind={plugin.kind} src={api.pluginIconURL(plugin.id, plugin.version)} />
+                            <PluginIcon
+                              size="sm"
+                              kind={plugin.kind}
+                              src={api.pluginIconURL(plugin.id, plugin.version)}
+                            />
                             <button
                               type="button"
                               className="cursor-pointer font-mono text-xs hover:underline"
@@ -402,7 +422,8 @@ export function PluginsPage() {
                             </Button>
                             <Button
                               variant="ghost"
-                              size="icon-sm" className={DANGER_ACTION}
+                              size="icon-sm"
+                              className={DANGER_ACTION}
                               aria-label={t("action.uninstall")}
                               onClick={() => setUninstalling(plugin)}
                             >
@@ -577,11 +598,17 @@ export function PluginsPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("plugins.uninstallTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("plugins.uninstallConfirm", { name: uninstalling?.id ?? "" })}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {t("plugins.uninstallConfirm", { name: uninstalling?.id ?? "" })}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={busy} onClick={() => uninstalling && void uninstall(uninstalling)}>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={busy}
+              onClick={() => uninstalling && void uninstall(uninstalling)}
+            >
               {t("action.uninstall")}
             </AlertDialogAction>
           </AlertDialogFooter>

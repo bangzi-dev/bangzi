@@ -4,7 +4,14 @@ import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
 import { SchemaForm } from "@/components/schema-form";
 import { ErrorBlock } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -67,7 +74,8 @@ export function ChannelForm({
   const notifiers = (plugins.data ?? []).filter((plugin) => plugin.kind === "notifier" && plugin.enabled);
   const pluginDetail = usePluginQuery(type === "plugin" && pluginId !== NO_PLUGIN ? pluginId : null);
 
-  const schema = type === "plugin" ? (pluginDetail.data?.configSchema ?? pluginDetail.data?.manifest.configSchema) : undefined;
+  const schema =
+    type === "plugin" ? (pluginDetail.data?.configSchema ?? pluginDetail.data?.manifest.configSchema) : undefined;
   // The plugin's own table localizes the form labels; the path that did not
   // change is why an untranslated plugin renders exactly as before.
   const fields = useMemo(
@@ -91,7 +99,9 @@ export function ChannelForm({
         ? {
             url,
             method,
-            headers: Object.fromEntries(headers.filter((row) => row.key.trim() !== "").map((row) => [row.key.trim(), row.value])),
+            headers: Object.fromEntries(
+              headers.filter((row) => row.key.trim() !== "").map((row) => [row.key.trim(), row.value]),
+            ),
             bodyTemplate,
           }
         : { ...channel?.config, ...buildConfig(fields, pluginValues) };
@@ -168,7 +178,13 @@ export function ChannelForm({
                 <div className="grid gap-3 sm:grid-cols-[1fr_8rem]">
                   <Field>
                     <FieldLabel htmlFor="channel-url">{t("channels.url")}</FieldLabel>
-                    <Input id="channel-url" className="font-mono" value={url} onChange={(event) => setUrl(event.target.value)} required />
+                    <Input
+                      id="channel-url"
+                      className="font-mono"
+                      value={url}
+                      onChange={(event) => setUrl(event.target.value)}
+                      required
+                    />
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="channel-method">{t("channels.method")}</FieldLabel>
@@ -197,7 +213,9 @@ export function ChannelForm({
                           value={row.key}
                           onChange={(event) =>
                             setHeaders((current) =>
-                              current.map((item, position) => (position === index ? { ...item, key: event.target.value } : item)),
+                              current.map((item, position) =>
+                                position === index ? { ...item, key: event.target.value } : item,
+                              ),
                             )
                           }
                         />
@@ -206,7 +224,9 @@ export function ChannelForm({
                           value={row.value}
                           onChange={(event) =>
                             setHeaders((current) =>
-                              current.map((item, position) => (position === index ? { ...item, value: event.target.value } : item)),
+                              current.map((item, position) =>
+                                position === index ? { ...item, value: event.target.value } : item,
+                              ),
                             )
                           }
                         />
@@ -237,7 +257,11 @@ export function ChannelForm({
 
                 <Field>
                   <FieldLabel htmlFor="channel-body">{t("channels.bodyTemplate")}</FieldLabel>
-                  <Textarea id="channel-body" value={bodyTemplate} onChange={(event) => setBodyTemplate(event.target.value)} />
+                  <Textarea
+                    id="channel-body"
+                    value={bodyTemplate}
+                    onChange={(event) => setBodyTemplate(event.target.value)}
+                  />
 
                   <FieldDescription>{t("channels.bodyTemplateHint")}</FieldDescription>
                 </Field>
@@ -259,7 +283,9 @@ export function ChannelForm({
                     </SelectContent>
                   </Select>
 
-                  {notifiers.length === 0 ? <FieldDescription>{t("channels.noNotifierPlugins")}</FieldDescription> : null}
+                  {notifiers.length === 0 ? (
+                    <FieldDescription>{t("channels.noNotifierPlugins")}</FieldDescription>
+                  ) : null}
                 </Field>
                 {pluginId !== NO_PLUGIN ? (
                   <>
@@ -282,14 +308,25 @@ export function ChannelForm({
             </div>
 
             {testResult ? (
-              <p className={cn("rounded-md border px-3 py-2 text-xs", testResult.ok ? "border-up/30 bg-up-soft text-up" : "border-down/30 bg-down-soft text-down")}>
+              <p
+                className={cn(
+                  "rounded-md border px-3 py-2 text-xs",
+                  testResult.ok ? "border-up/30 bg-up-soft text-up" : "border-down/30 bg-down-soft text-down",
+                )}
+              >
                 {testResult.ok ? t("channels.testOk") : t("channels.testFailed")} — {testResult.message}
               </p>
             ) : null}
           </div>
           <DialogFooter>
             {channel ? (
-              <Button type="button" variant="ghost" className="mr-auto" disabled={submitting} onClick={() => void sendTest()}>
+              <Button
+                type="button"
+                variant="ghost"
+                className="mr-auto"
+                disabled={submitting}
+                onClick={() => void sendTest()}
+              >
                 <Send />
                 {t("action.test")}
               </Button>

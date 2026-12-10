@@ -90,7 +90,10 @@ export function StatusPagesPage() {
         ) : (
           <Panel className="divide-y divide-border/60 py-0">
             {pages.data.map((page) => (
-              <div key={page.id} className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40">
+              <div
+                key={page.id}
+                className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40"
+              >
                 <div className="min-w-0 flex-1">
                   <RouteLink
                     route={{ name: "status-page", id: page.id }}
@@ -110,13 +113,21 @@ export function StatusPagesPage() {
                   </p>
                 </div>
 
-                <Badge variant={page.published ? "default" : "outline"} className={cn(!page.published && "text-muted-foreground")}>
+                <Badge
+                  variant={page.published ? "default" : "outline"}
+                  className={cn(!page.published && "text-muted-foreground")}
+                >
                   {page.published ? t("statusPages.published") : t("statusPages.draft")}
                 </Badge>
 
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" className={cn("relative z-10", ROW_ACTION)} aria-label={t("action.details")}>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className={cn("relative z-10", ROW_ACTION)}
+                      aria-label={t("action.details")}
+                    >
                       <MoreHorizontal />
                     </Button>
                   </DropdownMenuTrigger>
@@ -158,7 +169,9 @@ export function StatusPagesPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("statusPages.deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("statusPages.deleteConfirm", { name: deleting?.title ?? "" })}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {t("statusPages.deleteConfirm", { name: deleting?.title ?? "" })}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>

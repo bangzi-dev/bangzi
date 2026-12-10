@@ -95,7 +95,7 @@ check: ## Formatting, vet, backend tests, web typecheck and tests
 	@test -z "$$(gofmt -l cmd internal)" || { echo "run: gofmt -w cmd internal"; gofmt -l cmd internal; exit 1; }
 	go vet ./...
 	go test ./... $(GO_TEST_FLAGS)
-	cd web && bun run typecheck && bun test
+	cd web && bun run typecheck && bun run format:check && bun run lint && bun test
 
 # Mirrors .github/workflows/ci.yml: the backend and frontend jobs with the race
 # detector CI uses, then the container job. IMAGE=0 skips docker, and the web

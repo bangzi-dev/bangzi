@@ -75,7 +75,8 @@ function fieldType(schema: JsonSchema): FieldType {
   if (type === "boolean") return "boolean";
   // Arrays of objects have no list editor, so they fall back to raw JSON like any other opaque value.
   if (type === "array") return itemFieldType(schema) === "json" ? "json" : "array";
-  if (type === "object") return isRecord(schema.properties) && Object.keys(schema.properties).length > 0 ? "object" : "json";
+  if (type === "object")
+    return isRecord(schema.properties) && Object.keys(schema.properties).length > 0 ? "object" : "json";
   // An enum without a declared type is still a usable select; anything else stays opaque.
   if (Array.isArray(schema.enum)) return "string";
   return "json";
@@ -101,7 +102,9 @@ function toField(name: string, path: string, raw: unknown, required: boolean, se
   }
   if (typeof schema.description === "string" && schema.description.length > 0) field.description = schema.description;
   if (Array.isArray(schema.enum)) {
-    const options = schema.enum.filter((value): value is string | number => typeof value === "string" || typeof value === "number");
+    const options = schema.enum.filter(
+      (value): value is string | number => typeof value === "string" || typeof value === "number",
+    );
     if (options.length > 0) field.enum = options;
   }
   if (schema.default !== undefined) field.default = schema.default;
@@ -112,7 +115,9 @@ function toField(name: string, path: string, raw: unknown, required: boolean, se
   }
   if (type === "object") {
     const properties = isRecord(schema.properties) ? schema.properties : {};
-    const nested = Array.isArray(schema.required) ? schema.required.filter((value): value is string => typeof value === "string") : [];
+    const nested = Array.isArray(schema.required)
+      ? schema.required.filter((value): value is string => typeof value === "string")
+      : [];
     field.fields = Object.entries(properties).map(([childName, childSchema]) =>
       toField(childName, `${path}.${childName}`, childSchema, nested.includes(childName), secrets),
     );
@@ -123,7 +128,9 @@ function toField(name: string, path: string, raw: unknown, required: boolean, se
 export function fieldsFromSchema(schema: JsonSchema | undefined, secrets: SecretStates = {}): FormField[] {
   if (!schema || !isRecord(schema.properties)) return [];
   const properties = schema.properties;
-  const required = Array.isArray(schema.required) ? schema.required.filter((value): value is string => typeof value === "string") : [];
+  const required = Array.isArray(schema.required)
+    ? schema.required.filter((value): value is string => typeof value === "string")
+    : [];
   return Object.entries(properties).map(([name, raw]) => toField(name, name, raw, required.includes(name), secrets));
 }
 
@@ -162,7 +169,8 @@ export function valuesFromConfig(fields: FormField[], config: Record<string, unk
   if (!config) return values;
   for (const field of fields) {
     if (field.type === "object") {
-      for (const [path, value] of Object.entries(valuesFromConfig(field.fields ?? [], config))) assign(values, path, value);
+      for (const [path, value] of Object.entries(valuesFromConfig(field.fields ?? [], config)))
+        assign(values, path, value);
       continue;
     }
     const existing = readPath(config, field.path);
@@ -201,7 +209,8 @@ export function validateFields(fields: FormField[], values: FormValues): Record<
   const errors: Record<string, FieldError> = {};
   for (const field of fields) {
     if (field.type === "object") {
-      for (const [path, error] of Object.entries(validateFields(field.fields ?? [], values))) assign(errors, path, error);
+      for (const [path, error] of Object.entries(validateFields(field.fields ?? [], values)))
+        assign(errors, path, error);
       continue;
     }
     const error = validateField(field, values[field.path]);

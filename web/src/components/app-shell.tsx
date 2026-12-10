@@ -1,4 +1,16 @@
-import { Activity, Bell, CalendarClock, Globe, Languages, LayoutDashboard, LogOut, Moon, Plug, Settings, Sun } from "lucide-react";
+import {
+  Activity,
+  Bell,
+  CalendarClock,
+  Globe,
+  Languages,
+  LayoutDashboard,
+  LogOut,
+  Moon,
+  Plug,
+  Settings,
+  Sun,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { BrandMark } from "@/components/brand";
 import { BuildBadge } from "@/components/build-badge";
@@ -88,7 +100,13 @@ export function AppShell({
       <Button variant="ghost" size="icon-sm" onClick={toggle} aria-label={t("theme.toggle")} title={t("theme.toggle")}>
         {dark ? <Sun /> : <Moon />}
       </Button>
-      <Button variant="ghost" size="icon-sm" onClick={onLogout} aria-label={t("action.logout")} title={t("action.logout")}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        onClick={onLogout}
+        aria-label={t("action.logout")}
+        title={t("action.logout")}
+      >
         <LogOut />
       </Button>
     </>

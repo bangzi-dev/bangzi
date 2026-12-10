@@ -39,8 +39,7 @@ import type { Settings, StatusPage } from "@/lib/types";
 const keyOf = (options: { queryKey: readonly unknown[] }) => [...options.queryKey];
 
 type Recorded =
-  | { op: "invalidate"; queryKey: readonly unknown[] }
-  | { op: "set"; queryKey: readonly unknown[]; value: unknown };
+  { op: "invalidate"; queryKey: readonly unknown[] } | { op: "set"; queryKey: readonly unknown[]; value: unknown };
 
 function fakeClient(): { client: QueryClientLike; calls: Recorded[] } {
   const calls: Recorded[] = [];
@@ -187,7 +186,9 @@ describe("monitor results queryFn", () => {
       return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
     }) as typeof fetch;
     try {
-      const runQuery = monitorResultsQueryOptions(7, undefined, "1h").queryFn as unknown as (ctx: unknown) => Promise<unknown>;
+      const runQuery = monitorResultsQueryOptions(7, undefined, "1h").queryFn as unknown as (
+        ctx: unknown,
+      ) => Promise<unknown>;
       await runQuery({});
       await (monitorResultsQueryOptions(7, "p1", "24h").queryFn as unknown as (ctx: unknown) => Promise<unknown>)({});
     } finally {
@@ -198,7 +199,8 @@ describe("monitor results queryFn", () => {
     expect(first.pathname).toBe("/api/v1/monitors/7/results");
     expect(first.searchParams.get("limit")).toBe("500");
     expect(first.searchParams.has("probeId")).toBe(false);
-    const spanSeconds = (Date.parse(first.searchParams.get("to")!) - Date.parse(first.searchParams.get("from")!)) / 1000;
+    const spanSeconds =
+      (Date.parse(first.searchParams.get("to")!) - Date.parse(first.searchParams.get("from")!)) / 1000;
     expect(Math.abs(spanSeconds - 3600)).toBeLessThan(2);
     const second = new URL(urls[1], "http://test");
     expect(second.searchParams.get("probeId")).toBe("p1");

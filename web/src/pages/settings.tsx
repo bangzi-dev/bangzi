@@ -454,7 +454,12 @@ export function SettingsPage() {
           <form className="flex flex-wrap items-end gap-2" onSubmit={createProbe}>
             <Field className="min-w-48 flex-1">
               <FieldLabel htmlFor="probe-name">{t("settings.probeName")}</FieldLabel>
-              <Input id="probe-name" value={probeName} onChange={(event) => setProbeName(event.target.value)} required />
+              <Input
+                id="probe-name"
+                value={probeName}
+                onChange={(event) => setProbeName(event.target.value)}
+                required
+              />
             </Field>
             <Field className="min-w-48 flex-1">
               <FieldLabel htmlFor="probe-location">{t("settings.probeLocation")}</FieldLabel>
@@ -476,40 +481,41 @@ export function SettingsPage() {
 
         {(probes.data ?? []).length === 0 ? null : (
           <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("settings.probeName")}</TableHead>
-                  <TableHead>{t("settings.probeLocation")}</TableHead>
-                  <TableHead>{t("plugins.version")}</TableHead>
-                  <TableHead>{t("settings.protocol")}</TableHead>
-                  <TableHead>{t("settings.lastSeen")}</TableHead>
-                  <TableHead className="w-12" />
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("settings.probeName")}</TableHead>
+                <TableHead>{t("settings.probeLocation")}</TableHead>
+                <TableHead>{t("plugins.version")}</TableHead>
+                <TableHead>{t("settings.protocol")}</TableHead>
+                <TableHead>{t("settings.lastSeen")}</TableHead>
+                <TableHead className="w-12" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {(probes.data ?? []).map((probe) => (
+                <TableRow key={probe.id}>
+                  <TableCell className="font-medium">{probe.name}</TableCell>
+                  <TableCell className="text-xs text-muted-foreground">{probe.location}</TableCell>
+                  <TableCell className="num font-mono text-xs">{probe.version ?? "—"}</TableCell>
+                  <TableCell className="num font-mono text-xs">{probe.protocolVersion}</TableCell>
+                  <TableCell className="num text-xs text-muted-foreground">
+                    {probe.lastSeenAt ? formatRelativeTime(probe.lastSeenAt, Date.now(), locale) : t("settings.never")}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className={DANGER_ACTION}
+                      aria-label={t("action.remove")}
+                      onClick={() => setDeletingProbe(probe)}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {(probes.data ?? []).map((probe) => (
-                  <TableRow key={probe.id}>
-                    <TableCell className="font-medium">{probe.name}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{probe.location}</TableCell>
-                    <TableCell className="num font-mono text-xs">{probe.version ?? "—"}</TableCell>
-                    <TableCell className="num font-mono text-xs">{probe.protocolVersion}</TableCell>
-                    <TableCell className="num text-xs text-muted-foreground">
-                      {probe.lastSeenAt ? formatRelativeTime(probe.lastSeenAt, Date.now(), locale) : t("settings.never")}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm" className={DANGER_ACTION}
-                        aria-label={t("action.remove")}
-                        onClick={() => setDeletingProbe(probe)}
-                      >
-                        <Trash2 />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+              ))}
+            </TableBody>
+          </Table>
         )}
       </Panel>
 
@@ -569,14 +575,17 @@ export function SettingsPage() {
               {(tokens.data ?? []).map((token) => (
                 <TableRow key={token.id}>
                   <TableCell className="font-medium">{token.name}</TableCell>
-                  <TableCell className="num text-xs text-muted-foreground">{formatDateTime(token.createdAt, locale)}</TableCell>
+                  <TableCell className="num text-xs text-muted-foreground">
+                    {formatDateTime(token.createdAt, locale)}
+                  </TableCell>
                   <TableCell className="num text-xs text-muted-foreground">
                     {token.lastUsedAt ? formatRelativeTime(token.lastUsedAt, Date.now(), locale) : t("settings.never")}
                   </TableCell>
                   <TableCell className="text-right">
                     <Button
                       variant="ghost"
-                      size="icon-sm" className={DANGER_ACTION}
+                      size="icon-sm"
+                      className={DANGER_ACTION}
                       aria-label={t("action.remove")}
                       onClick={() => setDeletingToken(token)}
                     >
@@ -594,11 +603,17 @@ export function SettingsPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("action.remove")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("settings.probeDeleteConfirm", { name: deletingProbe?.name ?? "" })}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {t("settings.probeDeleteConfirm", { name: deletingProbe?.name ?? "" })}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={busy} onClick={() => deletingProbe && void removeProbe(deletingProbe)}>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={busy}
+              onClick={() => deletingProbe && void removeProbe(deletingProbe)}
+            >
               {t("action.remove")}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -615,7 +630,11 @@ export function SettingsPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={busy} onClick={() => deletingToken && void removeToken(deletingToken)}>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={busy}
+              onClick={() => deletingToken && void removeToken(deletingToken)}
+            >
               {t("action.remove")}
             </AlertDialogAction>
           </AlertDialogFooter>

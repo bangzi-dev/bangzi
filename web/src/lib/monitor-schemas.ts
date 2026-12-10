@@ -11,7 +11,12 @@ export function monitorConfigSchema(kind: MonitorKind, t: Translate): JsonSchema
       return {
         type: "object",
         properties: {
-          method: { type: "string", enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"], default: "GET", title: t("monitors.method") },
+          method: {
+            type: "string",
+            enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+            default: "GET",
+            title: t("monitors.method"),
+          },
           expectedStatus: {
             type: "string",
             default: "200",
@@ -43,7 +48,12 @@ export function monitorConfigSchema(kind: MonitorKind, t: Translate): JsonSchema
       return {
         type: "object",
         properties: {
-          recordType: { type: "string", enum: ["A", "AAAA", "CNAME", "MX", "TXT", "NS"], default: "A", title: t("monitors.recordType") },
+          recordType: {
+            type: "string",
+            enum: ["A", "AAAA", "CNAME", "MX", "TXT", "NS"],
+            default: "A",
+            title: t("monitors.recordType"),
+          },
           resolver: { type: "string", title: t("monitors.resolver"), description: t("monitors.resolverHint") },
           expectedValue: { type: "string", title: t("monitors.expectedValue") },
         },

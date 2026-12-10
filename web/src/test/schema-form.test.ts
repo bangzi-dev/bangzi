@@ -47,7 +47,13 @@ test("maps JSON Schema properties to form fields", () => {
   ]);
 
   const byPath = new Map(fields.map((field) => [field.path, field]));
-  expect(byPath.get("url")).toMatchObject({ type: "string", title: "Endpoint", description: "Where to post", required: true, secret: false });
+  expect(byPath.get("url")).toMatchObject({
+    type: "string",
+    title: "Endpoint",
+    description: "Where to post",
+    required: true,
+    secret: false,
+  });
   expect(byPath.get("token")).toMatchObject({ type: "string", secret: true, required: true });
   expect(byPath.get("retries")).toMatchObject({ type: "integer", default: 3 });
   expect(byPath.get("secure")).toMatchObject({ type: "boolean", default: true });
@@ -108,7 +114,12 @@ test("returns no fields for a missing or property-less schema", () => {
 
 test("seeds defaults and keeps stored values, leaving hidden secrets empty", () => {
   const fields = fieldsFromSchema(schema);
-  const values = valuesFromConfig(fields, { url: "https://example.test", retries: 5, auth: { user: "ops" }, extra: { a: 1 } });
+  const values = valuesFromConfig(fields, {
+    url: "https://example.test",
+    retries: 5,
+    auth: { user: "ops" },
+    extra: { a: 1 },
+  });
   expect(values.url).toBe("https://example.test");
   expect(values.retries).toBe(5);
   expect(values.secure).toBe(true);
@@ -199,20 +210,31 @@ test("marks writeOnly fields as secret and reports the stored state", () => {
 
 test("a stored secret satisfies a required field until it is cleared", () => {
   const fields = fieldsFromSchema(schema, { token: "set", "auth.pass": "set" });
-  expect(validateFields(fields, { url: "https://example.test", token: "", "auth.user": "ops", "auth.pass": "" })).toEqual({});
-  expect(validateFields(fields, { url: "https://example.test", token: null, "auth.user": "ops", "auth.pass": "" })).toEqual({
+  expect(
+    validateFields(fields, { url: "https://example.test", token: "", "auth.user": "ops", "auth.pass": "" }),
+  ).toEqual({});
+  expect(
+    validateFields(fields, { url: "https://example.test", token: null, "auth.user": "ops", "auth.pass": "" }),
+  ).toEqual({
     token: "required",
   });
 });
 
 test("an unreadable secret has to be entered again", () => {
   const fields = fieldsFromSchema(schema, { token: "unreadable" });
-  expect(validateFields(fields, { url: "https://example.test", token: "", "auth.user": "ops" })).toEqual({ token: "required" });
+  expect(validateFields(fields, { url: "https://example.test", token: "", "auth.user": "ops" })).toEqual({
+    token: "required",
+  });
 });
 
 test("builds a config that replaces, clears or keeps each secret", () => {
   const fields = fieldsFromSchema(schema, { token: "set", "auth.pass": "set" });
-  const config = buildConfig(fields, { url: "https://example.test", token: "fresh", "auth.user": "ops", "auth.pass": null });
+  const config = buildConfig(fields, {
+    url: "https://example.test",
+    token: "fresh",
+    "auth.user": "ops",
+    "auth.pass": null,
+  });
   expect(config).toEqual({
     url: "https://example.test",
     token: "fresh",
@@ -222,7 +244,9 @@ test("builds a config that replaces, clears or keeps each secret", () => {
 
 test("does not let a schema property named __proto__ reach the prototype chain", () => {
   // JSON.parse keeps "__proto__" as an own property; an object literal would set the prototype instead.
-  const fields = fieldsFromSchema(JSON.parse('{"type":"object","properties":{"__proto__":{"type":"string"}}}') as JsonSchema);
+  const fields = fieldsFromSchema(
+    JSON.parse('{"type":"object","properties":{"__proto__":{"type":"string"}}}') as JsonSchema,
+  );
   const config = buildConfig(fields, JSON.parse('{"__proto__":"polluted"}') as Record<string, unknown>);
   expect(Object.getPrototypeOf(config)).toBe(Object.prototype);
   expect(({} as Record<string, unknown>).polluted).toBeUndefined();

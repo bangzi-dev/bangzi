@@ -158,13 +158,22 @@ export function MaintenancePage() {
                   <p className="truncate font-medium">{window.title}</p>
                   <p className="truncate text-xs text-muted-foreground">
                     {t(`maintenance.strategy.${window.strategy}`)}
-                    {window.strategy === "recurring" ? ` · ${t(`maintenance.recurrence.${window.recurrence || "daily"}`)}` : ""}
+                    {window.strategy === "recurring"
+                      ? ` · ${t(`maintenance.recurrence.${window.recurrence || "daily"}`)}`
+                      : ""}
                     {" · "}
                     {t("maintenance.monitorCount", { count: window.monitorIds.length })}
                   </p>
                 </div>
-                <Badge variant={window.running ? "default" : "outline"} className={cn(!window.running && "text-muted-foreground")}>
-                  {window.running ? t("maintenance.running") : window.active ? t("maintenance.scheduled") : t("maintenance.off")}
+                <Badge
+                  variant={window.running ? "default" : "outline"}
+                  className={cn(!window.running && "text-muted-foreground")}
+                >
+                  {window.running
+                    ? t("maintenance.running")
+                    : window.active
+                      ? t("maintenance.scheduled")
+                      : t("maintenance.off")}
                 </Badge>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -212,7 +221,9 @@ export function MaintenancePage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("maintenance.deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("maintenance.deleteConfirm", { name: deleting?.title ?? "" })}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {t("maintenance.deleteConfirm", { name: deleting?.title ?? "" })}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
@@ -290,7 +301,11 @@ function MaintenanceDialog({
         <div className="flex flex-col gap-3">
           <Field>
             <FieldLabel htmlFor="maintenance-title">{t("maintenance.name")}</FieldLabel>
-            <Input id="maintenance-title" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
+            <Input
+              id="maintenance-title"
+              value={form.title}
+              onChange={(event) => setForm({ ...form, title: event.target.value })}
+            />
           </Field>
           <Field>
             <FieldLabel htmlFor="maintenance-description">{t("maintenance.description")}</FieldLabel>
@@ -305,7 +320,10 @@ function MaintenanceDialog({
 
           <Field>
             <FieldLabel htmlFor="maintenance-strategy">{t("maintenance.strategy")}</FieldLabel>
-            <Select value={form.strategy} onValueChange={(value) => setForm({ ...form, strategy: value as MaintenanceStrategy })}>
+            <Select
+              value={form.strategy}
+              onValueChange={(value) => setForm({ ...form, strategy: value as MaintenanceStrategy })}
+            >
               <SelectTrigger id="maintenance-strategy">
                 <SelectValue />
               </SelectTrigger>

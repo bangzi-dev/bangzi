@@ -13,7 +13,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
-import { EMPTY, formatDateTime, formatDuration, formatInterval, formatLatency, formatPercent, formatRelativeTime, formatTime } from "@/lib/format";
+import {
+  EMPTY,
+  formatDateTime,
+  formatDuration,
+  formatInterval,
+  formatLatency,
+  formatPercent,
+  formatRelativeTime,
+  formatTime,
+} from "@/lib/format";
 import { RouteLink } from "@/components/route-link";
 import { aggregateStatus, type Status } from "@/lib/status";
 import type { AvailabilityRow, CheckPhases, MonitorState, TimeRange } from "@/lib/types";
@@ -44,14 +53,24 @@ const RANGE_KEYS: TimeRange[] = ["1h", "24h", "7d", "30d"];
 
 type ResponsePoint = { at: number; ok: boolean; latencyMs: number; probeId: string; phases?: CheckPhases };
 
-const PHASES: ReadonlyArray<{ key: keyof CheckPhases; label: "monitors.phase.dns" | "monitors.phase.connect" | "monitors.phase.tls" | "monitors.phase.transfer"; color: string }> = [
+const PHASES: ReadonlyArray<{
+  key: keyof CheckPhases;
+  label: "monitors.phase.dns" | "monitors.phase.connect" | "monitors.phase.tls" | "monitors.phase.transfer";
+  color: string;
+}> = [
   { key: "dnsMs", label: "monitors.phase.dns", color: "var(--chart-5)" },
   { key: "connectMs", label: "monitors.phase.connect", color: "var(--chart-2)" },
   { key: "tlsMs", label: "monitors.phase.tls", color: "var(--brand)" },
   { key: "transferMs", label: "monitors.phase.transfer", color: "var(--up)" },
 ];
 
-function ResponseTooltip({ active, payload }: { active?: boolean; payload?: ReadonlyArray<{ payload?: ResponsePoint }> }) {
+function ResponseTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean;
+  payload?: ReadonlyArray<{ payload?: ResponsePoint }>;
+}) {
   const { t, locale } = useI18n();
   const point = payload?.[0]?.payload;
   if (!active || !point) return null;
@@ -246,7 +265,11 @@ export function MonitorDetailPage({ id }: { id: number }) {
               <Send />
               {t("monitors.sendTestAlert")}
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => incidentsRef.current?.scrollIntoView({ behavior: "smooth" })}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => incidentsRef.current?.scrollIntoView({ behavior: "smooth" })}
+            >
               <ShieldAlert />
               {t("monitors.incidents")}
             </Button>
@@ -268,7 +291,10 @@ export function MonitorDetailPage({ id }: { id: number }) {
       {monitor ? (
         <>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Stat label={t("monitors.currentlyUpFor")} value={upForSec === undefined ? EMPTY : formatDuration(upForSec, locale)} />
+            <Stat
+              label={t("monitors.currentlyUpFor")}
+              value={upForSec === undefined ? EMPTY : formatDuration(upForSec, locale)}
+            />
             <Stat label={t("monitors.lastCheckedAt")} value={formatRelativeTime(lastCheckAt, now, locale)} />
             <Stat label={t("monitors.incidents")} value={allTime ? String(allTime.incidents) : EMPTY} />
           </div>
@@ -375,10 +401,14 @@ export function MonitorDetailPage({ id }: { id: number }) {
                         </TableCell>
                         <TableCell className="num">{row.incidents}</TableCell>
                         <TableCell className="num">
-                          {row.longestIncidentSec === undefined ? t("monitors.none") : formatDuration(row.longestIncidentSec, locale)}
+                          {row.longestIncidentSec === undefined
+                            ? t("monitors.none")
+                            : formatDuration(row.longestIncidentSec, locale)}
                         </TableCell>
                         <TableCell className="num">
-                          {row.avgIncidentSec === undefined ? t("monitors.none") : formatDuration(row.avgIncidentSec, locale)}
+                          {row.avgIncidentSec === undefined
+                            ? t("monitors.none")
+                            : formatDuration(row.avgIncidentSec, locale)}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -396,7 +426,12 @@ export function MonitorDetailPage({ id }: { id: number }) {
                   </label>
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">
                     {t("monitors.to")}
-                    <Input type="date" className="w-40" value={customTo} onChange={(event) => setCustomTo(event.target.value)} />
+                    <Input
+                      type="date"
+                      className="w-40"
+                      value={customTo}
+                      onChange={(event) => setCustomTo(event.target.value)}
+                    />
                   </label>
                   <Button variant="outline" size="sm" onClick={calculate}>
                     {t("monitors.calculate")}
@@ -426,11 +461,17 @@ export function MonitorDetailPage({ id }: { id: number }) {
                     <TableRow key={`${state.monitorId}-${state.probeId}`}>
                       <TableCell className="font-mono text-xs">{state.probeId}</TableCell>
                       <TableCell>
-                        <StatusBadge status={state.status === "down" ? "down" : state.status === "up" ? "up" : "pending"} />
+                        <StatusBadge
+                          status={state.status === "down" ? "down" : state.status === "up" ? "up" : "pending"}
+                        />
                       </TableCell>
                       <TableCell className="num text-right text-xs">{formatLatency(state.lastLatencyMs)}</TableCell>
-                      <TableCell className="num text-xs text-muted-foreground">{formatRelativeTime(state.lastCheckAt, now, locale)}</TableCell>
-                      <TableCell className="max-w-80 truncate text-xs text-muted-foreground">{state.lastMessage ?? ""}</TableCell>
+                      <TableCell className="num text-xs text-muted-foreground">
+                        {formatRelativeTime(state.lastCheckAt, now, locale)}
+                      </TableCell>
+                      <TableCell className="max-w-80 truncate text-xs text-muted-foreground">
+                        {state.lastMessage ?? ""}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -471,11 +512,18 @@ export function MonitorDetailPage({ id }: { id: number }) {
                           {incident.resolvedAt ? formatDateTime(incident.resolvedAt, locale) : t("overview.ongoing")}
                         </TableCell>
                         <TableCell className="num text-right text-xs">
-                          {formatDuration(((incident.resolvedAt ? Date.parse(incident.resolvedAt) : now) - Date.parse(incident.startedAt)) / 1000, locale)}
+                          {formatDuration(
+                            ((incident.resolvedAt ? Date.parse(incident.resolvedAt) : now) -
+                              Date.parse(incident.startedAt)) /
+                              1000,
+                            locale,
+                          )}
                         </TableCell>
                         <TableCell className="font-mono text-xs">{incident.probeId}</TableCell>
                         <TableCell className="num text-right text-xs">{incident.consecutiveFailures}</TableCell>
-                        <TableCell className="max-w-64 truncate text-xs text-muted-foreground">{incident.lastError ?? ""}</TableCell>
+                        <TableCell className="max-w-64 truncate text-xs text-muted-foreground">
+                          {incident.lastError ?? ""}
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -487,7 +535,12 @@ export function MonitorDetailPage({ id }: { id: number }) {
       ) : null}
 
       {formOpen && monitor ? (
-        <MonitorForm open={formOpen} onOpenChange={setFormOpen} monitor={monitor} onSaved={() => void invalidateMonitorQueries(queryClient, id)} />
+        <MonitorForm
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          monitor={monitor}
+          onSaved={() => void invalidateMonitorQueries(queryClient, id)}
+        />
       ) : null}
     </>
   );

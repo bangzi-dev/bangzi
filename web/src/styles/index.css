@@ -153,8 +153,9 @@
 
   /* Both faces ship with the bundle, so nothing is fetched at runtime; the CJK
      fallbacks keep Chinese text on a proper font instead of the generic one. */
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
-    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-sans:
+    "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -251,5 +252,7 @@
 /* Metrics must line up column-wise; proportional digits make latency tables unreadable. */
 .num {
   font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1, "cv11" 1;
+  font-feature-settings:
+    "tnum" 1,
+    "cv11" 1;
 }

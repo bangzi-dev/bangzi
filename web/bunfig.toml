@@ -1,0 +1,4 @@
+[fmt]
+# Match the hand-formatted style the codebase already uses (long class
+# strings and JSX props routinely exceed the 80-column default).
+printWidth = 120

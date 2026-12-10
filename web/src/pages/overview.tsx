@@ -6,7 +6,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { StatusDot, StatusMeter } from "@/components/status-badge";
-import { EMPTY, formatDuration, formatInterval, formatLatency, formatPercent, formatRelativeTime, formatUptimeDuration } from "@/lib/format";
+import {
+  EMPTY,
+  formatDuration,
+  formatInterval,
+  formatLatency,
+  formatPercent,
+  formatRelativeTime,
+  formatUptimeDuration,
+} from "@/lib/format";
 import { RouteLink } from "@/components/route-link";
 import { aggregateStatus, isOngoing, statusRank, type Status } from "@/lib/status";
 import type { TranslationKey } from "@/lib/i18n";
@@ -29,7 +37,8 @@ type Counts = Record<Status, number>;
 type Filter = Status | "paused" | null;
 type Sort = "status" | "uptime" | "latency" | "name";
 
-type HeadlineKey = "overview.hero.operational" | "overview.hero.pending" | "overview.hero.down" | "overview.hero.degraded";
+type HeadlineKey =
+  "overview.hero.operational" | "overview.hero.pending" | "overview.hero.down" | "overview.hero.degraded";
 
 function headlineFor(counts: Counts, total: number): { status: Status; key: HeadlineKey; count?: number } {
   if (counts.down > 0) return { status: "down", key: "overview.hero.down", count: counts.down };
@@ -46,7 +55,11 @@ function StatusBar({ counts, total, label }: { counts: Counts; total: number; la
     <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-muted" role="img" aria-label={label}>
       {BAR_ORDER.map((status) =>
         counts[status] > 0 ? (
-          <div key={status} className={cn("h-full first:rounded-l-full last:rounded-r-full", BAR_FILL[status])} style={{ width: `${(counts[status] / total) * 100}%` }} />
+          <div
+            key={status}
+            className={cn("h-full first:rounded-l-full last:rounded-r-full", BAR_FILL[status])}
+            style={{ width: `${(counts[status] / total) * 100}%` }}
+          />
         ) : null,
       )}
     </div>
@@ -67,7 +80,9 @@ function StatCard({
   onSelect?: () => void;
 }) {
   return (
-    <Panel className={cn("relative gap-2 p-5 transition-colors", onSelect && "hover:ring-border", active && "ring-brand")}>
+    <Panel
+      className={cn("relative gap-2 p-5 transition-colors", onSelect && "hover:ring-border", active && "ring-brand")}
+    >
       <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
         {status ? <StatusDot status={status} className="size-4" /> : null}
         {label}
@@ -139,11 +154,41 @@ function StatusSummary({
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
-        <StatCard label={t("status.up")} value={counts.up} status="up" active={filter === "up"} onSelect={() => toggle("up")} />
-        <StatCard label={t("status.degraded")} value={counts.degraded} status="degraded" active={filter === "degraded"} onSelect={() => toggle("degraded")} />
-        <StatCard label={t("status.down")} value={counts.down} status="down" active={filter === "down"} onSelect={() => toggle("down")} />
-        <StatCard label={t("status.pending")} value={counts.pending} status="pending" active={filter === "pending"} onSelect={() => toggle("pending")} />
-        <StatCard label={t("monitors.paused")} value={paused} status="degraded" active={filter === "paused"} onSelect={() => toggle("paused")} />
+        <StatCard
+          label={t("status.up")}
+          value={counts.up}
+          status="up"
+          active={filter === "up"}
+          onSelect={() => toggle("up")}
+        />
+        <StatCard
+          label={t("status.degraded")}
+          value={counts.degraded}
+          status="degraded"
+          active={filter === "degraded"}
+          onSelect={() => toggle("degraded")}
+        />
+        <StatCard
+          label={t("status.down")}
+          value={counts.down}
+          status="down"
+          active={filter === "down"}
+          onSelect={() => toggle("down")}
+        />
+        <StatCard
+          label={t("status.pending")}
+          value={counts.pending}
+          status="pending"
+          active={filter === "pending"}
+          onSelect={() => toggle("pending")}
+        />
+        <StatCard
+          label={t("monitors.paused")}
+          value={paused}
+          status="degraded"
+          active={filter === "paused"}
+          onSelect={() => toggle("paused")}
+        />
         <StatCard label={t("overview.openIncidents")} value={openIncidents} />
       </div>
 
@@ -174,7 +219,9 @@ function AttentionRow({ card, status, downForSec }: { card: MonitorCard; status:
       <span className="num hidden text-xs text-muted-foreground sm:inline">
         {card.states.length === 0 ? EMPTY : formatPercent(card.uptime24h, 2, locale)}
       </span>
-      <span className="num hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">{formatInterval(card.intervalSec)}</span>
+      <span className="num hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">
+        {formatInterval(card.intervalSec)}
+      </span>
     </div>
   );
 }
@@ -206,8 +253,12 @@ function MonitorRow({ card, status }: { card: MonitorCard; status: Status }) {
       <span className="num w-16 text-right text-xs">
         {card.states.length === 0 ? EMPTY : formatPercent(card.uptime24h, 2, locale)}
       </span>
-      <span className="num hidden w-20 text-right text-xs text-muted-foreground md:inline">{formatLatency(card.avgLatency24h)}</span>
-      <span className="num hidden w-24 text-right text-xs text-muted-foreground lg:inline">{formatRelativeTime(lastCheck, Date.now(), locale)}</span>
+      <span className="num hidden w-20 text-right text-xs text-muted-foreground md:inline">
+        {formatLatency(card.avgLatency24h)}
+      </span>
+      <span className="num hidden w-24 text-right text-xs text-muted-foreground lg:inline">
+        {formatRelativeTime(lastCheck, Date.now(), locale)}
+      </span>
     </div>
   );
 }
@@ -231,8 +282,12 @@ function IncidentRow({ incident, name }: { incident: Incident; name: string }) {
           {ongoing ? (incident.lastError ? ` · ${incident.lastError}` : "") : ` · ${t("overview.recovered")}`}
         </p>
       </div>
-      <span className="num hidden text-xs text-muted-foreground sm:inline">{formatRelativeTime(incident.startedAt, Date.now(), locale)}</span>
-      <span className="num w-20 text-right text-xs font-medium">{formatDuration((endedAt - Date.parse(incident.startedAt)) / 1000, locale)}</span>
+      <span className="num hidden text-xs text-muted-foreground sm:inline">
+        {formatRelativeTime(incident.startedAt, Date.now(), locale)}
+      </span>
+      <span className="num w-20 text-right text-xs font-medium">
+        {formatDuration((endedAt - Date.parse(incident.startedAt)) / 1000, locale)}
+      </span>
     </div>
   );
 }
@@ -259,14 +314,18 @@ export function OverviewPage() {
   }, [tiles]);
 
   const openIncidents = (data?.incidents ?? []).filter(isOngoing);
-  const monitorNames = useMemo(() => new Map((data?.monitors ?? []).map((monitor) => [monitor.id, monitor.name])), [data]);
+  const monitorNames = useMemo(
+    () => new Map((data?.monitors ?? []).map((monitor) => [monitor.id, monitor.name])),
+    [data],
+  );
   const shownIncidents = (data?.incidents ?? []).filter((incident) =>
     incidentView === "ongoing" ? isOngoing(incident) : !isOngoing(incident),
   );
   const pausedCount = tiles.filter((tile) => !tile.card.enabled).length;
   const checkedTotal = tiles.length - pausedCount;
   const checked = tiles.filter((tile) => tile.card.enabled);
-  const meanUptime = checked.length > 0 ? checked.reduce((sum, tile) => sum + tile.card.uptime24h, 0) / checked.length : undefined;
+  const meanUptime =
+    checked.length > 0 ? checked.reduce((sum, tile) => sum + tile.card.uptime24h, 0) / checked.length : undefined;
 
   // How long each monitor has been down comes from its open incident, which is
   // the only place the console records the start of an outage.
@@ -283,7 +342,11 @@ export function OverviewPage() {
 
   const visibleTiles = useMemo(() => {
     const filtered =
-      filter === null ? tiles : filter === "paused" ? tiles.filter((tile) => !tile.card.enabled) : tiles.filter((tile) => tile.status === filter);
+      filter === null
+        ? tiles
+        : filter === "paused"
+          ? tiles.filter((tile) => !tile.card.enabled)
+          : tiles.filter((tile) => tile.status === filter);
     if (sort === "status") return filtered;
     return [...filtered].sort((a, b) => {
       if (sort === "uptime") return a.card.uptime24h - b.card.uptime24h || a.card.name.localeCompare(b.card.name);

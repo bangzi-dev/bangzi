@@ -8,7 +8,7 @@ test("looks a key up in the requested language", () => {
 
 test("substitutes named parameters and leaves unknown ones alone", () => {
   expect(translate("en", "monitors.deleteConfirm", { name: "api" })).toBe(
-    'Delete “api” and all of its check history? This cannot be undone.',
+    "Delete “api” and all of its check history? This cannot be undone.",
   );
   expect(translate("zh", "plugins.installConfirm", { name: "钉钉", version: "1.2.0" })).toBe(
     "安装“钉钉” 1.2.0？它只能获得自己声明的网络访问权限。",

@@ -4,7 +4,14 @@ import { SchemaForm } from "@/components/schema-form";
 import { ErrorBlock } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -52,10 +59,7 @@ function CheckList({
           key={option.value}
           className="flex cursor-pointer items-center gap-2 rounded-sm px-1.5 py-1 text-xs hover:bg-accent"
         >
-          <Checkbox
-            checked={selected.includes(option.value)}
-            onCheckedChange={() => onToggle(option.value)}
-          />
+          <Checkbox checked={selected.includes(option.value)} onCheckedChange={() => onToggle(option.value)} />
           <span className="truncate">{option.label}</span>
         </label>
       ))}
@@ -241,23 +245,58 @@ export function MonitorForm({
             <div className="grid gap-3 sm:grid-cols-4">
               <Field>
                 <FieldLabel htmlFor="monitor-interval">{t("monitors.interval")}</FieldLabel>
-                <Input id="monitor-interval" type="number" min={1} value={intervalSec} onChange={(event) => setIntervalSec(event.target.value)} required />
+                <Input
+                  id="monitor-interval"
+                  type="number"
+                  min={1}
+                  value={intervalSec}
+                  onChange={(event) => setIntervalSec(event.target.value)}
+                  required
+                />
               </Field>
               <Field>
                 <FieldLabel htmlFor="monitor-timeout">{t("monitors.timeout")}</FieldLabel>
-                <Input id="monitor-timeout" type="number" min={1} value={timeoutSec} onChange={(event) => setTimeoutSec(event.target.value)} required />
+                <Input
+                  id="monitor-timeout"
+                  type="number"
+                  min={1}
+                  value={timeoutSec}
+                  onChange={(event) => setTimeoutSec(event.target.value)}
+                  required
+                />
               </Field>
               <Field>
                 <FieldLabel htmlFor="monitor-retries">{t("monitors.retries")}</FieldLabel>
-                <Input id="monitor-retries" type="number" min={0} value={retries} onChange={(event) => setRetries(event.target.value)} required />
+                <Input
+                  id="monitor-retries"
+                  type="number"
+                  min={0}
+                  value={retries}
+                  onChange={(event) => setRetries(event.target.value)}
+                  required
+                />
               </Field>
               <Field>
                 <FieldLabel htmlFor="monitor-retry-interval">{t("monitors.retryInterval")}</FieldLabel>
-                <Input id="monitor-retry-interval" type="number" min={1} value={retryIntervalSec} onChange={(event) => setRetryIntervalSec(event.target.value)} required />
+                <Input
+                  id="monitor-retry-interval"
+                  type="number"
+                  min={1}
+                  value={retryIntervalSec}
+                  onChange={(event) => setRetryIntervalSec(event.target.value)}
+                  required
+                />
               </Field>
               <Field>
                 <FieldLabel htmlFor="monitor-remind">{t("monitors.remindAfter")}</FieldLabel>
-                <Input id="monitor-remind" type="number" min={0} value={remindAfterMin} onChange={(event) => setRemindAfterMin(event.target.value)} required />
+                <Input
+                  id="monitor-remind"
+                  type="number"
+                  min={0}
+                  value={remindAfterMin}
+                  onChange={(event) => setRemindAfterMin(event.target.value)}
+                  required
+                />
                 <FieldDescription>{t("monitors.remindAfterHint")}</FieldDescription>
               </Field>
               <Field>
@@ -296,7 +335,9 @@ export function MonitorForm({
                   selected={probeIds}
                   empty={t("state.empty")}
                   onToggle={(value) =>
-                    setProbeIds((current) => (current.includes(value) ? current.filter((item) => item !== value) : [...current, value]))
+                    setProbeIds((current) =>
+                      current.includes(value) ? current.filter((item) => item !== value) : [...current, value],
+                    )
                   }
                 />
 
@@ -310,7 +351,9 @@ export function MonitorForm({
                   empty={t("channels.noChannels")}
                   onToggle={(value) =>
                     setChannelIds((current) =>
-                      current.includes(Number(value)) ? current.filter((item) => item !== Number(value)) : [...current, Number(value)],
+                      current.includes(Number(value))
+                        ? current.filter((item) => item !== Number(value))
+                        : [...current, Number(value)],
                     )
                   }
                 />

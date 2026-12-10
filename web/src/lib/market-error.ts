@@ -6,13 +6,7 @@ import type { MarketAttempt } from "./types";
 // do next, not by HTTP semantics: fix the URL, fix the server's network, wait,
 // or file a report.
 export type MarketGroup =
-  | "not_configured"
-  | "not_found"
-  | "access_denied"
-  | "invalid_index"
-  | "unreachable"
-  | "remote_error"
-  | "unknown";
+  "not_configured" | "not_found" | "access_denied" | "invalid_index" | "unreachable" | "remote_error" | "unknown";
 
 export type MarketFailure = {
   group: MarketGroup;
