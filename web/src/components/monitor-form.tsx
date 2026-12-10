@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   Field,
   FieldLabel,
@@ -8,7 +8,8 @@ import {
 } from "@/components/ui/field";
 import { SchemaForm } from "@/components/schema-form";
 import { CheckList } from "@/components/check-list";
-import { DiscardChangesDialog, useDirtyClose } from "@/components/dirty-close-dialog";
+import { DiscardChangesDialog, useDirtyForm } from "@/components/dirty-close-dialog";
+import { usePluginConfigForm } from "@/lib/use-plugin-config-form";
 import { KindIcon } from "@/components/kind-icon";
 import { PluginPicker } from "@/components/plugin-picker";
 import { ErrorBlock } from "@/components/states";
@@ -26,14 +27,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { monitorConfigSchema } from "@/lib/monitor-schemas";
-import {
-  buildConfig,
-  fieldsFromSchema,
-  validateFields,
-  valuesFromConfig,
-  type FieldError,
-  type FormValues,
-} from "@/lib/schema-form";
 import { localizeSchema } from "@/lib/plugin-i18n";
 import type { Monitor, MonitorInput, MonitorKind } from "@/lib/types";
 import { useChannelsQuery } from "@/lib/queries/channels";
@@ -41,13 +34,9 @@ import { usePluginQuery, usePluginsQuery } from "@/lib/queries/plugins";
 import { useProbesQuery } from "@/lib/queries/settings";
 import { useI18n } from "@/lib/use-i18n";
 import { parseBoundedInteger } from "@/lib/form-validation";
-import { monitorKindLabel } from "@/lib/kind-label";
-import { errorMessage, parseTags } from "@/lib/utils";
+import { MONITOR_KINDS, NO_PLUGIN, monitorKindLabel } from "@/lib/kind-label";
+import { errorMessage, parseTags, toggleValue } from "@/lib/utils";
 import { toast } from "sonner";
-
-const KINDS: MonitorKind[] = ["http", "tcp", "icmp", "dns", "push", "plugin"];
-// Radix Select reserves the empty string, so "nothing chosen" needs its own sentinel value.
-const NO_PLUGIN = "none";
 
 function quorumOf(policy: string | undefined): number | undefined {
   const match = /^quorum:(\d+)$/.exec(policy ?? "");
@@ -126,33 +115,10 @@ export function MonitorForm({
   const [probeIds, setProbeIds] = useState<string[]>(monitor?.probeIds ?? ["local"]);
   const [channelIds, setChannelIds] = useState<number[]>(monitor?.channelIds ?? []);
   const [enabled, setEnabled] = useState(monitor?.enabled ?? true);
-  const [configValues, setConfigValues] = useState<FormValues>({});
-  const [configErrors, setConfigErrors] = useState<Record<string, FieldError>>({});
   const [error, setError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState(false);
   const [numericErrors, setNumericErrors] = useState<Record<string, boolean>>({});
   const [pluginInvalid, setPluginInvalid] = useState(false);
-  const [configBaseline, setConfigBaseline] = useState<string | null>(null);
-  // Snapshot of the fields as first rendered; anything beyond it is unsaved work.
-  const [mainBaseline] = useState(() =>
-    JSON.stringify({
-      name,
-      kind,
-      pluginId,
-      target,
-      intervalSec,
-      timeoutSec,
-      retries,
-      retryIntervalSec,
-      remindAfterMin,
-      policy,
-      quorum,
-      tagsText,
-      probeIds,
-      channelIds,
-      enabled,
-    }),
-  );
 
   const channelsQuery = useChannelsQuery();
   const probesQuery = useProbesQuery();
@@ -168,14 +134,7 @@ export function MonitorForm({
     );
   }, [kind, t, locale, pluginDetail.data]);
 
-  const fields = useMemo(() => fieldsFromSchema(schema, monitor?.secrets), [schema, monitor?.secrets]);
-
-  useEffect(() => {
-    const values = valuesFromConfig(fields, monitor?.config);
-    setConfigValues(values);
-    setConfigBaseline(JSON.stringify(values));
-    setConfigErrors({});
-  }, [fields, monitor]);
+  const pluginForm = usePluginConfigForm(schema, monitor?.config, monitor?.secrets);
 
   const channels = channelsQuery.data ?? [];
   const probes = probesQuery.data ?? [];
@@ -187,29 +146,29 @@ export function MonitorForm({
   ];
   const channelOptions = channels.map((channel) => ({ value: String(channel.id), label: channel.name }));
 
-  const currentMain = JSON.stringify({
-    name,
-    kind,
-    pluginId,
-    target,
-    intervalSec,
-    timeoutSec,
-    retries,
-    retryIntervalSec,
-    remindAfterMin,
-    policy,
-    quorum,
-    tagsText,
-    probeIds,
-    channelIds,
-    enabled,
-  });
-  const dirty =
-    currentMain !== mainBaseline || (configBaseline !== null && JSON.stringify(configValues) !== configBaseline);
-  const dirtyClose = useDirtyClose(dirty, () => onOpenChange(false));
-  const requestClose = () => {
-    if (!submitting) dirtyClose.requestClose();
-  };
+  const dirtyForm = useDirtyForm(
+    {
+      name,
+      kind,
+      pluginId,
+      target,
+      intervalSec,
+      timeoutSec,
+      retries,
+      retryIntervalSec,
+      remindAfterMin,
+      policy,
+      quorum,
+      tagsText,
+      probeIds,
+      channelIds,
+      enabled,
+    },
+    submitting,
+    () => onOpenChange(false),
+    pluginForm.configDirty,
+  );
+  const requestClose = dirtyForm.requestClose;
   const targetPlaceholder =
     kind === "http"
       ? t("monitors.targetPlaceholder.http")
@@ -225,9 +184,7 @@ export function MonitorForm({
       setPluginInvalid(true);
       return;
     }
-    const errors = validateFields(fields, configValues);
-    setConfigErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    if (!pluginForm.validate()) return;
 
     const parsedNumbers = {
       intervalSec: parseBoundedInteger(intervalSec, 1),
@@ -253,7 +210,7 @@ export function MonitorForm({
       pluginId: kind === "plugin" && pluginId !== NO_PLUGIN ? pluginId : undefined,
       target,
       // Unknown keys from an earlier plugin version survive an edit that no longer renders them.
-      config: { ...monitor?.config, ...buildConfig(fields, configValues) },
+      config: { ...monitor?.config, ...pluginForm.build() },
       intervalSec: parsedNumbers.intervalSec as number,
       timeoutSec: parsedNumbers.timeoutSec as number,
       retries: parsedNumbers.retries as number,
@@ -314,7 +271,7 @@ export function MonitorForm({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {KINDS.map((option) => (
+                      {MONITOR_KINDS.map((option) => (
                         <SelectItem key={option} value={option}>
                           <span className="flex items-center gap-2">
                             <KindIcon kind={option} />
@@ -444,11 +401,7 @@ export function MonitorForm({
                     options={probeOptions}
                     selected={probeIds}
                     emptyMessage={t("state.empty")}
-                    onToggle={(value) =>
-                      setProbeIds((current) =>
-                        current.includes(value) ? current.filter((item) => item !== value) : [...current, value],
-                      )
-                    }
+                    onToggle={(value) => setProbeIds((current) => toggleValue(current, value))}
                   />
                   <FieldDescription>{t("monitors.probesHint")}</FieldDescription>
                 </Field>
@@ -458,13 +411,7 @@ export function MonitorForm({
                     options={channelOptions}
                     selected={channelIds.map(String)}
                     emptyMessage={t("channels.noChannels")}
-                    onToggle={(value) =>
-                      setChannelIds((current) =>
-                        current.includes(Number(value))
-                          ? current.filter((item) => item !== Number(value))
-                          : [...current, Number(value)],
-                      )
-                    }
+                    onToggle={(value) => setChannelIds((current) => toggleValue(current, Number(value)))}
                   />
                   <FieldDescription>{t("monitors.channelsHint")}</FieldDescription>
                 </Field>
@@ -481,15 +428,15 @@ export function MonitorForm({
                 <FieldDescription>{t("monitors.tagsHint")}</FieldDescription>
               </Field>
 
-              {fields.length > 0 ? (
+              {pluginForm.fields.length > 0 ? (
                 <div className="space-y-2">
                   <h4 className="text-xs font-medium">{t("monitors.config")}</h4>
                   <SchemaForm
-                    fields={fields}
-                    values={configValues}
-                    errors={configErrors}
+                    fields={pluginForm.fields}
+                    values={pluginForm.values}
+                    errors={pluginForm.errors}
                     idPrefix="monitor-config"
-                    onChange={(path, value) => setConfigValues((current) => ({ ...current, [path]: value }))}
+                    onChange={pluginForm.onChange}
                   />
                 </div>
               ) : null}
@@ -518,9 +465,9 @@ export function MonitorForm({
         </DialogContent>
       </Dialog>
       <DiscardChangesDialog
-        open={dirtyClose.confirmOpen}
-        onConfirm={dirtyClose.confirmDiscard}
-        onCancel={dirtyClose.cancelDiscard}
+        open={dirtyForm.confirmOpen}
+        onConfirm={dirtyForm.confirmDiscard}
+        onCancel={dirtyForm.cancelDiscard}
       />
     </>
   );

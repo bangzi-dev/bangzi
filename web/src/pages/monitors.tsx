@@ -6,31 +6,22 @@ import {
   Pencil,
   Play,
   Plus,
-  Search,
   SlidersHorizontal,
   Target,
   Trash2,
-  X,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { MonitorForm } from "@/components/monitor-form";
 import { Panel } from "@/components/panel";
+import { ConfirmActionDialog } from "@/components/confirm-dialog";
 import { Chip } from "@/components/chip";
 import { ActiveFilterBar, type ActiveFilter } from "@/components/filter-bar";
+import { SearchInput, useSearchShortcut } from "@/components/search-input";
+import { MonitorSortSelect } from "@/components/monitor-sort-select";
 import { EmptyBlock, ErrorBlock, LoadingBlock } from "@/components/states";
 import { StatusDot } from "@/components/status-badge";
 import { Field, FieldLabel } from "@/components/ui/field";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -39,48 +30,41 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { formatInterval, formatUptimeDuration } from "@/lib/format";
 import { RouteLink } from "@/components/route-link";
-import { aggregateStatus, statusRank, type Status } from "@/lib/status";
-import { monitorKindLabel } from "@/lib/kind-label";
+import {
+  aggregateStatus,
+  compareMonitors,
+  statusRank,
+  upForSeconds,
+  type MonitorSort,
+  type Status,
+} from "@/lib/status";
+import { MONITOR_KINDS, monitorKindLabel } from "@/lib/kind-label";
 import { KindIcon } from "@/components/kind-icon";
 import type { TranslationKey } from "@/lib/i18n";
 import { ROW_ACTION } from "@/lib/styles";
-import type { Monitor, MonitorCard, MonitorKind, MonitorState } from "@/lib/types";
+import type { Monitor, MonitorCard, MonitorKind } from "@/lib/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { useDashboardQuery } from "@/lib/queries/dashboard";
-import { invalidateMonitorQueries, useMonitorsQuery } from "@/lib/queries/monitors";
+import { invalidateMonitorQueries, MONITOR_POLL_MS, useMonitorsQuery } from "@/lib/queries/monitors";
 import { useI18n } from "@/lib/use-i18n";
 import { cn, errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
 
-const POLL_MS = 20000;
 const STATUSES: Status[] = ["up", "down", "degraded", "pending"];
-const KINDS: MonitorKind[] = ["http", "tcp", "icmp", "dns", "push", "plugin"];
 
 type Row = { monitor: Monitor; card?: MonitorCard; status: Status; upForSec?: number };
-
-// The streak is only meaningful while every location is up, and it is as long
-// as the location that came back last.
-function upForSeconds(states: MonitorState[], status: Status, now: number): number | undefined {
-  if (status !== "up" || states.length === 0) return undefined;
-  const since = states.map((state) => state.upSince);
-  if (since.some((value) => value === undefined)) return undefined;
-  const latest = Math.max(...since.map((value) => Date.parse(value as string)));
-  if (Number.isNaN(latest)) return undefined;
-  return (now - latest) / 1000;
-}
 
 export function MonitorsPage() {
   const { t } = useI18n();
   const queryClient = useQueryClient();
-  const monitors = useMonitorsQuery(POLL_MS);
-  const dashboard = useDashboardQuery(POLL_MS);
+  const monitors = useMonitorsQuery(MONITOR_POLL_MS);
+  const dashboard = useDashboardQuery(MONITOR_POLL_MS);
   const monitorList = monitors.data;
   const error = monitors.error ?? dashboard.error;
   const reloadBoth = () => {
@@ -91,7 +75,7 @@ export function MonitorsPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [kindFilter, setKindFilter] = useState("all");
   const [view, setView] = useState<"groups" | "all">("groups");
-  const [sort, setSort] = useState<"status" | "uptime" | "latency" | "name">("status");
+  const [sort, setSort] = useState<MonitorSort>("status");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string | null>>(new Set());
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Monitor | undefined>(undefined);
@@ -100,17 +84,7 @@ export function MonitorsPage() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
-      event.preventDefault();
-      searchRef.current?.focus();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  useSearchShortcut(searchRef);
 
   const rows = useMemo<Row[]>(() => {
     const cards = new Map((dashboard.data?.monitors ?? []).map((card) => [card.id, card]));
@@ -134,11 +108,13 @@ export function MonitorsPage() {
       return haystack.includes(needle);
     });
     if (sort === "status") return filtered;
-    return [...filtered].sort((a, b) => {
-      if (sort === "name") return a.monitor.name.localeCompare(b.monitor.name);
-      if (sort === "uptime") return (a.card?.uptime24h ?? 0) - (b.card?.uptime24h ?? 0);
-      return (a.card?.avgLatency24h ?? Infinity) - (b.card?.avgLatency24h ?? Infinity);
+    const byMonitor = (row: Row) => ({
+      name: row.monitor.name,
+      uptime24h: row.card?.uptime24h,
+      avgLatency24h: row.card?.avgLatency24h,
+      status: row.status,
     });
+    return [...filtered].sort((a, b) => compareMonitors(sort, byMonitor(a), byMonitor(b)));
   }, [rows, search, statusFilter, kindFilter, sort]);
 
   // A monitor without tags has no group, so the key is null rather than a
@@ -332,31 +308,13 @@ export function MonitorsPage() {
         <h1 className="text-2xl font-semibold tracking-tight">{t("monitors.title")}</h1>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              ref={searchRef}
-              className="w-56 pl-8 pr-8 sm:w-64"
-              placeholder={t("monitors.searchPlaceholder")}
-              aria-label={t("action.search")}
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-            {search ? (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                aria-label={t("monitors.clearSearch")}
-                className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                <X className="size-3.5" />
-              </button>
-            ) : (
-              <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                /
-              </kbd>
-            )}
-          </div>
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder={t("monitors.searchPlaceholder")}
+            inputRef={searchRef}
+            className="w-56 sm:w-64"
+          />
 
           <Popover>
             <PopoverTrigger
@@ -394,7 +352,7 @@ export function MonitorsPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">{t("monitors.allKinds")}</SelectItem>
-                    {KINDS.map((kind) => (
+                    {MONITOR_KINDS.map((kind) => (
                       <SelectItem key={kind} value={kind}>
                         <span className="flex items-center gap-2">
                           <KindIcon kind={kind} />
@@ -408,22 +366,7 @@ export function MonitorsPage() {
             </PopoverContent>
           </Popover>
 
-          <div className="flex items-center gap-2">
-            <label htmlFor="monitor-sort" className="hidden text-xs text-muted-foreground sm:block">
-              {t("filter.sort")}
-            </label>
-            <Select value={sort} onValueChange={(value) => value && setSort(value as typeof sort)}>
-              <SelectTrigger id="monitor-sort" size="sm" className="w-36" aria-label={t("overview.sortBy")}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="status">{t("monitors.filterStatus")}</SelectItem>
-                <SelectItem value="uptime">{t("monitors.uptime")}</SelectItem>
-                <SelectItem value="latency">{t("monitors.latency")}</SelectItem>
-                <SelectItem value="name">{t("monitors.name")}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <MonitorSortSelect value={sort} onChange={setSort} />
 
           <div className="flex items-center">
             <Button size="default" className="rounded-r-none" onClick={() => openCreate()}>
@@ -443,7 +386,7 @@ export function MonitorsPage() {
                 <ChevronDown />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {KINDS.map((kind) => (
+                {MONITOR_KINDS.map((kind) => (
                   <DropdownMenuItem key={kind} onSelect={() => openCreate(kind)}>
                     <KindIcon kind={kind} />
                     {t("monitors.createKind", { kind: monitorKindLabel(t, kind) })}
@@ -549,26 +492,16 @@ export function MonitorsPage() {
         />
       ) : null}
 
-      <AlertDialog open={deleting !== undefined} onOpenChange={(open) => !open && setDeleting(undefined)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("monitors.deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("monitors.deleteConfirm", { name: deleting?.name ?? "" })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={busyId !== null}
-              onClick={() => deleting && void remove(deleting)}
-            >
-              {t("action.delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmActionDialog
+        open={deleting !== undefined}
+        onCancel={() => setDeleting(undefined)}
+        title={t("monitors.deleteTitle")}
+        description={t("monitors.deleteConfirm", { name: deleting?.name ?? "" })}
+        confirmLabel={t("action.delete")}
+        destructive
+        busy={busyId !== null}
+        onConfirm={() => deleting && void remove(deleting)}
+      />
     </>
   );
 }

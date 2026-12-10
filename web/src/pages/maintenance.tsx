@@ -2,18 +2,9 @@ import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Panel } from "@/components/panel";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/confirm-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -32,7 +23,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Field, FieldDescription, FieldError as FieldErrorMessage, FieldLabel } from "@/components/ui/field";
 import { CheckList } from "@/components/check-list";
-import { DiscardChangesDialog, useDirtyClose } from "@/components/dirty-close-dialog";
+import { DiscardChangesDialog, useDirtyForm } from "@/components/dirty-close-dialog";
 import { listTimeZones } from "@/lib/timezones";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { parseBoundedInteger } from "@/lib/form-validation";
@@ -55,7 +46,7 @@ import { useMonitorsQuery } from "@/lib/queries/monitors";
 import { invalidateMaintenanceQueries, useMaintenancesQuery } from "@/lib/queries/settings";
 import { useStatusPagesQuery } from "@/lib/queries/status-pages";
 import { useI18n } from "@/lib/use-i18n";
-import { cn, errorMessage } from "@/lib/utils";
+import { cn, errorMessage, toggleValue } from "@/lib/utils";
 import { toast } from "sonner";
 
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
@@ -238,22 +229,16 @@ export function MaintenancePage() {
         />
       ) : null}
 
-      <AlertDialog open={deleting !== undefined} onOpenChange={(open) => !open && setDeleting(undefined)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("maintenance.deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("maintenance.deleteConfirm", { name: deleting?.title ?? "" })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={busy} onClick={() => deleting && void remove(deleting)}>
-              {t("action.delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmActionDialog
+        open={deleting !== undefined}
+        onCancel={() => setDeleting(undefined)}
+        title={t("maintenance.deleteTitle")}
+        description={t("maintenance.deleteConfirm", { name: deleting?.title ?? "" })}
+        confirmLabel={t("action.delete")}
+        destructive
+        busy={busy}
+        onConfirm={() => deleting && void remove(deleting)}
+      />
     </>
   );
 }
@@ -296,15 +281,8 @@ function MaintenanceDialog({
   const [titleError, setTitleError] = useState(false);
   const [windowError, setWindowError] = useState(false);
   const [dayError, setDayError] = useState(false);
-  const [initialForm] = useState(() => JSON.stringify(form));
-  const dirty = JSON.stringify(form) !== initialForm;
-  const dirtyClose = useDirtyClose(dirty, () => onOpenChange(false));
-  const requestClose = () => {
-    if (!busy) dirtyClose.requestClose();
-  };
-
-  const toggle = (values: number[], value: number) =>
-    values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value];
+  const dirtyForm = useDirtyForm(form, busy, () => onOpenChange(false));
+  const requestClose = dirtyForm.requestClose;
 
   const save = async () => {
     const badTitle = form.title.trim() === "";
@@ -470,7 +448,7 @@ function MaintenanceDialog({
                         <label key={day} className="flex items-center gap-2 text-xs">
                           <Checkbox
                             checked={form.weekdays.includes(day)}
-                            onCheckedChange={() => setForm({ ...form, weekdays: toggle(form.weekdays, day) })}
+                            onCheckedChange={() => setForm({ ...form, weekdays: toggleValue(form.weekdays, day) })}
                           />
                           {t(WEEKDAY_KEYS[day])}
                         </label>
@@ -526,7 +504,7 @@ function MaintenanceDialog({
                 options={monitors.map((monitor) => ({ value: String(monitor.id), label: monitor.name }))}
                 selected={form.monitorIds.map(String)}
                 emptyMessage={t("state.empty")}
-                onToggle={(value) => setForm({ ...form, monitorIds: toggle(form.monitorIds, Number(value)) })}
+                onToggle={(value) => setForm({ ...form, monitorIds: toggleValue(form.monitorIds, Number(value)) })}
               />
             </Field>
 
@@ -536,7 +514,9 @@ function MaintenanceDialog({
                 options={pages.map((page) => ({ value: String(page.id), label: page.title }))}
                 selected={form.statusPageIds.map(String)}
                 emptyMessage={t("state.empty")}
-                onToggle={(value) => setForm({ ...form, statusPageIds: toggle(form.statusPageIds, Number(value)) })}
+                onToggle={(value) =>
+                  setForm({ ...form, statusPageIds: toggleValue(form.statusPageIds, Number(value)) })
+                }
               />
             </Field>
 
@@ -557,9 +537,9 @@ function MaintenanceDialog({
         </DialogContent>
       </Dialog>
       <DiscardChangesDialog
-        open={dirtyClose.confirmOpen}
-        onConfirm={dirtyClose.confirmDiscard}
-        onCancel={dirtyClose.cancelDiscard}
+        open={dirtyForm.confirmOpen}
+        onConfirm={dirtyForm.confirmDiscard}
+        onCancel={dirtyForm.cancelDiscard}
       />
     </>
   );

@@ -4,17 +4,8 @@ import { ChannelForm } from "@/components/channel-form";
 import { Chip } from "@/components/chip";
 import { Panel } from "@/components/panel";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/confirm-dialog";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -346,26 +337,16 @@ export function ChannelsPage() {
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={deleting !== undefined} onOpenChange={(open) => !open && setDeleting(undefined)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("channels.deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("channels.deleteConfirm", { name: deleting?.name ?? "" })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={busyId !== null}
-              onClick={() => deleting && void remove(deleting)}
-            >
-              {t("action.delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmActionDialog
+        open={deleting !== undefined}
+        onCancel={() => setDeleting(undefined)}
+        title={t("channels.deleteTitle")}
+        description={t("channels.deleteConfirm", { name: deleting?.name ?? "" })}
+        confirmLabel={t("action.delete")}
+        destructive
+        busy={busyId !== null}
+        onConfirm={() => deleting && void remove(deleting)}
+      />
     </>
   );
 }

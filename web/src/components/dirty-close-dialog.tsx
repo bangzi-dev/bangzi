@@ -1,14 +1,5 @@
 import { useCallback, useState } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { ConfirmActionDialog } from "@/components/confirm-dialog";
 import { useI18n } from "@/lib/use-i18n";
 
 // Closing a form dialog that holds unsaved edits asks first, instead of the
@@ -43,19 +34,40 @@ export function DiscardChangesDialog({
 }) {
   const { t } = useI18n();
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !next && onCancel()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t("form.discardTitle")}</AlertDialogTitle>
-          <AlertDialogDescription>{t("form.discardDescription")}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={onConfirm}>
-            {t("form.discardAction")}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmActionDialog
+      open={open}
+      onCancel={onCancel}
+      title={t("form.discardTitle")}
+      description={t("form.discardDescription")}
+      confirmLabel={t("form.discardAction")}
+      destructive
+      onConfirm={onConfirm}
+    />
   );
+}
+
+/**
+ * Dirty tracking for form dialogs, in one place.
+ *
+ * `main` is snapshotted on first render (pass the whole field set as one
+ * object); `configDirty` lets a sub-form with its own baseline (the plugin
+ * schema section) contribute. Returns the close-request handler for every
+ * close affordance plus the discard-confirmation state. Single-object
+ * forms (maintenance, announcements) just pass their form object and omit
+ * `configDirty`.
+ */
+export function useDirtyForm(main: unknown, submitting: boolean, onClose: () => void, configDirty = false) {
+  const [mainBaseline] = useState(() => JSON.stringify(main));
+  const dirty = JSON.stringify(main) !== mainBaseline || configDirty;
+  const close = useDirtyClose(dirty, onClose);
+  const requestClose = useCallback(() => {
+    if (!submitting) close.requestClose();
+  }, [close.requestClose, submitting]);
+  return {
+    dirty,
+    requestClose,
+    confirmOpen: close.confirmOpen,
+    confirmDiscard: close.confirmDiscard,
+    cancelDiscard: close.cancelDiscard,
+  };
 }

@@ -4,18 +4,9 @@ import { Panel } from "@/components/panel";
 import { Chip } from "@/components/chip";
 import { DiscardChangesDialog, useDirtyClose } from "@/components/dirty-close-dialog";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -182,23 +173,16 @@ export function StatusPagesPage() {
         />
       ) : null}
 
-      <AlertDialog open={deleting !== undefined} onOpenChange={(open) => !open && setDeleting(undefined)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("statusPages.deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("statusPages.deleteConfirm", { name: deleting?.title ?? "" })}
-              {deleting && entrySlug && deleting.slug === entrySlug ? ` ${t("statusPages.deleteEntryWarning")}` : ""}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={busy} onClick={() => deleting && void remove(deleting)}>
-              {t("action.delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmActionDialog
+        open={deleting !== undefined}
+        onCancel={() => setDeleting(undefined)}
+        title={t("statusPages.deleteTitle")}
+        description={`${t("statusPages.deleteConfirm", { name: deleting?.title ?? "" })}${deleting && entrySlug && deleting.slug === entrySlug ? ` ${t("statusPages.deleteEntryWarning")}` : ""}`}
+        confirmLabel={t("action.delete")}
+        destructive
+        busy={busy}
+        onConfirm={() => deleting && void remove(deleting)}
+      />
     </>
   );
 }

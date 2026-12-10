@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/u
 import { api } from "@/lib/api";
 import type { PluginInfo } from "@/lib/types";
 import { useI18n } from "@/lib/use-i18n";
+import { cn } from "@/lib/utils";
 
 // The plugin dropdown shared by the channel and monitor forms. Three states
 // matter: loading (a disabled trigger, not an empty-looking select), nothing
@@ -13,6 +14,18 @@ import { useI18n } from "@/lib/use-i18n";
 // with no options to open), and the normal list where every option carries
 // the plugin's own icon so similar ids stay tellable apart.
 const NONE = "__none__";
+
+/** Icon + id + version, the one-line rendering of a plugin option used in
+ * select triggers and items (this picker and the theme select alike). */
+export function PluginOptionLabel({ plugin, className }: { plugin: PluginInfo; className?: string }) {
+  return (
+    <span className={cn("flex min-w-0 items-center gap-2", className)}>
+      <PluginIcon size="xs" kind={plugin.kind} src={api.pluginIconURL(plugin.id, plugin.version)} />
+      <span className="truncate">{plugin.id}</span>
+      <span className="num shrink-0 text-xs text-muted-foreground">v{plugin.version}</span>
+    </span>
+  );
+}
 
 export function PluginPicker({
   id,
@@ -76,11 +89,7 @@ export function PluginPicker({
         <Select value={selected ? selected.id : NONE} onValueChange={(next) => next && next !== NONE && onChange(next)}>
           <SelectTrigger id={id} aria-invalid={invalid || undefined}>
             {selected ? (
-              <span className="flex min-w-0 items-center gap-2">
-                <PluginIcon size="xs" kind={selected.kind} src={api.pluginIconURL(selected.id, selected.version)} />
-                <span className="truncate">{selected.id}</span>
-                <span className="num shrink-0 text-xs text-muted-foreground">v{selected.version}</span>
-              </span>
+              <PluginOptionLabel plugin={selected} />
             ) : (
               <span className="text-muted-foreground">{placeholder}</span>
             )}
@@ -88,11 +97,7 @@ export function PluginPicker({
           <SelectContent>
             {plugins.map((plugin) => (
               <SelectItem key={plugin.id} value={plugin.id}>
-                <span className="flex items-center gap-2">
-                  <PluginIcon size="xs" kind={plugin.kind} src={api.pluginIconURL(plugin.id, plugin.version)} />
-                  <span className="flex-1 truncate">{plugin.id}</span>
-                  <span className="num text-xs text-muted-foreground">v{plugin.version}</span>
-                </span>
+                <PluginOptionLabel plugin={plugin} className="flex-1" />
               </SelectItem>
             ))}
           </SelectContent>

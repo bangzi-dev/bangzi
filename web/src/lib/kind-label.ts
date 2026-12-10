@@ -2,8 +2,12 @@ import type { TranslationKey } from "./i18n";
 
 type Translate = (key: TranslationKey) => string;
 
-const PLUGIN_KINDS = ["notifier", "check", "theme"] as const;
-const MONITOR_KINDS = ["http", "tcp", "icmp", "dns", "push", "plugin"] as const;
+export const PLUGIN_KINDS = ["notifier", "check", "theme"] as const;
+export const MONITOR_KINDS = ["http", "tcp", "icmp", "dns", "push", "plugin"] as const;
+
+/** Sentinel for "no plugin chosen" in selects. Distinctive enough that no
+ * real plugin id can collide with it. */
+export const NO_PLUGIN = "__none__";
 
 /** Plugin categories have their own keys; anything else is shown as-is. */
 export function pluginKindLabel(t: Translate, kind: string): string {

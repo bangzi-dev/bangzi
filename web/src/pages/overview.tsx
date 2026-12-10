@@ -1,11 +1,11 @@
-import { ArrowRight, Search } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import { Chip } from "@/components/chip";
 import { ActiveFilterBar, type ActiveFilter } from "@/components/filter-bar";
+import { SearchInput, useSearchShortcut } from "@/components/search-input";
+import { MonitorSortSelect } from "@/components/monitor-sort-select";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/panel";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { StatusDot, StatusMeter } from "@/components/status-badge";
@@ -19,7 +19,7 @@ import {
   formatUptimeDuration,
 } from "@/lib/format";
 import { RouteLink } from "@/components/route-link";
-import { aggregateStatus, isOngoing, statusRank, type Status } from "@/lib/status";
+import { aggregateStatus, compareMonitors, isOngoing, statusRank, type MonitorSort, type Status } from "@/lib/status";
 import type { TranslationKey } from "@/lib/i18n";
 import type { Incident, MonitorCard } from "@/lib/types";
 import { useDashboardQuery } from "@/lib/queries/dashboard";
@@ -38,7 +38,6 @@ const ATTENTION: Status[] = ["down", "degraded", "pending"];
 
 type Counts = Record<Status, number>;
 type Filter = Status | "paused" | null;
-type Sort = "status" | "uptime" | "latency" | "name";
 
 type HeadlineKey =
   "overview.hero.operational" | "overview.hero.pending" | "overview.hero.down" | "overview.hero.degraded";
@@ -309,31 +308,12 @@ export function OverviewPage() {
   const { t, locale } = useI18n();
   const { data, error, isPending, isFetching, dataUpdatedAt, refetch } = useDashboardQuery(POLL_MS);
   const [filter, setFilter] = useState<Filter>(null);
-  const [sort, setSort] = useState<Sort>("status");
+  const [sort, setSort] = useState<MonitorSort>("status");
   const [incidentView, setIncidentView] = useState<"ongoing" | "resolved">("ongoing");
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
 
-  // "/" focuses the search box from anywhere on the page, unless the user is
-  // already typing in a field (the same convention as the monitors page).
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      )
-        return;
-      event.preventDefault();
-      searchRef.current?.focus();
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, []);
+  useSearchShortcut(searchRef);
 
   const tiles = useMemo(() => {
     return (data?.monitors ?? [])
@@ -390,11 +370,13 @@ export function OverviewPage() {
         `${tile.card.name} ${tile.card.target} ${(tile.card.tags ?? []).join(" ")}`.toLowerCase().includes(needle),
     );
     if (sort === "status") return filtered;
-    return [...filtered].sort((a, b) => {
-      if (sort === "uptime") return a.card.uptime24h - b.card.uptime24h || a.card.name.localeCompare(b.card.name);
-      if (sort === "latency") return (a.card.avgLatency24h ?? Infinity) - (b.card.avgLatency24h ?? Infinity);
-      return a.card.name.localeCompare(b.card.name);
-    });
+    return [...filtered].sort((a, b) =>
+      compareMonitors(
+        sort,
+        { name: a.card.name, uptime24h: a.card.uptime24h, avgLatency24h: a.card.avgLatency24h, status: a.status },
+        { name: b.card.name, uptime24h: b.card.uptime24h, avgLatency24h: b.card.avgLatency24h, status: b.status },
+      ),
+    );
   }, [tiles, filter, sort, search]);
 
   const activeFilters: ActiveFilter[] = [
@@ -523,36 +505,14 @@ export function OverviewPage() {
                 <Chip className="num">{visibleTiles.length}</Chip>
               </h2>
               <div className="flex flex-wrap items-center gap-3">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    ref={searchRef}
-                    className="h-8 w-52 pl-8"
-                    placeholder={t("monitors.searchPlaceholder")}
-                    aria-label={t("action.search")}
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                  />
-                  <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border border-border px-1 text-[10px] text-muted-foreground">
-                    /
-                  </kbd>
-                </div>
-                <div className="flex items-center gap-2">
-                  <label htmlFor="overview-sort" className="text-xs text-muted-foreground">
-                    {t("overview.sortBy")}
-                  </label>
-                  <Select value={sort} onValueChange={(value) => setSort(value as Sort)}>
-                    <SelectTrigger id="overview-sort" size="sm" className="w-36" aria-label={t("overview.sortBy")}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="status">{t("monitors.filterStatus")}</SelectItem>
-                      <SelectItem value="uptime">{t("monitors.uptime")}</SelectItem>
-                      <SelectItem value="latency">{t("monitors.latency")}</SelectItem>
-                      <SelectItem value="name">{t("monitors.name")}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+                <SearchInput
+                  value={search}
+                  onChange={setSearch}
+                  placeholder={t("monitors.searchPlaceholder")}
+                  inputRef={searchRef}
+                  className="w-52"
+                />
+                <MonitorSortSelect value={sort} onChange={setSort} />
                 <RouteLink
                   route={{ name: "monitors" }}
                   className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"

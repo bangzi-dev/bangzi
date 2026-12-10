@@ -2,18 +2,9 @@ import { Pencil, Pin, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Panel } from "@/components/panel";
 import { EmptyBlock, ErrorBlock, LoadingBlock } from "@/components/states";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/confirm-dialog";
 import { CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
@@ -30,7 +21,7 @@ import {
   FieldError as FieldErrorMessage,
   FieldLabel,
 } from "@/components/ui/field";
-import { DiscardChangesDialog, useDirtyClose } from "@/components/dirty-close-dialog";
+import { DiscardChangesDialog, useDirtyForm } from "@/components/dirty-close-dialog";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -173,22 +164,16 @@ export function AnnouncementsPanel({ pageId }: { pageId: number }) {
         />
       ) : null}
 
-      <AlertDialog open={deleting !== undefined} onOpenChange={(open) => !open && setDeleting(undefined)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("announcements.deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("announcements.deleteConfirm", { name: deleting?.title ?? "" })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={busy} onClick={() => deleting && void remove(deleting)}>
-              {t("action.delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmActionDialog
+        open={deleting !== undefined}
+        onCancel={() => setDeleting(undefined)}
+        title={t("announcements.deleteTitle")}
+        description={t("announcements.deleteConfirm", { name: deleting?.title ?? "" })}
+        confirmLabel={t("action.delete")}
+        destructive
+        busy={busy}
+        onConfirm={() => deleting && void remove(deleting)}
+      />
     </Panel>
   );
 }
@@ -220,12 +205,8 @@ function AnnouncementDialog({
   );
   const [busy, setBusy] = useState(false);
   const [titleError, setTitleError] = useState(false);
-  const [initialForm] = useState(() => JSON.stringify(form));
-  const dirty = JSON.stringify(form) !== initialForm;
-  const dirtyClose = useDirtyClose(dirty, () => onOpenChange(false));
-  const requestClose = () => {
-    if (!busy) dirtyClose.requestClose();
-  };
+  const dirtyForm = useDirtyForm(form, busy, () => onOpenChange(false));
+  const requestClose = dirtyForm.requestClose;
 
   const save = async () => {
     if (form.title.trim() === "") {
@@ -337,9 +318,9 @@ function AnnouncementDialog({
         </DialogContent>
       </Dialog>
       <DiscardChangesDialog
-        open={dirtyClose.confirmOpen}
-        onConfirm={dirtyClose.confirmDiscard}
-        onCancel={dirtyClose.cancelDiscard}
+        open={dirtyForm.confirmOpen}
+        onConfirm={dirtyForm.confirmDiscard}
+        onCancel={dirtyForm.cancelDiscard}
       />
     </>
   );

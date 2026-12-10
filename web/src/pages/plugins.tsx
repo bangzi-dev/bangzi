@@ -1,21 +1,12 @@
 import { Download, ExternalLink, LoaderCircle, RotateCcw, Search, Trash2, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Chip } from "@/components/chip";
 import { MarketError } from "@/components/market-error";
 import { PluginIcon } from "@/components/plugin-icon";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { Panel } from "@/components/panel";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -39,12 +30,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { invalidatePluginQueries, useMarketQuery, usePluginQuery, usePluginsQuery } from "@/lib/queries/plugins";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
-import { pluginKindLabel } from "@/lib/kind-label";
+import { PLUGIN_KINDS, pluginKindLabel } from "@/lib/kind-label";
 import { PluginKindIcon } from "@/components/kind-icon";
 import { toast } from "sonner";
 import { DANGER_ACTION } from "@/lib/styles";
 
-const KINDS = ["notifier", "check", "theme"] as const;
 const ALL_KINDS = "all";
 
 type Translate = (key: TranslationKey, params?: Record<string, string | number>) => string;
@@ -80,6 +70,19 @@ function PermissionList({ permissions }: { permissions: string[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Action content with its in-flight state: spinner + progress label while
+ * busy, the idle icon+label otherwise. One rendering for row buttons and
+ * confirmation dialogs alike, so the busy state cannot drift between them. */
+function BusyLabel({ busy, busyText, children }: { busy: boolean; busyText: string; children: ReactNode }) {
+  if (!busy) return <>{children}</>;
+  return (
+    <>
+      <LoaderCircle className="animate-spin" />
+      {busyText}
+    </>
   );
 }
 
@@ -266,26 +269,18 @@ function DetailDialog({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <AlertDialog open={confirmRollback} onOpenChange={(open) => !open && setConfirmRollback(false)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("action.rollback")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("plugins.rollbackQuestion")}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={busy}
-              onClick={() => {
-                setConfirmRollback(false);
-                void run(() => api.rollbackPlugin(pluginId ?? ""), "plugins.rolledBack");
-              }}
-            >
-              {t("action.rollback")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmActionDialog
+        open={confirmRollback}
+        onCancel={() => setConfirmRollback(false)}
+        title={t("action.rollback")}
+        description={t("plugins.rollbackQuestion")}
+        confirmLabel={t("action.rollback")}
+        busy={busy}
+        onConfirm={() => {
+          setConfirmRollback(false);
+          void run(() => api.rollbackPlugin(pluginId ?? ""), "plugins.rolledBack");
+        }}
+      />
     </>
   );
 }
@@ -546,7 +541,7 @@ export function PluginsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={ALL_KINDS}>{t("plugins.allKinds")}</SelectItem>
-                  {KINDS.map((option) => (
+                  {PLUGIN_KINDS.map((option) => (
                     <SelectItem key={option} value={option}>
                       <span className="flex items-center gap-2">
                         <PluginKindIcon kind={option} />
@@ -663,29 +658,17 @@ export function PluginsPage() {
                                 disabled={busyKey !== null}
                                 onClick={() => setUpgrading(entry)}
                               >
-                                <Download />
-                                {busyKey === `upgrade:${entry.id}` ? (
-                                  <>
-                                    <LoaderCircle className="animate-spin" />
-                                    {t("plugins.upgrading")}
-                                  </>
-                                ) : (
-                                  t("action.upgrade")
-                                )}
+                                <BusyLabel busy={busyKey === `upgrade:${entry.id}`} busyText={t("plugins.upgrading")}>
+                                  <Download />
+                                  {t("action.upgrade")}
+                                </BusyLabel>
                               </Button>
                             ) : entry.installedVersion ? null : (
                               <Button size="sm" disabled={busyKey !== null} onClick={() => setInstalling(entry)}>
-                                {busyKey === `install:${entry.id}` ? (
-                                  <>
-                                    <LoaderCircle className="animate-spin" />
-                                    {t("plugins.installing")}
-                                  </>
-                                ) : (
-                                  <>
-                                    <Download />
-                                    {t("action.install")}
-                                  </>
-                                )}
+                                <BusyLabel busy={busyKey === `install:${entry.id}`} busyText={t("plugins.installing")}>
+                                  <Download />
+                                  {t("action.install")}
+                                </BusyLabel>
                               </Button>
                             )}
                           </div>
@@ -717,83 +700,43 @@ export function PluginsPage() {
         />
       ) : null}
 
-      <AlertDialog open={installing !== null} onOpenChange={(open) => !open && setInstalling(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("plugins.installTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("plugins.installConfirm", { name: entryName(installing), version: installing?.version ?? "" })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {installing ? <EntryPermissions entry={installing} /> : null}
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction disabled={busyKey !== null} onClick={() => installing && void install(installing)}>
-              {installing && busyKey === `install:${installing.id}` ? (
-                <>
-                  <LoaderCircle className="animate-spin" />
-                  {t("plugins.installing")}
-                </>
-              ) : (
-                t("action.install")
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmActionDialog
+        open={installing !== null}
+        onCancel={() => setInstalling(null)}
+        title={t("plugins.installTitle")}
+        description={t("plugins.installConfirm", { name: entryName(installing), version: installing?.version ?? "" })}
+        confirmLabel={t("action.install")}
+        busy={busyKey !== null}
+        busyLabel={t("plugins.installing")}
+        onConfirm={() => installing && void install(installing)}
+      >
+        {installing ? <EntryPermissions entry={installing} /> : null}
+      </ConfirmActionDialog>
 
-      <AlertDialog open={upgrading !== null} onOpenChange={(open) => !open && setUpgrading(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("action.upgrade")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("plugins.upgradeConfirm", { name: entryName(upgrading), version: upgrading?.version ?? "" })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {upgrading ? <EntryPermissions entry={upgrading} /> : null}
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction disabled={busyKey !== null} onClick={() => upgrading && void upgrade(upgrading)}>
-              {upgrading && busyKey === `upgrade:${upgrading.id}` ? (
-                <>
-                  <LoaderCircle className="animate-spin" />
-                  {t("plugins.upgrading")}
-                </>
-              ) : (
-                t("action.upgrade")
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmActionDialog
+        open={upgrading !== null}
+        onCancel={() => setUpgrading(null)}
+        title={t("action.upgrade")}
+        description={t("plugins.upgradeConfirm", { name: entryName(upgrading), version: upgrading?.version ?? "" })}
+        confirmLabel={t("action.upgrade")}
+        busy={busyKey !== null}
+        busyLabel={t("plugins.upgrading")}
+        onConfirm={() => upgrading && void upgrade(upgrading)}
+      >
+        {upgrading ? <EntryPermissions entry={upgrading} /> : null}
+      </ConfirmActionDialog>
 
-      <AlertDialog open={uninstalling !== null} onOpenChange={(open) => !open && setUninstalling(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("plugins.uninstallTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("plugins.uninstallConfirm", { name: uninstalling?.id ?? "" })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={busyKey !== null}
-              onClick={() => uninstalling && void uninstall(uninstalling)}
-            >
-              {uninstalling && busyKey === `uninstall:${uninstalling.id}` ? (
-                <>
-                  <LoaderCircle className="animate-spin" />
-                  {t("plugins.uninstalling")}
-                </>
-              ) : (
-                t("action.uninstall")
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmActionDialog
+        open={uninstalling !== null}
+        onCancel={() => setUninstalling(null)}
+        title={t("plugins.uninstallTitle")}
+        description={t("plugins.uninstallConfirm", { name: uninstalling?.id ?? "" })}
+        confirmLabel={t("action.uninstall")}
+        destructive
+        busy={busyKey !== null}
+        busyLabel={t("plugins.uninstalling")}
+        onConfirm={() => uninstalling && void uninstall(uninstalling)}
+      />
     </>
   );
 }

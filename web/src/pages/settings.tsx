@@ -1,7 +1,5 @@
 import {
   Bug,
-  Check,
-  Copy,
   Database,
   ExternalLink,
   GitFork,
@@ -14,7 +12,6 @@ import {
   Tag,
   Ticket,
   Trash2,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -31,17 +28,8 @@ import { listTimeZones } from "@/lib/timezones";
 import { isHttpUrl, parseBoundedInteger } from "@/lib/form-validation";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { Panel } from "@/components/panel";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/confirm-dialog";
 import { CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -62,6 +50,7 @@ import {
 } from "@/lib/queries/settings";
 import { useStatusPagesQuery } from "@/lib/queries/status-pages";
 import { useI18n } from "@/lib/use-i18n";
+import { SecretReveal } from "@/components/secret-reveal";
 import { errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
 import { DANGER_ACTION } from "@/lib/styles";
@@ -95,11 +84,9 @@ export function SettingsPage() {
   const [probeName, setProbeName] = useState("");
   const [probeLocation, setProbeLocation] = useState("");
   const [token, setToken] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [deletingProbe, setDeletingProbe] = useState<Probe | null>(null);
   const [newTokenName, setNewTokenName] = useState("");
   const [apiToken, setAPIToken] = useState<string | null>(null);
-  const [apiTokenCopied, setAPITokenCopied] = useState(false);
   const [deletingToken, setDeletingToken] = useState<APIToken | null>(null);
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [probeBusy, setProbeBusy] = useState(false);
@@ -249,30 +236,6 @@ export function SettingsPage() {
   const requestRefresh = () => {
     if (dirty) setRefreshConfirmOpen(true);
     else void refreshSettings();
-  };
-
-  const copyAPIToken = async () => {
-    if (!apiToken) return;
-    try {
-      await navigator.clipboard.writeText(apiToken);
-      toast(t("action.copied"));
-      setAPITokenCopied(true);
-      window.setTimeout(() => setAPITokenCopied(false), 1600);
-    } catch (cause) {
-      toast.error(errorMessage(cause));
-    }
-  };
-
-  const copyToken = async () => {
-    if (!token) return;
-    try {
-      await navigator.clipboard.writeText(token);
-      toast(t("action.copied"));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch (cause) {
-      toast.error(errorMessage(cause));
-    }
   };
 
   const sections: Array<{ id: string; label: string; icon: LucideIcon }> = [
@@ -599,27 +562,12 @@ export function SettingsPage() {
                   {probes.isPending ? <LoadingBlock rows={2} /> : null}
 
                   {token ? (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-degraded-soft px-3.5 py-2.5 ring-1 ring-degraded/25">
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium text-degraded">{t("settings.probeToken")}</p>
-                        <p className="font-mono text-xs break-all">{token}</p>
-                        <p className="text-xs text-muted-foreground">{t("settings.probeTokenHint")}</p>
-                      </div>
-                      <div className="flex gap-2">
-                        <Button variant="outline" size="sm" onClick={() => void copyToken()}>
-                          {copied ? <Check /> : <Copy />}
-                          {t("action.copy")}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setToken(null)}
-                          aria-label={t("settings.tokenDismiss")}
-                        >
-                          <X />
-                        </Button>
-                      </div>
-                    </div>
+                    <SecretReveal
+                      title={t("settings.probeToken")}
+                      hint={t("settings.probeTokenHint")}
+                      value={token}
+                      onDismiss={() => setToken(null)}
+                    />
                   ) : null}
 
                   <form className="flex flex-wrap items-end gap-2" onSubmit={createProbe}>
@@ -713,27 +661,12 @@ export function SettingsPage() {
                   {tokens.isPending ? <LoadingBlock rows={2} /> : null}
 
                   {apiToken ? (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-degraded-soft px-3.5 py-2.5 ring-1 ring-degraded/25">
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium text-degraded">{t("settings.apiToken")}</p>
-                        <p className="font-mono text-xs break-all">{apiToken}</p>
-                        <p className="text-xs text-muted-foreground">{t("settings.apiTokenHint")}</p>
-                      </div>
-                      <div className="flex gap-2">
-                        <Button variant="outline" size="sm" onClick={() => void copyAPIToken()}>
-                          {apiTokenCopied ? <Check /> : <Copy />}
-                          {t("action.copy")}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setAPIToken(null)}
-                          aria-label={t("settings.tokenDismiss")}
-                        >
-                          <X />
-                        </Button>
-                      </div>
-                    </div>
+                    <SecretReveal
+                      title={t("settings.apiToken")}
+                      hint={t("settings.apiTokenHint")}
+                      value={apiToken}
+                      onDismiss={() => setAPIToken(null)}
+                    />
                   ) : null}
 
                   <form className="flex flex-wrap items-end gap-2" onSubmit={createAPIToken}>
@@ -834,47 +767,27 @@ export function SettingsPage() {
         </div>
       ) : null}
 
-      <AlertDialog open={deletingProbe !== null} onOpenChange={(open) => !open && setDeletingProbe(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("action.remove")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("settings.probeDeleteConfirm", { name: deletingProbe?.name ?? "" })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={probeBusy}
-              onClick={() => deletingProbe && void removeProbe(deletingProbe)}
-            >
-              {t("action.remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmActionDialog
+        open={deletingProbe !== null}
+        onCancel={() => setDeletingProbe(null)}
+        title={t("action.remove")}
+        description={t("settings.probeDeleteConfirm", { name: deletingProbe?.name ?? "" })}
+        confirmLabel={t("action.remove")}
+        destructive
+        busy={probeBusy}
+        onConfirm={() => deletingProbe && void removeProbe(deletingProbe)}
+      />
 
-      <AlertDialog open={deletingToken !== null} onOpenChange={(open) => !open && setDeletingToken(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("action.remove")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("settings.tokenDeletePrompt")} {deletingToken?.name ?? ""}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={tokenBusy}
-              onClick={() => deletingToken && void removeToken(deletingToken)}
-            >
-              {t("action.remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmActionDialog
+        open={deletingToken !== null}
+        onCancel={() => setDeletingToken(null)}
+        title={t("action.remove")}
+        description={`${t("settings.tokenDeletePrompt")} ${deletingToken?.name ?? ""}`}
+        confirmLabel={t("action.remove")}
+        destructive
+        busy={tokenBusy}
+        onConfirm={() => deletingToken && void removeToken(deletingToken)}
+      />
     </>
   );
 }

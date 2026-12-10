@@ -1,7 +1,7 @@
 import type { StatusPage, StatusPageInput } from "./types";
 
 /** Radix Select reserves the empty string, so "nothing chosen" needs its own value. */
-export const NONE = "none";
+export const NONE = "__none__";
 
 /** The shape a page is created with before anything is configured. */
 export function emptyStatusPageInput(): StatusPageInput {

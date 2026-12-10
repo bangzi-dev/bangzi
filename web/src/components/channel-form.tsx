@@ -1,5 +1,5 @@
 import { Plus, Send, X } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   Field,
   FieldLabel,
@@ -7,7 +7,8 @@ import {
   FieldContent,
   FieldError as FieldErrorMessage,
 } from "@/components/ui/field";
-import { DiscardChangesDialog, useDirtyClose } from "@/components/dirty-close-dialog";
+import { DiscardChangesDialog, useDirtyForm } from "@/components/dirty-close-dialog";
+import { usePluginConfigForm } from "@/lib/use-plugin-config-form";
 import { PluginPicker } from "@/components/plugin-picker";
 import { SchemaForm } from "@/components/schema-form";
 import { ErrorBlock, LoadingBlock } from "@/components/states";
@@ -26,14 +27,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { validateHeaderRows } from "@/lib/form-validation";
-import {
-  buildConfig,
-  fieldsFromSchema,
-  validateFields,
-  valuesFromConfig,
-  type FieldError,
-  type FormValues,
-} from "@/lib/schema-form";
+import { NO_PLUGIN } from "@/lib/kind-label";
 import { localizeSchema } from "@/lib/plugin-i18n";
 import type { Channel, ChannelInput, ChannelType } from "@/lib/types";
 import { usePluginQuery, usePluginsQuery } from "@/lib/queries/plugins";
@@ -43,8 +37,6 @@ import { toast } from "sonner";
 import { DANGER_ACTION } from "@/lib/styles";
 
 const METHODS = ["POST", "PUT", "PATCH", "GET"];
-// Radix Select reserves the empty string, so "nothing chosen" needs its own sentinel value.
-const NO_PLUGIN = "none";
 
 type HeaderRow = { key: string; value: string };
 
@@ -73,45 +65,38 @@ export function ChannelForm({
   const [method, setMethod] = useState(String(channel?.config.method ?? "POST"));
   const [headers, setHeaders] = useState<HeaderRow[]>(toHeaderRows(channel?.config.headers));
   const [bodyTemplate, setBodyTemplate] = useState(String(channel?.config.bodyTemplate ?? ""));
-  const [pluginValues, setPluginValues] = useState<FormValues>({});
-  const [pluginErrors, setPluginErrors] = useState<Record<string, FieldError>>({});
   const [error, setError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [pluginRequiredError, setPluginRequiredError] = useState(false);
-  const [pluginBaseline, setPluginBaseline] = useState<string | null>(null);
-  const [mainBaseline] = useState(() =>
-    JSON.stringify({ name, type, pluginId, enabled, url, method, headers, bodyTemplate }),
-  );
 
   const plugins = usePluginsQuery();
   const notifiers = (plugins.data ?? []).filter((plugin) => plugin.kind === "notifier" && plugin.enabled);
   const pluginDetail = usePluginQuery(type === "plugin" && pluginId !== NO_PLUGIN ? pluginId : null);
 
-  const schema =
-    type === "plugin" ? (pluginDetail.data?.configSchema ?? pluginDetail.data?.manifest.configSchema) : undefined;
   // The plugin's own table localizes the form labels; the path that did not
   // change is why an untranslated plugin renders exactly as before.
-  const fields = useMemo(
-    () => fieldsFromSchema(localizeSchema(schema, pluginDetail.data?.manifest.i18n, locale), channel?.secrets),
-    [schema, pluginDetail.data, locale, channel?.secrets],
+  const schema = useMemo(
+    () =>
+      type === "plugin"
+        ? localizeSchema(
+            pluginDetail.data?.configSchema ?? pluginDetail.data?.manifest.configSchema,
+            pluginDetail.data?.manifest.i18n,
+            locale,
+          )
+        : undefined,
+    [type, pluginDetail.data, locale],
   );
-
-  useEffect(() => {
-    const values = valuesFromConfig(fields, channel?.config);
-    setPluginValues(values);
-    setPluginBaseline(JSON.stringify(values));
-    setPluginErrors({});
-  }, [fields, channel]);
+  const pluginForm = usePluginConfigForm(schema, channel?.config, channel?.secrets);
 
   const headerValidation = useMemo(() => validateHeaderRows(headers), [headers]);
-  const currentMain = JSON.stringify({ name, type, pluginId, enabled, url, method, headers, bodyTemplate });
-  const dirty =
-    currentMain !== mainBaseline || (pluginBaseline !== null && JSON.stringify(pluginValues) !== pluginBaseline);
-  const dirtyClose = useDirtyClose(dirty, () => onOpenChange(false));
-  const requestClose = () => {
-    if (!submitting) dirtyClose.requestClose();
-  };
+  const dirtyForm = useDirtyForm(
+    { name, type, pluginId, enabled, url, method, headers, bodyTemplate },
+    submitting,
+    () => onOpenChange(false),
+    pluginForm.configDirty,
+  );
+  const requestClose = dirtyForm.requestClose;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -121,9 +106,7 @@ export function ChannelForm({
     }
     setPluginRequiredError(false);
     if (type === "webhook" && !headerValidation.isValid) return;
-    const errors = type === "plugin" ? validateFields(fields, pluginValues) : {};
-    setPluginErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    if (type === "plugin" && !pluginForm.validate()) return;
 
     const config =
       type === "webhook"
@@ -135,7 +118,7 @@ export function ChannelForm({
             ),
             bodyTemplate,
           }
-        : { ...channel?.config, ...buildConfig(fields, pluginValues) };
+        : { ...channel?.config, ...pluginForm.build() };
 
     const input: ChannelInput = {
       name,
@@ -359,11 +342,11 @@ export function ChannelForm({
                         <ErrorBlock error={pluginDetail.error} onRetry={() => void pluginDetail.refetch()} />
                       ) : (
                         <SchemaForm
-                          fields={fields}
-                          values={pluginValues}
-                          errors={pluginErrors}
+                          fields={pluginForm.fields}
+                          values={pluginForm.values}
+                          errors={pluginForm.errors}
                           idPrefix="channel-config"
-                          onChange={(path, value) => setPluginValues((current) => ({ ...current, [path]: value }))}
+                          onChange={pluginForm.onChange}
                         />
                       )}
                     </>
@@ -419,9 +402,9 @@ export function ChannelForm({
         </DialogContent>
       </Dialog>
       <DiscardChangesDialog
-        open={dirtyClose.confirmOpen}
-        onConfirm={dirtyClose.confirmDiscard}
-        onCancel={dirtyClose.cancelDiscard}
+        open={dirtyForm.confirmOpen}
+        onConfirm={dirtyForm.confirmDiscard}
+        onCancel={dirtyForm.cancelDiscard}
       />
     </>
   );

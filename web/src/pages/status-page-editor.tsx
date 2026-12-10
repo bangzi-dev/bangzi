@@ -19,7 +19,7 @@ import { ArrowDown, ArrowUp, ExternalLink, GripVertical, Palette, Plus, Save, Tr
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { AnnouncementsPanel } from "@/components/announcements-panel";
 import { ProviderIcon, providerLabel } from "@/components/provider-icon";
-import { PluginIcon } from "@/components/plugin-icon";
+import { PluginOptionLabel } from "@/components/plugin-picker";
 import { Panel } from "@/components/panel";
 import { ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -485,15 +485,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                   >
                     <SelectTrigger id="page-theme">
                       {form.themeId && selectedTheme ? (
-                        <span className="flex min-w-0 items-center gap-2">
-                          <PluginIcon
-                            size="xs"
-                            kind={selectedTheme.kind}
-                            src={api.pluginIconURL(selectedTheme.id, selectedTheme.version)}
-                          />
-                          <span className="truncate">{selectedTheme.id}</span>
-                          <span className="num shrink-0 text-xs text-muted-foreground">v{selectedTheme.version}</span>
-                        </span>
+                        <PluginOptionLabel plugin={selectedTheme} />
                       ) : form.themeId ? (
                         <span className="truncate">{form.themeId}</span>
                       ) : (
@@ -516,15 +508,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                       </SelectItem>
                       {themes.map((plugin) => (
                         <SelectItem key={plugin.id} value={plugin.id}>
-                          <span className="flex items-center gap-2">
-                            <PluginIcon
-                              size="xs"
-                              kind={plugin.kind}
-                              src={api.pluginIconURL(plugin.id, plugin.version)}
-                            />
-                            <span className="flex-1 truncate">{plugin.id}</span>
-                            <span className="num text-xs text-muted-foreground">v{plugin.version}</span>
-                          </span>
+                          <PluginOptionLabel plugin={plugin} className="flex-1" />
                         </SelectItem>
                       ))}
                     </SelectContent>

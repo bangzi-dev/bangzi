@@ -33,15 +33,16 @@ import {
   formatTime,
 } from "@/lib/format";
 import { RouteLink } from "@/components/route-link";
-import { aggregateStatus, type Status } from "@/lib/status";
+import { aggregateStatus, upForSeconds } from "@/lib/status";
 import { monitorKindLabel } from "@/lib/kind-label";
 import { KindIcon } from "@/components/kind-icon";
-import type { AvailabilityRow, CheckPhases, MonitorState, TimeRange } from "@/lib/types";
+import type { AvailabilityRow, CheckPhases, TimeRange } from "@/lib/types";
 import { useI18n } from "@/lib/use-i18n";
 import { useQueryClient } from "@tanstack/react-query";
 import { useDashboardQuery } from "@/lib/queries/dashboard";
 import {
   invalidateMonitorQueries,
+  MONITOR_POLL_MS,
   useMonitorAvailabilityQuery,
   useMonitorIncidentsQuery,
   useMonitorQuery,
@@ -51,7 +52,6 @@ import { useProbesQuery } from "@/lib/queries/settings";
 import { cn, errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
 
-const POLL_MS = 20000;
 // Radix Select reserves the empty string, so "no filter" needs its own sentinel value.
 const ALL_LOCATIONS = "all";
 const RANGE_LABELS: Record<TimeRange, "hour" | "day" | "week" | "month"> = {
@@ -119,17 +119,6 @@ function Stat({ label, value, numeric = false }: { label: string; value: string;
   );
 }
 
-// The streak is only meaningful while every location is up, and it is as long
-// as the location that came back last.
-function upForSeconds(states: MonitorState[], status: Status, now: number): number | undefined {
-  if (status !== "up" || states.length === 0) return undefined;
-  const since = states.map((state) => state.upSince);
-  if (since.some((value) => value === undefined)) return undefined;
-  const latest = Math.max(...since.map((value) => Date.parse(value as string)));
-  if (Number.isNaN(latest)) return undefined;
-  return (now - latest) / 1000;
-}
-
 function dayStart(value: string, addDay: boolean): string | undefined {
   if (value === "") return undefined;
   const [year, month, day] = value.split("-").map(Number);
@@ -159,9 +148,9 @@ export function MonitorDetailPage({ id }: { id: number }) {
   const monitorQuery = useMonitorQuery(id);
   const dashboard = useDashboardQuery();
   const probesQuery = useProbesQuery();
-  const results = useMonitorResultsQuery(id, selectedProbe, range, POLL_MS);
+  const results = useMonitorResultsQuery(id, selectedProbe, range, MONITOR_POLL_MS);
   const incidents = useMonitorIncidentsQuery(id);
-  const availability = useMonitorAvailabilityQuery(id, selectedProbe, appliedRange, POLL_MS);
+  const availability = useMonitorAvailabilityQuery(id, selectedProbe, appliedRange, MONITOR_POLL_MS);
   const detailError = monitorQuery.error ?? dashboard.error ?? probesQuery.error;
   const refetchDetail = () => {
     void monitorQuery.refetch();
