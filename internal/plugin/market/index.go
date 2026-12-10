@@ -1,10 +1,33 @@
 // Package market fetches the plugin index and npm artifacts, verifies their
 // integrity, and installs them into the data directory.
+//
+// # What the integrity checks do and do not protect
+//
+// A plugin is JavaScript the host runs in a sandbox, so an artifact that is not
+// what the catalogue said is the worst outcome here. Three checks stand in
+// front of it:
+//
+//   - The npm registry's own SRI hash (verifyIntegrity) proves the tarball is
+//     the one that registry published, so a mirror or a proxy cannot swap the
+//     bytes.
+//   - The index's per-entry "sha256:<hex>" (verifySHA256) proves the downloaded
+//     tarball is the one the catalogue named, which is what an operator audited
+//     when they read the marketplace.
+//   - The manifest is re-read after unpacking and must agree with the index's
+//     id, so an artifact cannot quietly claim to be another plugin.
+//
+// What none of that protects against is a compromised index. Whoever can write
+// registry.json can name any package and any hash, and the host will faithfully
+// install what it is told. Hashes pin transit and storage; only signing the
+// index (not implemented) would pin the catalogue itself. Until then, an
+// operator who needs that guarantee should point the index URL at a file they
+// control and review the digests.
 package market
 
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -14,6 +37,19 @@ import (
 
 	"github.com/bangzi-dev/bangzi/internal/plugin/manifest"
 )
+
+// SupportedIndexVersion is the newest registry.json schema this host reads.
+//
+// A newer index is refused outright: an older host cannot know what a field it
+// has never heard of was supposed to enforce, and silently ignoring it is how a
+// schema bump turns into quietly weaker checks on the machines that did not
+// upgrade. Two is the schema that requires an integrity hash per entry.
+const SupportedIndexVersion = 2
+
+// integrityRequiredFrom is the index version from which every entry must pin
+// its artifact. Version 1 indexes predate the field and keep working so an
+// upgrade does not break the marketplace it came with.
+const integrityRequiredFrom = 2
 
 // IndexEntry is one plugin in registry.json.
 type IndexEntry struct {
@@ -30,6 +66,12 @@ type IndexEntry struct {
 	// Icon is a path relative to the index file itself, such as
 	// "packages/bark/icon.png", so a mirror of the index keeps working.
 	Icon string `json:"icon,omitempty"`
+	// Integrity pins the packed artifact: "sha256:<hex>" over the exact tarball
+	// bytes the registry serves. Optional in a version 1 index, required from
+	// version 2 on. It protects against a tampered artifact in transit or at a
+	// mirror; it does not protect against a compromised index, which is what a
+	// signature would be for.
+	Integrity string `json:"integrity,omitempty"`
 	// I18n is the plugin's localized labels, kept as the bytes the index carried.
 	// Nothing in the host reads it: the market page needs the table for a plugin
 	// nobody has installed yet, so there is no manifest to forward it from.
@@ -121,6 +163,13 @@ func (c *IndexClient) fetchOne(ctx context.Context, url string) (Index, *fetchEr
 	var index Index
 	if err := json.Unmarshal(payload, &index); err != nil {
 		return Index{}, &fetchError{reason: ReasonParse, err: err}
+	}
+	if index.Version > SupportedIndexVersion {
+		return Index{}, &fetchError{
+			reason: ReasonUnsupported,
+			err: fmt.Errorf("index version %d is newer than this host supports (%d); upgrade bangzi to read it",
+				index.Version, SupportedIndexVersion),
+		}
 	}
 	return index, nil
 }

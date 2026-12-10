@@ -17,6 +17,7 @@ test("maps every server reason onto a copy bucket", () => {
     ["unauthorized", "access_denied"],
     ["forbidden", "access_denied"],
     ["parse", "invalid_index"],
+    ["unsupported", "invalid_index"],
     ["timeout", "unreachable"],
     ["dns", "unreachable"],
     ["refused", "unreachable"],
@@ -50,6 +51,9 @@ test("falls back to the message when the envelope has nothing to branch on", () 
     ["could not load the plugin index (https://cdn.test/i.json: status 502)", "remote_error"],
     ["no plugin index URL is configured", "not_configured"],
     ["database is closed", "unknown"],
+    // A host too old for the index: same bucket as a broken index, because the
+    // operator's next move is the same -- read the message and upgrade or fix.
+    ["index version 3 is newer than this host supports (2); upgrade bangzi to read it", "invalid_index"],
   ];
   for (const [message, group] of cases) {
     expect(classifyMarketError(new ApiError({ message }, 502)).group).toBe(group);

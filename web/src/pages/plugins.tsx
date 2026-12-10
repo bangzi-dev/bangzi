@@ -496,6 +496,14 @@ export function PluginsPage() {
                               {t("plugins.updateAvailable")}
                             </span>
                           ) : null}
+                          {entry.unverified ? (
+                            <span
+                              title={t("plugins.unverifiedHint")}
+                              className="mt-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground ring-1 ring-inset ring-border"
+                            >
+                              {t("plugins.unverified")}
+                            </span>
+                          ) : null}
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="inline-flex items-center gap-1">

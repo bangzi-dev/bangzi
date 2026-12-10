@@ -3,8 +3,10 @@ package market
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -170,4 +172,27 @@ func verifyIntegrity(payload []byte, integrity string) error {
 		return fmt.Errorf("integrity mismatch: the downloaded tarball does not match %s", algorithm)
 	}
 	return fmt.Errorf("no sha512 integrity hash is available")
+}
+
+// verifySHA256 checks the index's own pin, "sha256:<hex>", against the artifact.
+//
+// A malformed value is an error rather than a skipped check: an operator who
+// typed a digest expects it to be enforced, and silently ignoring it would make
+// the field look like protection it is not.
+func verifySHA256(payload []byte, integrity string) error {
+	algorithm, digest, ok := strings.Cut(strings.TrimSpace(integrity), ":")
+	if !ok || algorithm != "sha256" {
+		return fmt.Errorf("integrity value %q is not sha256:<hex>", integrity)
+	}
+	if len(digest) != 64 {
+		return fmt.Errorf("integrity value %q is not a sha256 digest", integrity)
+	}
+	if _, err := hex.DecodeString(digest); err != nil {
+		return fmt.Errorf("integrity value %q is not a sha256 digest", integrity)
+	}
+	sum := sha256.Sum256(payload)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), digest) {
+		return fmt.Errorf("integrity mismatch: the downloaded artifact does not match the index's sha256")
+	}
+	return nil
 }

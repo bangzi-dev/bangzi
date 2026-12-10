@@ -29,6 +29,9 @@ const (
 	ReasonCanceled      Reason = "canceled"
 	ReasonRead          Reason = "read"
 	ReasonParse         Reason = "parse"
+	// ReasonUnsupported is an index whose schema version this host does not know.
+	// It is not a parse failure: the bytes are fine, this binary is too old.
+	ReasonUnsupported Reason = "unsupported"
 	// ReasonRequest is a URL that could not be built or a transport failure
 	// nothing more specific describes.
 	ReasonRequest Reason = "request"

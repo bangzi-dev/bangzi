@@ -171,6 +171,8 @@ export type MarketEntry = {
   iconUrl?: string;
   installedVersion?: string;
   updateAvailable: boolean;
+  /** The index does not pin this artifact with a sha256, so it installed unpinned. */
+  unverified: boolean;
 };
 
 // One address the server tried when it could not load the market index.
