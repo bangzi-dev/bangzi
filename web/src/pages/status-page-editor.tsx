@@ -219,6 +219,20 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                 <Input id="page-rss" value={form.rssTitle} onChange={(event) => update("rssTitle", event.target.value)} />
                 <FieldDescription>{t("statusPageEditor.rssTitleHint")}</FieldDescription>
               </Field>
+              <Field>
+                <FieldLabel htmlFor="page-language">{t("statusPageEditor.language")}</FieldLabel>
+                <Select value={form.language || "auto"} onValueChange={(value) => update("language", value)}>
+                  <SelectTrigger id="page-language">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto">{t("statusPageEditor.languageAuto")}</SelectItem>
+                    <SelectItem value="en">{t("statusPageEditor.languageEn")}</SelectItem>
+                    <SelectItem value="zh">{t("statusPageEditor.languageZh")}</SelectItem>
+                  </SelectContent>
+                </Select>
+                <FieldDescription>{t("statusPageEditor.languageHint")}</FieldDescription>
+              </Field>
             </CardContent>
           </Panel>
         </TabsContent>

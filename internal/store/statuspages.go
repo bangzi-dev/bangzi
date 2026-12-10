@@ -45,6 +45,7 @@ func (s *Store) CreateStatusPage(ctx context.Context, page model.StatusPage) (mo
 			AnalyticsID:           page.AnalyticsID,
 			AnalyticsScriptUrl:    page.AnalyticsScriptURL,
 			RssTitle:              page.RSSTitle,
+			Language:              page.Language,
 			CreatedAt:             fmtTime(page.CreatedAt),
 			UpdatedAt:             fmtTime(page.UpdatedAt),
 		})
@@ -149,6 +150,7 @@ func (s *Store) UpdateStatusPage(ctx context.Context, page model.StatusPage) (mo
 			AnalyticsID:           page.AnalyticsID,
 			AnalyticsScriptUrl:    page.AnalyticsScriptURL,
 			RssTitle:              page.RSSTitle,
+			Language:              page.Language,
 			UpdatedAt:             fmtTime(page.UpdatedAt),
 			ID:                    page.ID,
 		}); err != nil {
@@ -310,6 +312,7 @@ func statusPageFromRow(row dbgen.StatusPage) model.StatusPage {
 		AnalyticsID:           row.AnalyticsID,
 		AnalyticsScriptURL:    row.AnalyticsScriptUrl,
 		RSSTitle:              row.RssTitle,
+		Language:              row.Language,
 		CreatedAt:             parseTime(row.CreatedAt),
 		UpdatedAt:             parseTime(row.UpdatedAt),
 	}

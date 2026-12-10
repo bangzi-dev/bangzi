@@ -230,6 +230,8 @@ export type StatusPage = {
   analyticsId: string;
   analyticsScriptUrl: string;
   rssTitle: string;
+  /** "auto" follows the visitor's Accept-Language header. */
+  language: string;
   hasLogo: boolean;
   /** The public page, "/status/{slug}". */
   url: string;

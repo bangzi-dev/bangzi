@@ -26,8 +26,8 @@ INSERT INTO status_pages (
     published, search_engine_index, password_hash, show_tags, show_powered_by,
     show_certificate_expiry, show_only_last_heartbeat, bar_mode, bar_days, probe_scope,
     auto_refresh_sec, custom_css, analytics_type, analytics_id, analytics_script_url,
-    rss_title, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    rss_title, language, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateStatusPageParams struct {
@@ -55,6 +55,7 @@ type CreateStatusPageParams struct {
 	AnalyticsID           string `json:"analytics_id"`
 	AnalyticsScriptUrl    string `json:"analytics_script_url"`
 	RssTitle              string `json:"rss_title"`
+	Language              string `json:"language"`
 	CreatedAt             string `json:"created_at"`
 	UpdatedAt             string `json:"updated_at"`
 }
@@ -85,6 +86,7 @@ func (q *Queries) CreateStatusPage(ctx context.Context, arg CreateStatusPagePara
 		arg.AnalyticsID,
 		arg.AnalyticsScriptUrl,
 		arg.RssTitle,
+		arg.Language,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -200,7 +202,7 @@ func (q *Queries) DeleteStatusPageMonitorsForPage(ctx context.Context, statusPag
 }
 
 const getStatusPage = `-- name: GetStatusPage :one
-SELECT id, slug, title, description, footer_text, logo, logo_mime, theme_id, color_scheme, published, search_engine_index, password_hash, show_tags, show_powered_by, show_certificate_expiry, show_only_last_heartbeat, bar_mode, bar_days, probe_scope, auto_refresh_sec, custom_css, analytics_type, analytics_id, analytics_script_url, rss_title, created_at, updated_at FROM status_pages WHERE id = ?
+SELECT id, slug, title, description, footer_text, logo, logo_mime, theme_id, color_scheme, published, search_engine_index, password_hash, show_tags, show_powered_by, show_certificate_expiry, show_only_last_heartbeat, bar_mode, bar_days, probe_scope, auto_refresh_sec, custom_css, analytics_type, analytics_id, analytics_script_url, rss_title, created_at, updated_at, language FROM status_pages WHERE id = ?
 `
 
 func (q *Queries) GetStatusPage(ctx context.Context, id int64) (StatusPage, error) {
@@ -234,12 +236,13 @@ func (q *Queries) GetStatusPage(ctx context.Context, id int64) (StatusPage, erro
 		&i.RssTitle,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Language,
 	)
 	return i, err
 }
 
 const getStatusPageByDomain = `-- name: GetStatusPageByDomain :one
-SELECT sp.id, sp.slug, sp.title, sp.description, sp.footer_text, sp.logo, sp.logo_mime, sp.theme_id, sp.color_scheme, sp.published, sp.search_engine_index, sp.password_hash, sp.show_tags, sp.show_powered_by, sp.show_certificate_expiry, sp.show_only_last_heartbeat, sp.bar_mode, sp.bar_days, sp.probe_scope, sp.auto_refresh_sec, sp.custom_css, sp.analytics_type, sp.analytics_id, sp.analytics_script_url, sp.rss_title, sp.created_at, sp.updated_at FROM status_pages sp
+SELECT sp.id, sp.slug, sp.title, sp.description, sp.footer_text, sp.logo, sp.logo_mime, sp.theme_id, sp.color_scheme, sp.published, sp.search_engine_index, sp.password_hash, sp.show_tags, sp.show_powered_by, sp.show_certificate_expiry, sp.show_only_last_heartbeat, sp.bar_mode, sp.bar_days, sp.probe_scope, sp.auto_refresh_sec, sp.custom_css, sp.analytics_type, sp.analytics_id, sp.analytics_script_url, sp.rss_title, sp.created_at, sp.updated_at, sp.language FROM status_pages sp
 JOIN status_page_domains d ON d.status_page_id = sp.id
 WHERE d.domain = ?
 `
@@ -275,12 +278,13 @@ func (q *Queries) GetStatusPageByDomain(ctx context.Context, domain string) (Sta
 		&i.RssTitle,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Language,
 	)
 	return i, err
 }
 
 const getStatusPageBySlug = `-- name: GetStatusPageBySlug :one
-SELECT id, slug, title, description, footer_text, logo, logo_mime, theme_id, color_scheme, published, search_engine_index, password_hash, show_tags, show_powered_by, show_certificate_expiry, show_only_last_heartbeat, bar_mode, bar_days, probe_scope, auto_refresh_sec, custom_css, analytics_type, analytics_id, analytics_script_url, rss_title, created_at, updated_at FROM status_pages WHERE slug = ?
+SELECT id, slug, title, description, footer_text, logo, logo_mime, theme_id, color_scheme, published, search_engine_index, password_hash, show_tags, show_powered_by, show_certificate_expiry, show_only_last_heartbeat, bar_mode, bar_days, probe_scope, auto_refresh_sec, custom_css, analytics_type, analytics_id, analytics_script_url, rss_title, created_at, updated_at, language FROM status_pages WHERE slug = ?
 `
 
 func (q *Queries) GetStatusPageBySlug(ctx context.Context, slug string) (StatusPage, error) {
@@ -314,6 +318,7 @@ func (q *Queries) GetStatusPageBySlug(ctx context.Context, slug string) (StatusP
 		&i.RssTitle,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Language,
 	)
 	return i, err
 }
@@ -450,7 +455,7 @@ func (q *Queries) ListStatusPageMonitors(ctx context.Context, statusPageID int64
 }
 
 const listStatusPages = `-- name: ListStatusPages :many
-SELECT id, slug, title, description, footer_text, logo, logo_mime, theme_id, color_scheme, published, search_engine_index, password_hash, show_tags, show_powered_by, show_certificate_expiry, show_only_last_heartbeat, bar_mode, bar_days, probe_scope, auto_refresh_sec, custom_css, analytics_type, analytics_id, analytics_script_url, rss_title, created_at, updated_at FROM status_pages ORDER BY id
+SELECT id, slug, title, description, footer_text, logo, logo_mime, theme_id, color_scheme, published, search_engine_index, password_hash, show_tags, show_powered_by, show_certificate_expiry, show_only_last_heartbeat, bar_mode, bar_days, probe_scope, auto_refresh_sec, custom_css, analytics_type, analytics_id, analytics_script_url, rss_title, created_at, updated_at, language FROM status_pages ORDER BY id
 `
 
 func (q *Queries) ListStatusPages(ctx context.Context) ([]StatusPage, error) {
@@ -490,6 +495,7 @@ func (q *Queries) ListStatusPages(ctx context.Context) ([]StatusPage, error) {
 			&i.RssTitle,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Language,
 		); err != nil {
 			return nil, err
 		}
@@ -511,7 +517,7 @@ UPDATE status_pages SET
     password_hash = ?, show_tags = ?, show_powered_by = ?, show_certificate_expiry = ?,
     show_only_last_heartbeat = ?, bar_mode = ?, bar_days = ?, probe_scope = ?,
     auto_refresh_sec = ?, custom_css = ?, analytics_type = ?, analytics_id = ?,
-    analytics_script_url = ?, rss_title = ?, updated_at = ?
+    analytics_script_url = ?, rss_title = ?, language = ?, updated_at = ?
 WHERE id = ?
 `
 
@@ -538,6 +544,7 @@ type UpdateStatusPageParams struct {
 	AnalyticsID           string `json:"analytics_id"`
 	AnalyticsScriptUrl    string `json:"analytics_script_url"`
 	RssTitle              string `json:"rss_title"`
+	Language              string `json:"language"`
 	UpdatedAt             string `json:"updated_at"`
 	ID                    int64  `json:"id"`
 }
@@ -568,6 +575,7 @@ func (q *Queries) UpdateStatusPage(ctx context.Context, arg UpdateStatusPagePara
 		arg.AnalyticsID,
 		arg.AnalyticsScriptUrl,
 		arg.RssTitle,
+		arg.Language,
 		arg.UpdatedAt,
 		arg.ID,
 	)

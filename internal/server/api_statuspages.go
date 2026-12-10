@@ -71,6 +71,7 @@ type statusPageInput struct {
 	AnalyticsID           string                 `json:"analyticsId"`
 	AnalyticsScriptURL    string                 `json:"analyticsScriptUrl"`
 	RSSTitle              string                 `json:"rssTitle"`
+	Language              string                 `json:"language"`
 	Groups                []statusPageGroupInput `json:"groups"`
 	Domains               []string               `json:"domains"`
 }
@@ -111,6 +112,7 @@ type statusPageView struct {
 	AnalyticsID           string                `json:"analyticsId"`
 	AnalyticsScriptURL    string                `json:"analyticsScriptUrl"`
 	RSSTitle              string                `json:"rssTitle"`
+	Language              string                `json:"language"`
 	HasLogo               bool                  `json:"hasLogo"`
 	URL                   string                `json:"url"`
 	Groups                []statusPageGroupView `json:"groups"`
@@ -144,6 +146,7 @@ func toStatusPageView(page model.StatusPage) statusPageView {
 		AnalyticsID:           page.AnalyticsID,
 		AnalyticsScriptURL:    page.AnalyticsScriptURL,
 		RSSTitle:              page.RSSTitle,
+		Language:              page.Language,
 		HasLogo:               len(page.Logo) > 0,
 		URL:                   "/status/" + page.Slug,
 		Domains:               page.Domains,
@@ -372,6 +375,7 @@ func (s *Server) handleDeleteStatusPageLogo(w http.ResponseWriter, r *http.Reque
 // statusPageFromInput validates an input document and turns it into a page.
 // existing carries the stored password hash and logo forward.
 func (s *Server) statusPageFromInput(ctx context.Context, in statusPageInput, existing model.StatusPage) (model.StatusPage, error) {
+	language, languageErr := statuspage.ParseLanguage(in.Language)
 	page := model.StatusPage{
 		Slug:                  strings.ToLower(strings.TrimSpace(in.Slug)),
 		Title:                 strings.TrimSpace(in.Title),
@@ -394,6 +398,7 @@ func (s *Server) statusPageFromInput(ctx context.Context, in statusPageInput, ex
 		AnalyticsID:           strings.TrimSpace(in.AnalyticsID),
 		AnalyticsScriptURL:    strings.TrimSpace(in.AnalyticsScriptURL),
 		RSSTitle:              strings.TrimSpace(in.RSSTitle),
+		Language:              string(language),
 		Logo:                  existing.Logo,
 		LogoMIME:              existing.LogoMIME,
 		PasswordHash:          existing.PasswordHash,
@@ -416,6 +421,8 @@ func (s *Server) statusPageFromInput(ctx context.Context, in statusPageInput, ex
 		return model.StatusPage{}, fmt.Errorf("rssTitle must be 200 characters or fewer")
 	case page.ThemeID != "" && !statuspage.ValidThemeID(page.ThemeID):
 		return model.StatusPage{}, fmt.Errorf("themeId is not a valid theme")
+	case languageErr != nil:
+		return model.StatusPage{}, languageErr
 	}
 
 	switch page.ColorScheme {

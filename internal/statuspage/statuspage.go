@@ -209,7 +209,7 @@ func (r *Renderer) handlePage(w http.ResponseWriter, req *http.Request) {
 
 	entry, cached := r.cache.get(key, now)
 	if !cached {
-		data, err := r.build(req.Context(), page, now, cursor)
+		data, err := r.build(req.Context(), page, now, cursor, req.Header.Get("Accept-Language"))
 		if err != nil {
 			r.fail(w, req, err)
 			return
@@ -249,7 +249,7 @@ func (r *Renderer) handleData(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
-	data, err := r.build(req.Context(), page, now, historyCursor(req, now))
+	data, err := r.build(req.Context(), page, now, historyCursor(req, now), req.Header.Get("Accept-Language"))
 	if err != nil {
 		r.fail(w, req, err)
 		return
@@ -543,7 +543,7 @@ func isNotFound(err error) bool { return errors.Is(err, store.ErrNotFound) }
 
 // build assembles everything one page shows, in a fixed number of queries
 // however many monitors the page carries.
-func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before time.Time) (pageData, error) {
+func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before time.Time, acceptLanguage string) (pageData, error) {
 	cfg, err := settings.Load(ctx, r.store)
 	if err != nil {
 		return pageData{}, err
@@ -655,7 +655,10 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 	}
 
 	snippet, _ := analytics(page)
+	language := resolveLanguage(page.Language, acceptLanguage)
 	data := pageData{
+		Lang:              string(language),
+		translations:      translations{language: language},
 		Title:             page.Title,
 		Analytics:         snippet,
 		Description:       RenderMarkdown(page.Description),
@@ -1173,6 +1176,20 @@ var templateFuncs = template.FuncMap{
 		return fmt.Sprintf("%.2f%%", ratio*100)
 	},
 	"lower": strings.ToLower,
+	// statusKey maps a stored status to its catalog key, so the template prints
+	// a translated word while the CSS class keeps the stored value.
+	"statusKey": func(status string) string {
+		if status == "" {
+			return "statusPending"
+		}
+		return "status" + strings.ToUpper(status[:1]) + status[1:]
+	},
+	"abs": func(n int) int {
+		if n < 0 {
+			return -n
+		}
+		return n
+	},
 	// stamp renders an RFC3339 instant in the timezone of the page. The JSON
 	// feed keeps the machine-readable value; the HTML shows what a reader
 	// would write down.
