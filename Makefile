@@ -74,15 +74,18 @@ probe: embed ## Build the probe binary, which the probe image copies in
 # Same two scanners CI runs in the Vulnerabilities job, so a dependency bump can
 # be checked before it becomes a red pull request. govulncheck is installed on
 # demand at the version the workflow pins.
-GOVULNCHECK ?= go run golang.org/x/vuln/cmd/govulncheck@v1.1.4
+# Pinned, and installed with `go install` into GOPATH/bin so the wrapper script
+# finds the same binary CI runs.
+GOVULNCHECK_VERSION ?= v1.10.0
 # The advisory API is only on the public npm registry, and a workstation pointed
 # at a mirror would otherwise get a 404 instead of an audit. Override with
 # `make audit AUDIT_REGISTRY=` to use whatever bun is already configured with.
 AUDIT_REGISTRY ?= https://registry.npmjs.org
 
 audit: ## Dependency vulnerability scan: go reachability and the frontend lockfile
-	go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
-	BANGZI_AUDIT_REGISTRY=$(AUDIT_REGISTRY) bash .github/scripts/frontend-audit.sh
+	@go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+	@PATH="$$(go env GOPATH)/bin:$$PATH" bash .github/scripts/go-vulncheck.sh -show=traces ./...
+	@BANGZI_AUDIT_REGISTRY=$(AUDIT_REGISTRY) bash .github/scripts/frontend-audit.sh
 
 check: ## Formatting, vet, backend tests, web typecheck and tests
 	@test -z "$$(gofmt -l cmd internal)" || { echo "run: gofmt -w cmd internal"; gofmt -l cmd internal; exit 1; }

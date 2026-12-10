@@ -27,6 +27,8 @@ const REASON_GROUP: Record<string, MarketGroup> = {
   unauthorized: "access_denied",
   forbidden: "access_denied",
   parse: "invalid_index",
+  // The bytes parsed; this host is simply too old for the schema they use.
+  unsupported: "invalid_index",
   timeout: "unreachable",
   dns: "unreachable",
   refused: "unreachable",
@@ -44,7 +46,7 @@ function groupFromMessage(message: string): MarketGroup {
   if (/no plugin index URL is configured/i.test(message)) return "not_configured";
   if (/status 404|not found/i.test(message)) return "not_found";
   if (/status 40[13]/i.test(message)) return "access_denied";
-  if (/parse index/i.test(message)) return "invalid_index";
+  if (/parse index|index version/i.test(message)) return "invalid_index";
   if (/status 5\d\d|status 429/i.test(message)) return "remote_error";
   if (/dial tcp|no such host|connection refused|i\/o timeout|deadline exceeded|context canceled/i.test(message)) {
     return "unreachable";

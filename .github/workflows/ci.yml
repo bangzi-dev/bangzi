@@ -159,6 +159,10 @@ jobs:
       - name: Test the frontend audit script
         run: bash .github/scripts/frontend-audit.test.sh
 
+      # Stubs govulncheck, so the retry rules are checked without the scanner.
+      - name: Test the govulncheck wrapper
+        run: bash .github/scripts/go-vulncheck.test.sh
+
   # The workflows themselves are code: a typo in `needs`, an `inputs` reference
   # on a push event, or a shell slip in a `run:` block otherwise waits for the
   # tag that triggers release.yml. actionlint catches the YAML/expression class
@@ -229,12 +233,18 @@ jobs:
           cache: true
       # Pinned: a scanner upgrade is a change to the gate, and it should arrive
       # as a reviewed commit rather than as "CI started failing on its own".
+      # v1.10.0 matters here: v1.1.4 pins x/tools 0.29, whose SSA builder panics
+      # on Go 1.27's linux standard library, which is why the previous pin had
+      # to be retried to get a green run at all.
       - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
-      # -show=traces is off by default in v1, but a failure is only actionable
-      # with the path that reaches the symbol, so ask for it in the log.
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+      # The wrapper fails on a finding (exit 3) immediately and retries once
+      # when the scanner itself crashes: a crash is not a vulnerability, and a
+      # gate that goes red at random is one people learn to ignore.
+      # -show=traces names the path that reaches the symbol, which is what makes
+      # a finding actionable.
       - name: Scan the Go dependencies this code can reach
-        run: govulncheck -show=traces ./...
+        run: bash .github/scripts/go-vulncheck.sh -show=traces ./...
       # `bun audit` needs the lockfile and the network, not node_modules, so
       # there is no install step here. Exceptions live in
       # .github/bun-audit-ignore and are read by the script.

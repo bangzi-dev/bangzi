@@ -74,6 +74,8 @@ type MarketEntry struct {
 	// to resolve. An installed plugin is localized from its manifest instead, which
 	// is why this one rides on the market entry rather than on PluginView.
 	I18n json.RawMessage `json:"i18n,omitempty"`
+	// Unverified marks an entry the index does not pin with an integrity hash.
+	Unverified bool `json:"unverified"`
 	// IconURL is the index-relative icon resolved against the index origin, or
 	// empty. The raw index path is not passed through, so the origin rule lives
 	// in one place.
@@ -93,6 +95,10 @@ type MarketView struct {
 type InstallResult struct {
 	Plugin      PluginView `json:"plugin"`
 	Permissions []string   `json:"permissions"`
+	// Unverified reports an install from an index that did not pin the artifact
+	// with an integrity hash. The console shows it rather than hiding a weaker
+	// install behind a success toast.
+	Unverified bool `json:"unverified"`
 }
 
 // PluginService is the host-side view of installed plugins.

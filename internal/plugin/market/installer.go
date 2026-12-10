@@ -57,6 +57,10 @@ type Installed struct {
 	Plugin      model.Plugin
 	Manifest    manifest.Manifest
 	Permissions []string
+	// Unverified is true when the index carried no integrity hash, which only a
+	// version 1 index may do. The console shows it, because "installed but not
+	// pinned" is something an operator should know.
+	Unverified bool
 }
 
 // BrowseEntry is an index entry annotated with the local installation state.
@@ -64,6 +68,8 @@ type BrowseEntry struct {
 	IndexEntry
 	InstalledVersion string `json:"installedVersion,omitempty"`
 	UpdateAvailable  bool   `json:"updateAvailable"`
+	// Unverified marks an entry the index does not pin with an integrity hash.
+	Unverified bool `json:"unverified"`
 }
 
 // BrowseResult is the store listing plus the addresses it came from.
@@ -95,7 +101,7 @@ func (i *Installer) Browse(ctx context.Context) (BrowseResult, error) {
 
 	entries := make([]BrowseEntry, 0, len(index.Plugins))
 	for _, entry := range index.Plugins {
-		annotated := BrowseEntry{IndexEntry: entry}
+		annotated := BrowseEntry{IndexEntry: entry, Unverified: entry.Integrity == ""}
 		if version, ok := current[entry.ID]; ok {
 			annotated.InstalledVersion = version
 			annotated.UpdateAvailable = compareVersions(entry.Version, version) > 0
@@ -135,6 +141,21 @@ func (i *Installer) Install(ctx context.Context, id, version string) (Installed,
 	artifact, err := NewNPMClient(i.http, cfg.PluginRegistry).Fetch(ctx, entry.NpmPackage, version)
 	if err != nil {
 		return Installed{}, err
+	}
+
+	// The index's own pin, checked against the bytes that were downloaded. The
+	// npm registry's integrity hash already proves the tarball is the one that
+	// registry published; this proves it is the one the catalogue named, which
+	// is what an operator audited.
+	unverified := false
+	if entry.Integrity == "" {
+		if index.Version >= integrityRequiredFrom {
+			return Installed{}, fmt.Errorf("the index entry for %q carries no integrity hash, which index version %d requires",
+				entry.ID, index.Version)
+		}
+		unverified = true
+	} else if err := verifySHA256(artifact.Tarball, entry.Integrity); err != nil {
+		return Installed{}, fmt.Errorf("plugin %q: %w", entry.ID, err)
 	}
 
 	if _, err := semver.StrictNewVersion(artifact.Version); err != nil {
@@ -191,7 +212,7 @@ func (i *Installer) Install(ctx context.Context, id, version string) (Installed,
 	if err := i.activate(ctx, man, staged, model.PluginSource(entry.Source)); err != nil {
 		return Installed{}, err
 	}
-	return i.installed(ctx, man)
+	return i.installed(ctx, man, unverified)
 }
 
 // Upgrade installs the newest indexed version, keeping the current one for
@@ -254,7 +275,9 @@ func (i *Installer) Rollback(ctx context.Context, id string) (Installed, error) 
 	if err := i.activate(ctx, man, target, existing.Source); err != nil {
 		return Installed{}, err
 	}
-	return i.installed(ctx, man)
+	// A rollback reactivates bytes already on disk, and retention does not keep
+	// the index entry that pinned them, so there is nothing to verify here.
+	return i.installed(ctx, man, false)
 }
 
 // Uninstall removes the active directory and the plugin record. Configuration
@@ -283,12 +306,17 @@ func (i *Installer) RetainedVersions(id string) []string {
 
 // installed reads back the record that activate wrote, so callers report what
 // is stored rather than what they hoped was stored.
-func (i *Installer) installed(ctx context.Context, man manifest.Manifest) (Installed, error) {
+func (i *Installer) installed(ctx context.Context, man manifest.Manifest, unverified bool) (Installed, error) {
 	record, err := i.store.GetPlugin(ctx, man.ID)
 	if err != nil {
 		return Installed{}, fmt.Errorf("read installed plugin: %w", err)
 	}
-	return Installed{Plugin: record, Manifest: man, Permissions: man.Permissions.Network}, nil
+	return Installed{
+		Plugin:      record,
+		Manifest:    man,
+		Permissions: man.Permissions.Network,
+		Unverified:  unverified,
+	}, nil
 }
 
 // activate swaps a staged directory into place, retaining whatever it

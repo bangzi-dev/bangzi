@@ -264,6 +264,7 @@ func (s *PluginService) Browse(ctx context.Context) (server.MarketView, error) {
 			IconURL:          market.IconURL(result.IndexURL, entry.Icon),
 			InstalledVersion: entry.InstalledVersion,
 			UpdateAvailable:  entry.UpdateAvailable,
+			Unverified:       entry.Unverified,
 		})
 	}
 	return server.MarketView{
@@ -329,6 +330,7 @@ func toInstallResult(installed market.Installed) server.InstallResult {
 	return server.InstallResult{
 		Plugin:      toView(installed.Plugin),
 		Permissions: permissions,
+		Unverified:  installed.Unverified,
 	}
 }
 
