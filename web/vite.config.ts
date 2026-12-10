@@ -11,6 +11,9 @@ export default defineConfig({
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
   server: {
+    // The brand mark is imported from the repo-root assets/logo/ directory,
+    // one level above this package, so the dev server must allow serving it.
+    fs: { allow: [fileURLToPath(new URL("..", import.meta.url))] },
     proxy: {
       "/api": { target: "http://127.0.0.1:8080", changeOrigin: true },
     },

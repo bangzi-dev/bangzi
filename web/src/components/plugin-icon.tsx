@@ -46,8 +46,8 @@ export function PluginIcon({
   return (
     <span
       className={cn(
-        // Same corner ratio as BrandMark (rx 7 on a 24 box), so a plugin tile and
-        // the product's own mark read as one family.
+        // A soft rounded tile, so a plugin mark and the product's own mark
+        // read as one family.
         "relative flex shrink-0 items-center justify-center overflow-hidden rounded-[29%] ring-1 ring-border/60 transition-colors duration-200",
         tile,
         // Brand marks assume a light ground, and the console has a dark theme, so
