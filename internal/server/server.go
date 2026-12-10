@@ -150,8 +150,12 @@ type Dependencies struct {
 	// it and restarts the process. Main supplies it because only main can tear
 	// the runtime down safely.
 	ApplyRestore func(ctx context.Context, archive io.Reader) error
-	// Version is the build version recorded in backup archives.
+	// Version, Commit and Date are the build metadata main links in. The version
+	// is also what backup archives record, and all three answer /api/v1/version so
+	// a deployment can be identified without shelling into the host.
 	Version string
+	Commit  string
+	Date    string
 	// DevAutoLogin is the administrator id an anonymous request is answered as,
 	// which is how the development listener skips the login screen. Zero disables
 	// it, and config refuses the flag on an address other machines can reach.
@@ -245,6 +249,10 @@ func (s *Server) routes() {
 
 	m.HandleFunc("GET /healthz", s.handleHealth)
 	m.HandleFunc("GET /metrics", s.handleMetrics)
+
+	// Public on purpose: an operator checking what they deployed, or a bug
+	// report, should not need to sign in first. It carries nothing secret.
+	m.HandleFunc("GET /api/v1/version", s.handleVersion)
 
 	m.HandleFunc("GET /api/v1/auth/session", s.handleSession)
 	m.HandleFunc("POST /api/v1/auth/setup", s.handleSetup)

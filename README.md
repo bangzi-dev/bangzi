@@ -218,6 +218,21 @@ including plugin secrets in cleartext — as JSON over the same connection it
 uses for results. Terminate TLS in front of the host and keep probe tokens
 scoped to a single probe; payload encryption is deliberately not implemented.
 
+## Version
+
+`GET /api/v1/version` answers without a session, so a deployment can be
+identified before anyone signs in. It is the same build metadata `bangzi
+version` prints, minus the Go toolchain line:
+
+```sh
+curl -s https://monitor.example.com/api/v1/version
+{"version":"0.0.1","commit":"1a2b3c4","date":"2026-12-09T01:35:59Z"}
+```
+
+A source build has no commit or date to report and leaves both fields out. The
+console shows the version under the account name, and hovering it reveals the
+hash.
+
 ## API tokens
 
 The REST API under `/api/v1` accepts a bearer token as well as the console's
