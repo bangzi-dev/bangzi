@@ -243,6 +243,9 @@ export function StatusPageEditorPage({ id }: { id: number }) {
         onCancel={() => setLeaveConfirmOpen(false)}
       />
 
+      {/* Panels stay mounted (except Preview, whose iframe should load
+          lazily) so switching tabs never collapses the page height and
+          reflows the layout — most visible on the tall Appearance tab. */}
       <Tabs value={tab} onValueChange={setTab} className="gap-4">
         <TabsList
           variant="line"
@@ -261,7 +264,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
           </Button>
         </TabsList>
 
-        <TabsContent value="general">
+        <TabsContent value="general" keepMounted>
           <Panel>
             <CardHeader>
               <CardTitle>{t("statusPageEditor.tab.general")}</CardTitle>
@@ -350,7 +353,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
           </Panel>
         </TabsContent>
 
-        <TabsContent value="access">
+        <TabsContent value="access" keepMounted>
           <Panel>
             <CardHeader>
               <CardTitle>{t("statusPageEditor.tab.access")}</CardTitle>
@@ -459,7 +462,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
           </Panel>
         </TabsContent>
 
-        <TabsContent value="appearance">
+        <TabsContent value="appearance" keepMounted>
           <Panel>
             <CardHeader>
               <CardTitle>{t("statusPageEditor.tab.appearance")}</CardTitle>
@@ -640,7 +643,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
           </Panel>
         </TabsContent>
 
-        <TabsContent value="monitors">
+        <TabsContent value="monitors" keepMounted>
           <div className="flex flex-col gap-3">
             <Panel>
               <CardHeader>
@@ -737,11 +740,11 @@ export function StatusPageEditorPage({ id }: { id: number }) {
           </div>
         </TabsContent>
 
-        <TabsContent value="incidents">
+        <TabsContent value="incidents" keepMounted>
           <AnnouncementsPanel pageId={id} />
         </TabsContent>
 
-        <TabsContent value="domains">
+        <TabsContent value="domains" keepMounted>
           <Panel>
             <CardHeader>
               <CardTitle>{t("statusPageEditor.domains")}</CardTitle>
@@ -799,7 +802,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
           </Panel>
         </TabsContent>
 
-        <TabsContent value="analytics">
+        <TabsContent value="analytics" keepMounted>
           <Panel>
             <CardHeader>
               <CardTitle>{t("statusPageEditor.tab.analytics")}</CardTitle>
