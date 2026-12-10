@@ -136,3 +136,54 @@ jobs:
             exit 1
           fi
           echo "failed as it should"
+
+  # The workflows themselves are code: a typo in `needs`, an `inputs` reference
+  # on a push event, or a shell slip in a `run:` block otherwise waits for the
+  # tag that triggers release.yml. actionlint catches the YAML/expression class
+  # and, with shellcheck on PATH, the shell inside `run:` blocks; shellcheck
+  # also covers the committed scripts under .github/scripts. Both tools are
+  # pinned and checksum-verified below, and the job needs neither Go nor Bun,
+  # so a workflow typo fails in seconds instead of queueing behind the build.
+  workflow-lint:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install pinned actionlint and shellcheck
+        run: |
+          set -euo pipefail
+          actionlint_version=v1.7.12
+          actionlint_sha256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          shellcheck_version=v0.11.0
+          shellcheck_sha256=8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+          mkdir -p "$RUNNER_TEMP/tools"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/${actionlint_version}/actionlint_${actionlint_version#v}_linux_amd64.tar.gz" \
+            -o "$RUNNER_TEMP/tools/actionlint.tgz"
+          echo "${actionlint_sha256}  $RUNNER_TEMP/tools/actionlint.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/tools/actionlint.tgz" -C "$RUNNER_TEMP/tools" actionlint
+          curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/${shellcheck_version}/shellcheck-${shellcheck_version}.linux.x86_64.tar.xz" \
+            -o "$RUNNER_TEMP/tools/shellcheck.txz"
+          echo "${shellcheck_sha256}  $RUNNER_TEMP/tools/shellcheck.txz" | sha256sum -c -
+          tar xJf "$RUNNER_TEMP/tools/shellcheck.txz" -C "$RUNNER_TEMP/tools" --strip-components=1 "shellcheck-${shellcheck_version}/shellcheck"
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+      - name: Lint workflows and committed scripts
+        run: bash .github/scripts/lint-workflows.sh
+      # The lint is worthless if it passes vacuously (wrong glob, tools not
+      # actually checking). Prove it bites: a workflow whose `needs` names a
+      # job that does not exist must fail.
+      - name: It rejects a workflow with a dangling needs
+        run: |
+          set -euo pipefail
+          broken="$RUNNER_TEMP/broken-workflow.yml"
+          python3 -c "
+          import pathlib
+          src = pathlib.Path('.github/workflows/ci.yml').read_text()
+          broken = src.replace('needs: [backend, frontend]', 'needs: [backend, no-such-job, frontend]')
+          assert broken != src, 'the fixture rewrite did not apply'
+          pathlib.Path('$RUNNER_TEMP/broken-workflow.yml').write_text(broken)
+          "
+          if bash .github/scripts/lint-workflows.sh "$broken"; then
+            echo "the lint passed a workflow with a dangling needs"
+            exit 1
+          fi
+          echo "rejected the broken workflow as it should"
