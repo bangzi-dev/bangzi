@@ -386,6 +386,29 @@ also writes the hashes. Signing the index is the follow-up; until then, point
 the index URL at a file you control and review the digests. The full threat model
 is in the comment on `internal/plugin/market`.
 
+## Plugin API changes
+
+`internal/plugin/manifest/manifest.go` declares `HostAPIVersion`, the contract every
+plugin builds against. `bangzi-dev/plugins` mirrors that version by hand in three
+places — `devkit/validate.js`, the note at the top of `devkit/host.d.ts`, and
+`devkit/README.md` — which is how the devkit came to describe a contract the host
+no longer implemented.
+
+A change to that constant now opens (or updates) a pull request in the plugins
+repository by itself, through `.github/workflows/plugins-sync.yml`:
+
+- It runs on a push to `main` that touches the manifest, and on demand.
+- The branch is fixed per version (`host-api-<version>`) and force-pushed, and
+  the pull request is looked up before one is opened, so a re-run updates the
+  same PR instead of opening a second one.
+- It never pushes to `main` there: the PR is the only path.
+- It needs a `PLUGINS_SYNC_TOKEN` secret — a fine-grained PAT with
+  `contents: write` and `pull-requests: write` on `bangzi-dev/plugins` and
+  nothing else. Without it the job prints what to create and exits 0, so a fork
+  or an unconfigured checkout is not red because of a missing secret.
+- If a mirror it expects is gone (someone renamed the constant), the job fails
+  and names the file: a half-synced devkit is worse than a red workflow.
+
 ## Dependencies
 
 Two scanners run on every pull request and again every Monday morning, so a CVE

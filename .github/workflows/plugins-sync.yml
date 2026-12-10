@@ -1,0 +1,51 @@
+name: Plugins host API sync
+
+# internal/plugin/manifest/manifest.go's HostAPIVersion is the plugin contract,
+# and bangzi-dev/plugins mirrors it by hand in three places. This workflow makes
+# that mirroring mechanical: when the constant changes, it opens (or updates) a
+# pull request in the plugins repository instead of waiting for someone to
+# notice that the devkit still describes the previous contract.
+#
+# Path-filtered rather than run on every release: a release that does not touch
+# the constant has nothing to sync, and the constant is what matters. Dispatch
+# exists for the case the secret was missing when the change landed.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "internal/plugin/manifest/manifest.go"
+  workflow_dispatch:
+
+# One sync at a time: two overlapping runs would force-push the same branch in
+# an order nobody can predict. Never cancel in progress, for the same reason.
+concurrency:
+  group: plugins-host-api-sync
+  cancel-in-progress: false
+
+# The default token is read-only here on purpose. The write happens in the other
+# repository, through a fine-grained PAT scoped to it (contents:write and
+# pull-requests:write on bangzi-dev/plugins only). A token that can push to this
+# repository is not needed to open a pull request in that one.
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Sync the devkit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The previous tag is the comparison point, and a shallow clone has no
+          # tags; the script reads HostAPIVersion out of both refs.
+          fetch-depth: 0
+          # Nothing here pushes to this repository.
+          persist-credentials: false
+      # With the secret absent the script prints what to create and exits 0: a
+      # fork, or an operator who has not set the PAT up yet, should not get a red
+      # workflow for it.
+      - name: Open or update the devkit pull request
+        env:
+          PLUGINS_SYNC_TOKEN: ${{ secrets.PLUGINS_SYNC_TOKEN }}
+        run: bash .github/scripts/sync-plugins-host-api.sh
