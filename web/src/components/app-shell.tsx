@@ -14,7 +14,6 @@ import {
 import type { ReactNode } from "react";
 import { BrandMark } from "@/components/brand";
 import { BuildBadge } from "@/components/build-badge";
-import { ProjectLinks } from "@/components/project-links";
 import { cn } from "@/lib/utils";
 import { RouteLink } from "@/components/route-link";
 import { type Route } from "@/lib/router";
@@ -134,10 +133,7 @@ export function AppShell({
               <span className="truncate px-1 text-xs text-muted-foreground">{user?.username}</span>
               <div className="flex shrink-0 items-center">{utilities}</div>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              {buildBadge}
-              <ProjectLinks />
-            </div>
+            <div className="flex">{buildBadge}</div>
           </div>
         </div>
       </aside>
