@@ -49,9 +49,39 @@ env:
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  # Two failure classes have no other defence: a tag cut from a feature branch,
+  # and a re-pushed tag whose release already exists. Both used to be comments.
+  # This runs before anything builds, so a bad tag costs a checkout, not a
+  # release. A dispatch is the documented retry path for a published tag that
+  # failed halfway, so the guard exempts it.
+  tag-guard:
+    name: Tag guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # merge-base needs the tag's history and main's, and `gh release view`
+          # needs the tag; a shallow clone has neither.
+          fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - name: Refuse a tag that is not on main, or a tag that already shipped
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_EVENT: ${{ github.event_name }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: bash .github/scripts/release-tag-guard.sh
+
   release:
     name: Release
     runs-on: ubuntu-latest
+    needs: [tag-guard]
+    env:
+      # A fork without the Docker Hub token still releases: .goreleaser.yaml
+      # drops the docker.io image names when this is not "true" (GoReleaser
+      # ignores empty image names), and the login step below is skipped.
+      DOCKERHUB_ENABLED: ${{ secrets.DOCKERHUB_TOKEN != '' }}
     # Nothing compiles under QEMU any more — the images copy binaries GoReleaser
     # already cross-compiled — so the whole job is builds, a handful of COPY
     # layers, and the upload.
@@ -107,16 +137,33 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # Docker Hub needs a personal access token with Read & Write, not the account
-      # password. The username is public information and it is the namespace the images
-      # are named under in .goreleaser.yaml, so only the token is a secret. Placing this
-      # before GoReleaser means a missing or expired token fails the job on its own step
-      # instead of after ghcr has been written.
+      # password. The username is public information, and it is the namespace the
+      # images are named under in .goreleaser.yaml, so only the token is a secret.
+      #
+      # The login is skipped when the token is absent, and .goreleaser.yaml drops
+      # the docker.io image names in the same case, so a fork releases to ghcr
+      # instead of failing on a step it cannot satisfy. Skipping the login rather
+      # than failing it also keeps a missing token from looking like an auth bug.
       - uses: docker/login-action@v4
-        if: env.DRY_RUN != 'true'
+        if: env.DRY_RUN != 'true' && env.DOCKERHUB_ENABLED == 'true'
         with:
           registry: docker.io
           username: bangzidev
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # The release body answers "how do I go back", and only git history knows
+      # whether this tag carries a migration. Computing both here, into
+      # GITHUB_ENV, is what lets .goreleaser.yaml's release.header/footer
+      # reference them: a GoReleaser template cannot run git.
+      - name: Work out the release notes' rollback context
+        run: |
+          set -euo pipefail
+          previous=$(git describe --tags --abbrev=0 "${RELEASE_TAG}^" 2>/dev/null || true)
+          echo "PREVIOUS_TAG=$previous" >> "$GITHUB_ENV"
+          {
+            echo "RELEASE_MIGRATION_NOTE<<BANGZI_MIGRATION_NOTE"
+            bash .github/scripts/release-migration-note.sh "$RELEASE_TAG"
+            echo "BANGZI_MIGRATION_NOTE"
+          } >> "$GITHUB_ENV"
       - uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
@@ -127,6 +174,9 @@ jobs:
           # pipes that would write to a registry or a release page.
           args: release --clean --timeout=55m ${{ env.DRY_RUN == 'true' && '--skip=publish,docker' || '' }}
         env:
+          # PREVIOUS_TAG and RELEASE_MIGRATION_NOTE arrive through GITHUB_ENV
+          # from the step above: as real environment variables, which is what
+          # GoReleaser's .Env reads.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # The tag's version travels through ldflags, so the only honest check is the
@@ -175,3 +225,28 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 3
+
+  # The dry run proves the bytes GoReleaser built; nothing proved the bytes it
+  # published until now. This pulls the images back from the registry, runs the
+  # server image's own healthcheck, and downloads the archives back from the
+  # release to check every one reports the tag's version. A red run names the
+  # failing artifact, which is the difference between "the release is broken"
+  # and "the probe image on ghcr is broken".
+  verify:
+    name: Verify published artifacts
+    runs-on: ubuntu-latest
+    needs: [release]
+    # inputs is in scope on a push too, where it is empty; a dry run published
+    # nothing, so there is nothing to verify.
+    if: ${{ !inputs.dry_run }}
+    timeout-minutes: 20
+    permissions:
+      contents: read # download the release assets with gh
+      packages: read # pull the images from ghcr
+    steps:
+      - uses: actions/checkout@v7
+      - name: Pull and run what was published
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERIFY_DOWNLOAD_DIR: ${{ runner.temp }}/verify-download
+        run: bash .github/scripts/release-verify-published.sh

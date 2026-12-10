@@ -100,10 +100,17 @@ dockers_v2:
     ids: [bangzi]
     images:
       - ghcr.io/bangzi-dev/bangzi
-      - docker.io/bangzidev/bangzi
+      # Empty names are ignored, which is how a fork without DOCKERHUB_TOKEN
+      # releases to ghcr alone: release.yml exports this as empty when the
+      # secret is absent, so the push never reaches Docker Hub.
+      - '{{ if eq (index .Env "DOCKERHUB_ENABLED") "true" }}docker.io/bangzidev/bangzi{{ end }}'
     tags:
       - "v{{ .Version }}"
+      # A minor line is the safest a user can follow today; the major line is
+      # the one CI can verify and the one an operator pins to. Prereleases
+      # skip it, exactly as they skip latest, so an rc never moves v1.
       - "v{{ .Major }}.{{ .Minor }}"
+      - "{{ if not .Prerelease }}v{{ .Major }}{{ end }}"
       - "{{ if not .Prerelease }}latest{{ end }}"
     platforms:
       - linux/amd64
@@ -126,10 +133,14 @@ dockers_v2:
     dockerfile: Dockerfile.probe
     images:
       - ghcr.io/bangzi-dev/bangzi-probe
-      - docker.io/bangzidev/bangzi-probe
+      - '{{ if eq (index .Env "DOCKERHUB_ENABLED") "true" }}docker.io/bangzidev/bangzi-probe{{ end }}'
     tags:
       - "v{{ .Version }}"
+      # A minor line is the safest a user can follow today; the major line is
+      # the one CI can verify and the one an operator pins to. Prereleases
+      # skip it, exactly as they skip latest, so an rc never moves v1.
       - "v{{ .Major }}.{{ .Minor }}"
+      - "{{ if not .Prerelease }}v{{ .Major }}{{ end }}"
       - "{{ if not .Prerelease }}latest{{ end }}"
     platforms:
       - linux/amd64
@@ -150,3 +161,24 @@ dockers_v2:
 release:
   draft: false
   prerelease: auto
+  # The operator's first question after an upgrade is how to go back, and the
+  # answer differs by install shape. release.yml exports PREVIOUS_TAG and
+  # RELEASE_MIGRATION_NOTE into this job's environment (empty on the first
+  # release, never unset, so these templates can reference them safely); the
+  # migration note comes from .github/scripts/release-migration-note.sh because
+  # a GoReleaser template cannot diff git history itself.
+  header: |
+    ## Upgrading
+
+    Roll back by pinning the previous tag, which is always left in place.
+
+    - Container: `docker pull ghcr.io/bangzi-dev/bangzi:{{ .Env.PREVIOUS_TAG }}`
+      (or the `docker.io/bangzidev/bangzi` name) and restart with that tag.
+    - Binary: keep the previous `bangzi`/`bangzi-probe` files; point
+      `BANGZI_DATA_DIR` at the same data directory only if the release you are
+      rolling back from carries no migration, per the note below.
+
+    Previous tag: `{{ .Env.PREVIOUS_TAG }}`. On the first release that is empty.
+
+  footer: |
+    {{ .Env.RELEASE_MIGRATION_NOTE }}

@@ -323,14 +323,37 @@ and the Dockerfile follows it too.
 ## Releasing
 
 A `vX.Y.Z` tag publishes the archives, both containers and the GitHub release
-through GoReleaser. To see what a tag would upload without publishing anything —
-checksums, archive contents, and the version each binary reports:
+through GoReleaser. **Cut the tag from `main`**, on a commit whose `main` run is
+green: a guard reads the tag's ancestry and fails the release before anything
+builds if the commit is not on `main`, and refuses a tag whose release already
+exists. That leaves `workflow_dispatch` as the only way to re-run a tag, which
+is deliberate — a re-pushed tag is almost always a mistake.
+
+To see what a tag would upload without publishing anything — checksums, archive
+contents, and the version each binary reports:
 
 ```sh
 gh workflow run release.yml -f tag=v0.0.1 -f dry_run=true
 ```
 
-The report is the run's `release-dry-run` artifact.
+The report is the run's `release-dry-run` artifact. A dry run publishes nothing,
+so it skips both the Docker Hub login and the post-publish verification.
+
+`verify` runs after a real publish and checks the published artifacts rather than
+the built ones: it pulls both images, runs the server image's own healthcheck,
+downloads the `linux_amd64` archives back from the release, and asserts every
+binary reports the tag's version. A red run names the artifact that failed.
+
+Images carry `vX.Y.Z`, `vX.Y`, `vX` and (for non-prereleases) `latest`, so pinning
+`vX` follows a major line. The release body carries the rollback command for both
+install shapes and, computed from the diff against the previous tag, whether the
+release adds a SQLite migration.
+
+Forks without a `DOCKERHUB_TOKEN` secret still release: the Docker Hub login is
+skipped and the `docker.io` image names are dropped from `.goreleaser.yaml`, so
+the images go to `ghcr.io` alone. `release-tag-guard.sh`,
+`release-migration-note.sh` and `release-verify-published.sh` under
+`.github/scripts` each have a `.test.sh` that CI runs on every pull request.
 
 ## License
 
