@@ -1,0 +1,7 @@
+# Advisories accepted for the frontend, one per line:
+#
+#   <GHSA or CVE id>  <why it does not apply, or when it will be fixed>
+#
+# Nothing in here yet. An entry is a decision to ship with a known advisory, so
+# it names the reason and gets re-read when the dependency is next updated.
+# `bun audit fix` is the first thing to try; waive only what that cannot reach.

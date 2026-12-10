@@ -44,7 +44,7 @@ export ADDR API DATA BIN PID LOG COOKIE ADMIN_USER ADMIN_PASS URL URLS DEV_PASSW
 # `make run ADDR=0.0.0.0:8080 DEV_PASSWORD=` to opt out of both conveniences.
 DEV_ENV := BANGZI_DEV_PASSWORD=$(DEV_PASSWORD) BANGZI_DEV_AUTOLOGIN=$(DEV_AUTOLOGIN)
 
-.PHONY: help web embed build probe check ci image run run-bg stop stop-all market-index market-failures sqlc
+.PHONY: help web embed build probe check ci image run run-bg stop stop-all market-index market-failures sqlc audit
 
 help: ## List the available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9_-]+:.*## / {printf "  %-17s %s\n", $$1, $$2}' Makefile
@@ -70,6 +70,19 @@ build: embed ## Build the single-binary server
 
 probe: embed ## Build the probe binary, which the probe image copies in
 	$(GO_BUILD_ENV) go build -o bangzi-probe ./cmd/bangzi-probe
+
+# Same two scanners CI runs in the Vulnerabilities job, so a dependency bump can
+# be checked before it becomes a red pull request. govulncheck is installed on
+# demand at the version the workflow pins.
+GOVULNCHECK ?= go run golang.org/x/vuln/cmd/govulncheck@v1.1.4
+# The advisory API is only on the public npm registry, and a workstation pointed
+# at a mirror would otherwise get a 404 instead of an audit. Override with
+# `make audit AUDIT_REGISTRY=` to use whatever bun is already configured with.
+AUDIT_REGISTRY ?= https://registry.npmjs.org
+
+audit: ## Dependency vulnerability scan: go reachability and the frontend lockfile
+	go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+	BANGZI_AUDIT_REGISTRY=$(AUDIT_REGISTRY) bash .github/scripts/frontend-audit.sh
 
 check: ## Formatting, vet, backend tests, web typecheck and tests
 	@test -z "$$(gofmt -l cmd internal)" || { echo "run: gofmt -w cmd internal"; gofmt -l cmd internal; exit 1; }

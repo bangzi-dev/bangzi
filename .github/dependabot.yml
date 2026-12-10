@@ -1,0 +1,44 @@
+# Dependency updates, grouped so the repository gets three pull requests a week
+# instead of thirty. Every one of them arrives like any other change: CI runs,
+# and the Vulnerabilities job reports what the bump does to the advisory count.
+version: 2
+updates:
+  # Go modules, which the images and the binary are built from.
+  - package-ecosystem: gomod
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # One pull request per ecosystem, not one per dependency: the patch-level
+      # churn is what makes update PRs get ignored.
+      go-dependencies:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # The frontend lockfile is text `bun.lock`, which Dependabot reads since 1.1.39
+  # -- so the frontend stays on Dependabot with the others instead of needing a
+  # second bot (Renovate) with its own config and account surface.
+  - package-ecosystem: bun
+    directory: "/web"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      web-dependencies:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # The actions the workflows use. An action is a dependency too: a retired
+  # major version fails every workflow at once.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns: ["*"]
