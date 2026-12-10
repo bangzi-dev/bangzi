@@ -18,52 +18,47 @@
   <a href="go.mod"><img src="https://img.shields.io/badge/go-1.27-00ADD8" alt="Go" /></a>
 </p>
 
-Bangzi is a self-hosted uptime monitor that ships as one Go binary: no runtime,
-no build stage inside the container, no sidecar database. Checks, incidents,
-notifications, a public status page and remote probes all live in that file, and
-the parts that cannot fit — new notification channels, new check types, status
-page themes — arrive as sandboxed JavaScript plugins you install from the web UI.
+Bangzi is a self-hosted uptime monitor in a single static Go binary — no runtime,
+no sidecar database. Checks, incidents, alerts, status pages and probes are all
+in that file; new channels, check types and themes arrive as sandboxed
+JavaScript plugins from the web UI. Named after the night watchman's clapper,
+which told the time and raised the alarm.
 
-The name comes from the clapper a night watchman carried on patrol in ancient
-China — it told the time and it raised the alarm. It is the original monitoring
-and alerting system.
+**At a glance:** one binary · ≈11 MiB · checks from 10 s · status pages without
+JavaScript → [Quick start](#docker-compose-recommended)
+
+<p align="center">
+  <img src="assets/screenshots/dashboard.webp" alt="Bangzi overview: every monitor operational, 100% availability over 24 hours" width="920" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="assets/screenshots/status-page.webp" alt="Public status page: groups of monitors with 30-day uptime bars" width="100%" />
+      <p align="center"><em>Public status page, rendered on the server</em></p>
+    </td>
+    <td width="50%">
+      <img src="assets/screenshots/monitor-detail.webp" alt="Monitor detail: response-time history and availability table" width="100%" />
+      <p align="center"><em>Monitor detail with response-time history</em></p>
+    </td>
+  </tr>
+</table>
 
 ## What it does
 
-- **Checks**: HTTP(S) with keyword, JSON-path and status-range assertions plus
-  certificate expiry, TCP port, ICMP ping, DNS records (A, AAAA, CNAME, MX, TXT,
-  NS, SOA, SRV, CAA, PTR), and push heartbeats. Ten-second minimum interval, and
-  a monitor that is failing gets polled faster than one that is healthy.
-- **Alerting**: a retry threshold before a monitor is declared down, incident
-  tracking, recovery notifications, and host-side throttling so a failure storm
-  does not get you rate-limited by the chat platform.
-- **Notifications**: one built-in channel — a templated webhook that covers most
-  simple integrations — and everything else as plugins for channels that need
-  signing or multi-step logic.
-- **Plugins**: installed from npm through the web UI. The host requires the
-  tarball's sha512, shows the permissions the manifest declares, trial-runs the
-  plugin before it can be enabled, and keeps the previous version for rollback.
-- **Sandbox**: each plugin runs in its own worker subprocess under a JavaScript
-  engine with no `require` and no filesystem, started with an environment
-  reduced to `TZ`, and allowed to open outbound connections only to the hostnames
-  it asked for.
-- **Status pages**: as many as you like, each on its own slug or custom domain,
-  with its own layout, password, theme and indexing rules. They are rendered on
-  the server, so they load with JavaScript disabled, and they carry grouped
-  monitors, announcements, incident history, maintenance windows, certificate
-  expiry, an RSS feed and an SVG badge. Themes are asset-only plugins that
-  apply without a restart.
-- **Multiple locations**: a monitor runs from everywhere you attach — the built-in
-  `local`, plus one network per `bangzi-probe` you deploy. Availability is tracked
-  per location, the monitor page has a status-by-location table, and an alert
-  names the location that saw the failure. A probe cut off from the host keeps
-  buffering results and backfills them when it reconnects, so a probe going
-  offline never reads as the service going down.
+| Capability | Highlights |
+|---|---|
+| **Checks** | HTTP(S) assertions, TLS expiry, TCP, ping, DNS, push heartbeats · 10 s minimum, faster when down |
+| **Alerting** | Retry threshold, incident tracking, recovery alerts, storm throttling |
+| **Notifications** | Built-in templated webhook; signed or multi-step channels as plugins |
+| **Plugins** | npm-installed from the web UI · extend with custom checks, notification channels and status-page themes · sha512-verified · trial-run · rollback |
+| **Sandbox** | Own worker per plugin · no `require`, no filesystem · egress to declared hosts only |
+| **Status pages** | Unlimited, own domains · server-rendered, works with JavaScript off · passwords, maintenance, RSS, badge |
+| **Locations** | Local + your own probes · per-location availability · offline probe ≠ outage |
 
 ## Against Uptime Kuma
 
-Uptime Kuma is the default answer in this category, and Bangzi is not a clone of
-it. The differences that matter are structural:
+Bangzi is not a clone of Uptime Kuma — the differences are structural:
 
 | | Bangzi | Uptime Kuma |
 |---|---|---|
@@ -72,56 +67,75 @@ it. The differences that matter are structural:
 | Minimum check interval | 10 s | 20 s |
 | A notification channel it lacks | install a plugin from the web UI | a pull request upstream |
 | A check type or theme it lacks | a sandboxed JS plugin, npm-installed, integrity-checked | a source file and a rebuild |
-| Status page | server-rendered, loads with JavaScript off; several pages, each with its own slug, password and domain | a Vue SPA; one page per install is the norm, and its password column is dead code |
+| Status page | server-rendered (works with JavaScript off); several pages, each with its own slug, password and domain | a Vue SPA; one page per install is the norm |
 | Status page history | daily bars for up to a year, or the last 100 checks | the last 100 checks |
 | Status page access | per-page password, publish switch and noindex that are enforced | public only |
 | Multiple locations | your own probe per site, per-location availability | Globalping's public nodes |
 
-Image sizes are compressed layers for one architecture, read from each registry's
-manifest for its `latest` tag.
+Image sizes are compressed layers for one architecture (`latest` tag).
 
-Bangzi is deliberately narrow: one administrator, no built-in TLS listener —
-you put a reverse proxy in front — and no attempt at multi-tenancy. What the effort goes into instead is the plugin boundary, the part of this
-category nobody else has bothered to build.
+Deliberately narrow — one administrator, no built-in TLS, no multi-tenancy — so the effort goes into the plugin boundary.
 
 ## Running it
 
-### Docker (recommended)
+Three ways to run Bangzi: with Docker Compose (recommended), as a single
+Docker container, or as a standalone binary with no Docker at all. All three
+end at <http://localhost:8080>, where you create the administrator account on
+first visit.
+
+### Docker Compose (recommended)
+
+Using the repo's [`docker-compose.yml`](docker-compose.yml):
 
 ```sh
 mkdir -p data && chown -R 65532:65532 data
 docker compose up -d
 ```
 
-Then open <http://localhost:8080> and create the administrator account on first
-visit. Without the compose file, one container does the same job:
+Bangzi is now running at <http://localhost:8080>.
+
+> [!NOTE]
+> Keep `data` on a local disk: everything Bangzi persists — the SQLite
+> database, installed plugins and themes — lives there, and backing up is a
+> file copy.
+
+### Docker
 
 ```sh
-docker run -d --restart=unless-stopped -p 8080:8080 -v ./data:/data \
-  ghcr.io/bangzi-dev/bangzi:latest
+docker run -d --restart=unless-stopped --name bangzi -p 8080:8080 \
+  -v ./data:/data ghcr.io/bangzi-dev/bangzi:latest
 ```
 
-Both images are published to Docker Hub under the same tags —
-`docker.io/bangzidev/bangzi` and `docker.io/bangzidev/bangzi-probe` — so change
-the name if ghcr.io is hard to reach. Tags are `latest` plus `vX` / `vX.Y` /
-`vX.Y.Z` per release, and each one is a manifest covering linux/amd64 and
-linux/arm64.
+Bangzi is now running at <http://localhost:8080>. To bind it to this machine
+only instead of every interface, publish just the loopback port:
+`-p 127.0.0.1:8080:8080`.
 
-### Binary
+Both images are also published to Docker Hub under the same tags —
+`docker.io/bangzidev/bangzi` and `docker.io/bangzidev/bangzi-probe` — so swap
+the registry name if ghcr.io is hard to reach. Tags are `latest` plus
+`vX` / `vX.Y` / `vX.Y.Z` per release, and each one is a manifest covering
+linux/amd64 and linux/arm64.
 
-Releases carry `bangzi` and `bangzi-probe` for linux, darwin and windows on
-amd64 and arm64: <https://github.com/bangzi-dev/bangzi/releases>. Unpacked, the
-server needs only a data directory:
+### Manual install (no Docker)
+
+Download the `bangzi` archive for your platform from the
+[releases page](https://github.com/bangzi-dev/bangzi/releases) — linux,
+darwin and windows builds for amd64 and arm64, with `bangzi-probe` alongside —
+unpack it, and run the server with a data directory:
 
 ```sh
+mkdir -p data
 BANGZI_DATA_DIR=./data ./bangzi
 ```
 
-Or build it from a clone, which needs Bun only to produce the web UI that the
-binary embeds:
+Bangzi is now running at <http://localhost:8080>.
+
+To build from a clone instead, you need Bun only to produce the web UI that
+the binary embeds:
 
 ```sh
-cd web && bun install && cd ..
+git clone https://github.com/bangzi-dev/bangzi.git
+cd bangzi/web && bun install && cd ..
 make build     # web -> embed -> go build -o bangzi ./cmd/bangzi
 ```
 
@@ -162,28 +176,6 @@ the web UI and stored in SQLite.
 | `BANGZI_DEV_USER` | `admin` | Account `BANGZI_DEV_PASSWORD` applies to |
 | `BANGZI_DEV_AUTOLOGIN` | `false` | Serve every request as the development account; loopback or private-LAN listener only |
 
-### Local development login
-
-Each worktree gets its own database, so each one used to need its own account —
-`make run` / `make run-bg` instead apply a fixed development password of
-`bangzi-dev` to the `admin` account, resetting it on every start. `make
-market-index` and `make market-failures` use it too, so they need no arguments
-against a `make`-started server.
-
-For no password at all, start with `make run-bg DEV_AUTOLOGIN=1`: requests
-without a session are served as the development account, so the browser opens
-straight into the dashboard and **Sign out** does nothing.
-
-Both stay on the local network. The host refuses to start with either one
-unless `BANGZI_HTTP_ADDR` is a loopback address (`127.0.0.1:8080`) or this
-machine's specific private-LAN address (`192.168.1.10:8080`), so
-`make run-bg ADDR=192.168.1.10:8080 DEV_AUTOLOGIN=1` serves the console
-passwordlessly to devices on the same LAN — anyone who can reach that address
-is an administrator, so keep it to trusted networks. Wildcard binds (`:8080`,
-`0.0.0.0:8080`) and public addresses are still refused. Bind a reachable
-address with `make run ADDR=0.0.0.0:8080 DEV_PASSWORD=`, and the setup screen
-stays in charge.
-
 ## Plugins
 
 Official plugins live in [bangzi-dev/plugins](https://github.com/bangzi-dev/plugins):
@@ -193,10 +185,9 @@ them from **Plugins** in the web UI; the host pulls the npm artifact, verifies
 its sha512 integrity, shows the declared permissions and trial-runs the plugin
 before it is enabled.
 
-A plugin that needs no configuration beyond a token is usually a webhook
-template away from working already, and that is the cheaper path: point the
-built-in webhook channel at whatever endpoint your chat platform gives you and
-render the body with `{{placeholder}}`.
+Many notification plugins are a webhook template away: point the built-in
+webhook channel at your chat platform's endpoint and render the body with
+`{{placeholder}}`.
 
 The isolation is a cooperative one, not a kernel one. The worker is the same
 executable running as the same user, which is exactly why it is handed an
@@ -211,8 +202,11 @@ A plugin marks a configuration field as secret with `format: "password"` or
 `writeOnly: true` in its `configSchema`. Those values are stored encrypted
 (AES-256-GCM) in their own table, outside the configuration document, and are
 never returned by any API: a read reports only whether each secret is `set` or
-`unreadable`. Writing follows one rule set — leaving the field empty keeps the
-stored value, `null` clears it, and a new value replaces it.
+`unreadable`. Writing follows one rule set:
+
+- empty field: keep the stored value
+- `null`: clear it
+- a new value: replace it
 
 The key comes from `BANGZI_SECRET_KEY` when it is set; otherwise the host
 generates `<data-dir>/secret.key` with mode `0600` on first start and reuses it
@@ -252,26 +246,15 @@ The two spellings are both deliberate, and this is the contract clients rely on:
 - `tag` is the same release as a tag, `v0.0.1`, which is what the container
   images and GitHub releases are named. It is absent for anything that is not a
   release, so `vdev` cannot appear.
-
-A client that wants to show a version prints `tag` when it exists and `version`
-otherwise; it should not add a `v` itself. The console does exactly that.
-
-A source build has no commit, date or tag to report and leaves all three fields
-out. The response carries `Cache-Control: no-store`: an operator behind a CDN
-must not be handed the version from before their upgrade.
-
-The console shows the version under the account name, and activating it (a
-click, or Enter on the focused button) reveals the commit hash and build date,
-with the date in RFC3339 so it can be pasted into a report unchanged.
+- Source (`dev`) builds omit commit, date and tag. The response sends
+  `Cache-Control: no-store`, so a CDN cannot serve a stale version after an upgrade.
 
 ### Update notices
 
-Settings has a **Check for new releases** switch, off by default. Turning it on
-is the one place a self-hosted instance starts talking to the internet: the
-server asks `api.github.com` for the newest release, caches the answer for 20
-minutes, and never lets that call fail the request — an unreachable GitHub
-either serves the last answer or says nothing. Instances with the switch off make
-no outbound request at all.
+Settings has a **Check for new releases** switch, off by default — the one
+place a self-hosted instance talks to the internet. When on, the server asks
+`api.github.com` for the newest release (cached 20 minutes); a failed call never
+fails the request. With the switch off, no outbound request is made.
 
 When the check is on and a newer release exists, the version badge turns amber
 and its panel lists the release, links the notes and offers the upgrade command
@@ -299,8 +282,7 @@ curl -X POST -H "Authorization: Bearer $BANGZI_TOKEN" \
   returns the secret exactly once, `DELETE /api/v1/tokens/{id}` revokes it.
 - Only a SHA-256 of the token is stored. A token is administrator-equivalent: it
   can read and change everything the console can, so keep it out of browsers.
-- `last_used_at` is written at most once a minute per token, because SQLite has a
-  single writer and an authenticated request should not become a write.
+- `last_used_at` updates at most once a minute per token.
 - A missing or malformed `Authorization` header is ignored rather than rejected:
   the request is handled as a browser one, which is what keeps the console
   working.
@@ -321,7 +303,7 @@ scrape_configs:
 
 The endpoint is off by default and answers `404` while it is, because its labels
 carry monitor names. With it on, a request without a valid bearer token gets
-`401`. One scrape is a fixed four queries, whatever the number of monitors.
+`401`.
 
 | Metric | Labels | Meaning |
 |---|---|---|
@@ -341,6 +323,24 @@ cd web && bun install   # once
 make check              # the fast loop over every check
 make run-bg             # http://127.0.0.1:8080
 ```
+
+### Local development login
+
+Each worktree has its own database. For local work, `make run` / `make run-bg`
+set a fixed development password (`bangzi-dev`) on the `admin` account at every
+start, so `make market-index` and `make market-failures` need no arguments
+against a `make`-started server.
+
+For no password at all, `make run-bg DEV_AUTOLOGIN=1` serves every request as
+the development account: the browser opens straight into the dashboard and
+**Sign out** does nothing.
+
+Both stay on the local network: the host refuses to start with either unless
+`BANGZI_HTTP_ADDR` is a loopback address or this machine's private-LAN address
+(e.g. `192.168.1.10:8080`), and wildcard or public binds are refused. Anyone
+who can reach that address is an administrator — keep it to trusted networks. To
+bind a reachable address without it, use `make run ADDR=0.0.0.0:8080
+DEV_PASSWORD=` and the setup screen stays in charge.
 
 Bare `make` lists the targets and `make -n <target>` shows what one would run.
 
