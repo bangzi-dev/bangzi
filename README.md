@@ -320,6 +320,18 @@ The frontend build output has to be copied into `internal/server/webui/dist`
 before the Go build so the binary can embed it; `make build` keeps that order
 and the Dockerfile follows it too.
 
+## Releasing
+
+A `vX.Y.Z` tag publishes the archives, both containers and the GitHub release
+through GoReleaser. To see what a tag would upload without publishing anything —
+checksums, archive contents, and the version each binary reports:
+
+```sh
+gh workflow run release.yml -f tag=v0.0.1 -f dry_run=true
+```
+
+The report is the run's `release-dry-run` artifact.
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).

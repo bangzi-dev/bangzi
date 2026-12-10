@@ -18,10 +18,11 @@ on:
         description: Tag to release, e.g. v0.0.1
         required: true
         type: string
-      # Everything a publish would build, verified, and nothing published. This is
-      # the only way to see the archives' self-reported version before a tag is out.
+      # Everything a publish would upload as archives, verified, and nothing
+      # published. Images are not part of it: ci.yml's container job already builds
+      # both of them on every main push, which is why this one can stay cheap.
       dry_run:
-        description: Build and verify every artifact, publish nothing
+        description: Build and verify the release archives, publish nothing
         required: false
         default: false
         type: boolean
@@ -120,11 +121,11 @@ jobs:
         with:
           distribution: goreleaser
           version: "~> v2"
-          # Matched to the job's timeout-minutes so GoReleaser stops itself and prints
-          # its own report instead of being killed mid-push by the runner. A dry run
-          # keeps the archives, checksums and changelog and drops the two pipes that
-          # would write to a registry or a release page.
-          args: release --clean --timeout=60m ${{ env.DRY_RUN == 'true' && '--skip=publish,docker,announce' || '' }}
+          # Stays under the job's timeout-minutes so GoReleaser stops itself and
+          # prints its own report instead of being killed mid-push by the runner. A
+          # dry run keeps the archives, checksums and changelog and drops the two
+          # pipes that would write to a registry or a release page.
+          args: release --clean --timeout=55m ${{ env.DRY_RUN == 'true' && '--skip=publish,docker' || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -138,15 +139,30 @@ jobs:
           version="${RELEASE_TAG#v}"
           cd dist
           sha256sum -c checksums.txt
-          mkdir -p ../verify/bangzi ../verify/probe
-          tar xzf "bangzi_${version}_linux_amd64.tar.gz" -C ../verify/bangzi
-          tar xzf "bangzi-probe_${version}_linux_amd64.tar.gz" -C ../verify/probe
-          test "$(../verify/bangzi/bangzi version | head -1)" = "bangzi ${version}"
-          test "$(../verify/probe/bangzi-probe version | head -1)" = "bangzi-probe ${version}"
+
+          # Named one by one: a count would say "11 files" without saying which one
+          # is missing the day a goos/goarch pair is added to .goreleaser.yaml.
+          for os_arch in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
+            for name in "bangzi_${version}_${os_arch}.tar.gz" "bangzi-probe_${version}_${os_arch}.tar.gz"; do
+              test -f "$name" || { echo "missing archive: $name"; exit 1; }
+            done
+          done
+          for name in "bangzi_${version}_windows_amd64.zip" "bangzi-probe_${version}_windows_amd64.zip"; do
+            test -f "$name" || { echo "missing archive: $name"; exit 1; }
+          done
+
+          # The tag's version travels through ldflags, so the only honest check is
+          # the binary saying it back. Outside the checkout, so a later step never
+          # sees a dirty working tree.
+          mkdir -p "$RUNNER_TEMP/verify/bangzi" "$RUNNER_TEMP/verify/probe"
+          tar xzf "bangzi_${version}_linux_amd64.tar.gz" -C "$RUNNER_TEMP/verify/bangzi"
+          tar xzf "bangzi-probe_${version}_linux_amd64.tar.gz" -C "$RUNNER_TEMP/verify/probe"
+          test "$("$RUNNER_TEMP/verify/bangzi/bangzi" version | head -1)" = "bangzi ${version}"
+          test "$("$RUNNER_TEMP/verify/probe/bangzi-probe" version | head -1)" = "bangzi-probe ${version}"
+
           # The windows archives cannot be executed here, so their contents are the check.
-          unzip -l "bangzi_${version}_windows_amd64.zip" | grep -q ' bangzi.exe'
-          unzip -l "bangzi-probe_${version}_windows_amd64.zip" | grep -q ' bangzi-probe.exe'
-          ls -1 *.tar.gz *.zip | wc -l | grep -qx 10
+          unzip -l "bangzi_${version}_windows_amd64.zip" | grep -qE '(^|/)bangzi\.exe$'
+          unzip -l "bangzi-probe_${version}_windows_amd64.zip" | grep -qE '(^|/)bangzi-probe\.exe$'
 
       - name: Keep the dry-run report
         if: env.DRY_RUN == 'true'
