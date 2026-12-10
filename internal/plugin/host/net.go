@@ -95,22 +95,31 @@ type NetUDPResult struct {
 // nothing else. Pinning the port as well matters because a plugin that could
 // reach any port on the target host could probe services the operator never
 // asked it to touch. Every other plugin is held to its manifest whitelist.
-func (c *Capabilities) netTargetAllowed(ctx context.Context, host string, port int) error {
-	if c.EndpointFields != nil {
-		if port != c.EndpointPort {
-			return fmt.Errorf("%w: port %d is not the configured endpoint port %d", ErrNotPermitted, port, c.EndpointPort)
-		}
-		if strings.EqualFold(host, c.EndpointHost) {
-			return nil
-		}
-		if addrs, err := net.DefaultResolver.LookupHost(ctx, c.EndpointHost); err == nil {
-			for _, addr := range addrs {
-				if strings.EqualFold(addr, host) {
-					return nil
-				}
+func (c *Capabilities) endpointAddress(ctx context.Context, host string, port int) (string, error) {
+	if c.EndpointFields == nil {
+		return host, nil
+	}
+	if c.EndpointHost == "" || c.EndpointPort < 1 || c.EndpointPort > 65535 || port != c.EndpointPort {
+		return "", fmt.Errorf("%w: destination is outside the configured endpoint", ErrNotPermitted)
+	}
+	if strings.EqualFold(host, c.EndpointHost) {
+		return c.EndpointHost, nil
+	}
+	addrs, err := net.DefaultResolver.LookupHost(ctx, c.EndpointHost)
+	if err == nil {
+		for _, addr := range addrs {
+			if strings.EqualFold(addr, host) {
+				return addr, nil
 			}
 		}
-		return fmt.Errorf("%w: host %q is not the configured endpoint %q", ErrNotPermitted, host, c.EndpointHost)
+	}
+	return "", fmt.Errorf("%w: host %q is outside the configured endpoint", ErrNotPermitted, host)
+}
+
+func (c *Capabilities) netTargetAllowed(ctx context.Context, host string, port int) error {
+	if c.EndpointFields != nil {
+		_, err := c.endpointAddress(ctx, host, port)
+		return err
 	}
 	if c.NetAllowed != "" {
 		if c.NetAllowedPort != 0 && port != c.NetAllowedPort {
@@ -188,14 +197,11 @@ func (c *Capabilities) net() *netSession {
 
 // NetConnect opens one TCP connection and returns its handle id; the socket stays on the host.
 func (c *Capabilities) NetConnect(ctx context.Context, opts NetConnectOptions) (string, error) {
+	addrHost := opts.Host
 	if c.EndpointFields != nil {
-		if c.EndpointHost == "" || c.EndpointPort < 1 || c.EndpointPort > 65535 {
-			return "", fmt.Errorf("%w: configured endpoint is invalid", ErrNotPermitted)
-		}
-		if opts.Port != c.EndpointPort {
-			return "", fmt.Errorf("%w: port %d is outside the configured endpoint", ErrNotPermitted, opts.Port)
-		}
-		if err := c.netTargetAllowed(ctx, opts.Host, opts.Port); err != nil {
+		var err error
+		addrHost, err = c.endpointAddress(ctx, opts.Host, opts.Port)
+		if err != nil {
 			return "", err
 		}
 	} else if err := c.netTargetAllowed(ctx, opts.Host, opts.Port); err != nil {
@@ -226,7 +232,7 @@ func (c *Capabilities) NetConnect(ctx context.Context, opts NetConnectOptions) (
 	dialCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 
-	addr := net.JoinHostPort(opts.Host, fmt.Sprint(opts.Port))
+	addr := net.JoinHostPort(addrHost, fmt.Sprint(opts.Port))
 	var d net.Dialer
 	conn, err := d.DialContext(dialCtx, "tcp", addr)
 	if err != nil {
