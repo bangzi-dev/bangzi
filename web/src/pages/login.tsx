@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { BrandMark } from "@/components/brand";
+import { BuildBadge } from "@/components/build-badge";
 import { ErrorBlock } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import { formatBuildDetail, formatBuildVersion } from "@/lib/format";
 import type { BuildInfo } from "@/lib/types";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
@@ -20,8 +20,6 @@ export function LoginPage({
   onAuthenticated: () => void;
 }) {
   const { t } = useI18n();
-  const buildLabel = formatBuildVersion(build);
-  const buildDetail = formatBuildDetail(build);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<unknown>(null);
@@ -94,12 +92,11 @@ export function LoginPage({
           </Button>
         </form>
 
-        {/* Before signing in is exactly when someone asks which version this is. */}
-        {buildLabel ? (
-          <p className="mt-5 text-center text-[11px] text-muted-foreground/80" title={buildDetail}>
-            {buildLabel}
-          </p>
-        ) : null}
+        {/* Before signing in is exactly when someone asks which version this
+            is, and the commit hash has to be reachable from there too. */}
+        <div className="mt-5 flex justify-center text-[11px]">
+          <BuildBadge build={build} />
+        </div>
       </div>
     </div>
   );

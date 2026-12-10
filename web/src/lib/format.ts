@@ -2,24 +2,26 @@ import type { BuildInfo } from "./types";
 
 export const EMPTY = "—";
 
-// A release reports three dot-separated numbers, with an optional pre-release or
-// build suffix; GoReleaser strips the leading v from the tag. Anything else is a
-// hand-rolled build ("2026-01-02-gitabc") and keeps its own spelling rather than
-// borrowing a v it never had.
-const RELEASE_VERSION = /^\d+\.\d+\.\d+(?:[-+].*)?$/;
-
 /**
  * Labels the build a deployment is running: "v0.0.1" for a release, "dev" for
- * a source build. The v is added here rather than by the server so the same
- * string works for a version GoReleaser strips and for one it does not.
+ * a source build.
+ *
+ * The server decides which spelling applies and sends both (`tag` and
+ * `version`); this only picks. Guessing a `v` here is what produced three
+ * spellings for one release across the CLI, the API and the console.
  */
 export function formatBuildVersion(info: BuildInfo | null | undefined): string {
-  if (!info?.version) return "";
-  return RELEASE_VERSION.test(info.version) ? `v${info.version}` : info.version;
+  return info?.tag || info?.version || "";
 }
 
-/** The tooltip behind the version: it is where the commit hash belongs, since
- * the footer has room for one short string and a bug report needs the hash. */
+/**
+ * The detail behind the version: it is where the commit hash belongs, since the
+ * footer has room for one short string and a bug report needs the hash.
+ *
+ * The date stays RFC3339 rather than going through formatDateTime: this string
+ * exists to be copied into a bug report, where "2026-12-10T00:00:00Z" is
+ * unambiguous and a localized time is not.
+ */
 export function formatBuildDetail(info: BuildInfo | null | undefined): string {
   if (!info?.version) return "";
   return [formatBuildVersion(info), info.commit, info.date].filter(Boolean).join(" · ");

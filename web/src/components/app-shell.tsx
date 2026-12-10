@@ -1,8 +1,8 @@
 import { Activity, Bell, CalendarClock, Globe, Languages, LayoutDashboard, LogOut, Moon, Plug, Settings, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { BrandMark } from "@/components/brand";
+import { BuildBadge } from "@/components/build-badge";
 import { cn } from "@/lib/utils";
-import { formatBuildDetail, formatBuildVersion } from "@/lib/format";
 import { routeHref, type Route } from "@/lib/router";
 import type { TranslationKey } from "@/lib/i18n";
 import type { BuildInfo, User } from "@/lib/types";
@@ -44,20 +44,9 @@ export function AppShell({
   const dark = resolvedTheme === "dark";
   const toggle = () => setTheme(dark ? "light" : "dark");
   // Rendered in the footer rather than behind a menu: "which version are you
-  // running" is the first question in every bug report, and a tooltip carries
-  // the commit hash for the follow-up.
-  const buildLabel = formatBuildVersion(build);
-  const buildDetail = formatBuildDetail(build);
-  const buildBadge = buildLabel ? (
-    <span
-      // shrink-0 in the mobile header, where the lockup text is what truncates:
-      // a version that collapses to "…" answers nothing.
-      className="shrink-0 truncate px-1 text-[10px] leading-4 text-muted-foreground/80"
-      title={buildDetail}
-    >
-      {buildLabel}
-    </span>
-  ) : null;
+  // running" is the first question in every bug report. BuildBadge keeps the
+  // commit hash reachable without a mouse.
+  const buildBadge = <BuildBadge build={build} />;
 
   const nav = (
     <nav className="flex gap-1 overflow-x-auto lg:flex-1 lg:flex-col">
