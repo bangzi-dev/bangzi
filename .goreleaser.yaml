@@ -68,7 +68,10 @@ checksum:
 changelog:
   sort: asc
   filters:
-    exclude: ["^docs:", "^test:", "^chore:"]
+    # Merge commits say nothing a reader of the notes needs: the change they
+    # bring is already listed under its own subject. `^docs:`/`^test:`/`^chore:`
+    # are excluded for the same reason, one level down.
+    exclude: ["^Merge pull request", "^Merge branch", "^docs:", "^test:", "^chore:"]
 
 # ghcr and GitHub both answer with a 5xx now and then, and a run that dies on the
 # third image has to be cut again by hand. v2.15.3 moved this to the root, where it
@@ -167,18 +170,19 @@ release:
   # release, never unset, so these templates can reference them safely); the
   # migration note comes from .github/scripts/release-migration-note.sh because
   # a GoReleaser template cannot diff git history itself.
+  # The first release has no previous tag to pin, and printing an empty one
+  # ("docker pull …:") reads like a broken command, so the whole block is
+  # conditional rather than annotated.
   header: |
     ## Upgrading
+    {{ if .Env.PREVIOUS_TAG }}
+    Roll back by pinning the previous tag, `{{ .Env.PREVIOUS_TAG }}`, which is always left in place:
 
-    Roll back by pinning the previous tag, which is always left in place.
-
-    - Container: `docker pull ghcr.io/bangzi-dev/bangzi:{{ .Env.PREVIOUS_TAG }}`
-      (or the `docker.io/bangzidev/bangzi` name) and restart with that tag.
-    - Binary: keep the previous `bangzi`/`bangzi-probe` files; point
-      `BANGZI_DATA_DIR` at the same data directory only if the release you are
-      rolling back from carries no migration, per the note below.
-
-    Previous tag: `{{ .Env.PREVIOUS_TAG }}`. On the first release that is empty.
+    - Container: `docker pull ghcr.io/bangzi-dev/bangzi:{{ .Env.PREVIOUS_TAG }}` (or the `docker.io/bangzidev/bangzi` name) and restart with that tag.
+    - Binary: keep the previous `bangzi`/`bangzi-probe` files; point `BANGZI_DATA_DIR` at the same data directory only if the release you are rolling back from carries no migration, per the note below.
+    {{ else }}
+    This is the first release, so there is no previous tag to pin. Later releases carry the rollback command here.
+    {{ end }}
 
   footer: |
     {{ .Env.RELEASE_MIGRATION_NOTE }}
