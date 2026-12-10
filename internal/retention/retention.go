@@ -68,9 +68,16 @@ func (c *Cleaner) RunOnce(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("prune check results: %w", err)
 	}
-	incidents, err := c.store.DeleteIncidentsBefore(ctx, cutoff)
-	if err != nil {
-		return fmt.Errorf("prune incidents: %w", err)
+	// Incident history is not tied to the result window: with no setting it is
+	// kept forever, because a resolved incident is tiny and a year of status
+	// page bars next to a quarter of incident history reads as a bug.
+	var incidents int64
+	if cfg.IncidentRetentionDays > 0 {
+		incidentCutoff := dayStart(time.Now().UTC().AddDate(0, 0, -cfg.IncidentRetentionDays))
+		incidents, err = c.store.DeleteIncidentsBefore(ctx, incidentCutoff)
+		if err != nil {
+			return fmt.Errorf("prune incidents: %w", err)
+		}
 	}
 	deliveries, err := c.store.DeleteNotificationDeliveriesBefore(ctx, cutoff)
 	if err != nil {

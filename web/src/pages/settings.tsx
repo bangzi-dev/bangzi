@@ -268,6 +268,18 @@ export function SettingsPage() {
                   <FieldDescription>{t("settings.retentionHint")}</FieldDescription>
                 </Field>
                 <Field>
+                  <FieldLabel htmlFor="incident-retention">{t("settings.incidentRetentionDays")}</FieldLabel>
+                  <Input
+                    id="incident-retention"
+                    type="number"
+                    min={0}
+                    value={form.incidentRetentionDays}
+                    onChange={(event) => update("incidentRetentionDays", Number(event.target.value))}
+                  />
+
+                  <FieldDescription>{t("settings.incidentRetentionHint")}</FieldDescription>
+                </Field>
+                <Field>
                   <FieldLabel htmlFor="timezone">{t("settings.timezone")}</FieldLabel>
                   <Select value={form.timezone} onValueChange={(value) => update("timezone", value)}>
                     <SelectTrigger id="timezone">

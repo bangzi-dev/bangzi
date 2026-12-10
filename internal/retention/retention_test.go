@@ -10,6 +10,7 @@ import (
 
 	"github.com/bangzi-dev/bangzi/internal/db"
 	"github.com/bangzi-dev/bangzi/internal/model"
+	"github.com/bangzi-dev/bangzi/internal/settings"
 	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
@@ -257,4 +258,96 @@ func TestRunOncePrunesOldDeliveries(t *testing.T) {
 	if len(rows) != 1 || !rows[0].OK {
 		t.Errorf("only the fresh delivery should survive, got %+v", rows)
 	}
+}
+
+// A status page can show a year of bars; its incident history must not empty out
+// at the result-retention horizon.
+func TestResolvedIncidentsOutliveTheResultWindow(t *testing.T) {
+	ctx := context.Background()
+	st := newTestStore(t)
+	monitorID := createRetentionMonitor(t, st)
+
+	old := time.Now().UTC().AddDate(0, 0, -200)
+	id, err := st.CreateIncident(ctx, model.Incident{
+		MonitorID: monitorID, ProbeID: model.LocalProbeID, StartedAt: old,
+	})
+	if err != nil {
+		t.Fatalf("CreateIncident: %v", err)
+	}
+	resolved := old.Add(time.Hour)
+	if err := st.ResolveIncident(ctx, id, resolved); err != nil {
+		t.Fatalf("ResolveIncident: %v", err)
+	}
+
+	cleaner := New(st, slog.New(slog.DiscardHandler))
+	if err := cleaner.RunOnce(ctx); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+
+	incidents, err := st.ListIncidentsForMonitors(ctx, []int64{monitorID}, old.AddDate(0, 0, -1), time.Now().UTC(), 10)
+	if err != nil {
+		t.Fatalf("ListIncidentsForMonitors: %v", err)
+	}
+	if len(incidents) != 1 {
+		t.Fatalf("the incident should have survived the sweep, got %d", len(incidents))
+	}
+}
+
+func TestIncidentRetentionPrunesOnlyWhenConfigured(t *testing.T) {
+	ctx := context.Background()
+	st := newTestStore(t)
+	monitorID := createRetentionMonitor(t, st)
+
+	cfg, err := settings.Load(ctx, st)
+	if err != nil {
+		t.Fatalf("load settings: %v", err)
+	}
+	cfg.IncidentRetentionDays = 30
+	if err := cfg.Save(ctx, st); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+
+	old := time.Now().UTC().AddDate(0, 0, -200)
+	resolvedID, err := st.CreateIncident(ctx, model.Incident{MonitorID: monitorID, ProbeID: model.LocalProbeID, StartedAt: old})
+	if err != nil {
+		t.Fatalf("CreateIncident: %v", err)
+	}
+	if err := st.ResolveIncident(ctx, resolvedID, old.Add(time.Hour)); err != nil {
+		t.Fatalf("ResolveIncident: %v", err)
+	}
+	// Open since long ago: a region that has been down for a year is still down.
+	openID, err := st.CreateIncident(ctx, model.Incident{MonitorID: monitorID, ProbeID: model.LocalProbeID, StartedAt: old})
+	if err != nil {
+		t.Fatalf("CreateIncident: %v", err)
+	}
+
+	cleaner := New(st, slog.New(slog.DiscardHandler))
+	if err := cleaner.RunOnce(ctx); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+
+	incidents, err := st.ListIncidentsForMonitors(ctx, []int64{monitorID}, old.AddDate(0, 0, -1), time.Now().UTC(), 10)
+	if err != nil {
+		t.Fatalf("ListIncidentsForMonitors: %v", err)
+	}
+	var ids []int64
+	for _, incident := range incidents {
+		ids = append(ids, incident.ID)
+	}
+	if len(ids) != 1 || ids[0] != openID {
+		t.Errorf("only the open incident should remain, got %v (open was %d)", ids, openID)
+	}
+}
+
+func createRetentionMonitor(t *testing.T, st *store.Store) int64 {
+	t.Helper()
+	id, err := st.CreateMonitor(context.Background(), model.Monitor{
+		Name: "m", Kind: model.KindHTTP, Target: "https://example.com",
+		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateMonitor: %v", err)
+	}
+	return id
 }
