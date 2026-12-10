@@ -254,6 +254,8 @@ export type Settings = {
   timezone: string;
   /** The status page /status opens on; empty means the first one. */
   entryPageSlug: string;
+  /** Whether /metrics is served; it always needs an API token. */
+  metricsEnabled: boolean;
 };
 
 export type AnnouncementStyle = "info" | "warning" | "danger" | "success";

@@ -17,6 +17,7 @@ const (
 	KeyRetentionDays  = "retention_days"
 	KeyTimezone       = "timezone"
 	KeyEntryPageSlug  = "entry_page_slug"
+	KeyMetricsEnabled = "metrics_enabled"
 )
 
 // Defaults for a fresh installation.
@@ -37,6 +38,9 @@ type Settings struct {
 	Timezone       string `json:"timezone"`
 	// EntryPageSlug is the page /status opens on; empty means the first one.
 	EntryPageSlug string `json:"entryPageSlug"`
+	// MetricsEnabled exposes the Prometheus scrape endpoint. Off by default:
+	// its labels carry monitor names.
+	MetricsEnabled bool `json:"metricsEnabled"`
 }
 
 // Defaults returns the settings of a fresh installation.
@@ -74,6 +78,7 @@ func Load(ctx context.Context, st *store.Store) (Settings, error) {
 	if v, ok := raw[KeyEntryPageSlug]; ok {
 		out.EntryPageSlug = v
 	}
+	out.MetricsEnabled = raw[KeyMetricsEnabled] == "true"
 	return out, nil
 }
 
@@ -88,6 +93,7 @@ func (s Settings) Save(ctx context.Context, st *store.Store) error {
 		KeyRetentionDays:  strconv.Itoa(s.RetentionDays),
 		KeyTimezone:       s.Timezone,
 		KeyEntryPageSlug:  s.EntryPageSlug,
+		KeyMetricsEnabled: strconv.FormatBool(s.MetricsEnabled),
 	}
 	for key, value := range pairs {
 		if err := st.SetSetting(ctx, key, value); err != nil {

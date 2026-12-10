@@ -10,6 +10,17 @@ import (
 	"strings"
 )
 
+const countOpenIncidents = `-- name: CountOpenIncidents :one
+SELECT COUNT(*) FROM incidents WHERE resolved_at IS NULL
+`
+
+func (q *Queries) CountOpenIncidents(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOpenIncidents)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createIncident = `-- name: CreateIncident :execlastid
 INSERT INTO incidents (monitor_id, probe_id, started_at, consecutive_failures, last_error)
 VALUES (?, ?, ?, ?, ?)

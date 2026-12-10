@@ -28,6 +28,9 @@ WHERE monitor_id = ? AND probe_id = ?
   AND started_at < ? AND (resolved_at IS NULL OR resolved_at > ?)
 ORDER BY started_at DESC;
 
+-- name: CountOpenIncidents :one
+SELECT COUNT(*) FROM incidents WHERE resolved_at IS NULL;
+
 -- name: ListOpenIncidents :many
 SELECT * FROM incidents WHERE resolved_at IS NULL ORDER BY started_at DESC;
 

@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatDateTime, formatRelativeTime } from "@/lib/format";
@@ -303,6 +304,17 @@ export function SettingsPage() {
 
                 <FieldDescription>{t("settings.entryPageHint")}</FieldDescription>
               </Field>
+              <div className="flex items-start justify-between gap-4 rounded-xl border px-3.5 py-3">
+                <div className="min-w-0">
+                  <FieldLabel htmlFor="metrics-enabled">{t("settings.metricsEnabled")}</FieldLabel>
+                  <FieldDescription>{t("settings.metricsHint")}</FieldDescription>
+                </div>
+                <Switch
+                  id="metrics-enabled"
+                  checked={form.metricsEnabled}
+                  onCheckedChange={(checked) => update("metricsEnabled", checked)}
+                />
+              </div>
             </CardContent>
           </Panel>
 
