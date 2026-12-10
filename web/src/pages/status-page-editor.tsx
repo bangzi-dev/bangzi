@@ -249,9 +249,13 @@ export function StatusPageEditorPage({ id }: { id: number }) {
           lazily) so switching tabs never collapses the page height and
           reflows the layout — most visible on the tall Appearance tab. */}
       <Tabs value={tab} onValueChange={setTab} className="gap-4">
+        {/* touch-action pan-x: a vertical swipe starting on the tab bar must
+            scroll the page, not the bar; pb-[6px] pulls the trigger underline
+            inside the scrollport so overflow-x:auto does not also create a
+            tiny vertical scroll range (the bar jiggling up/down on touch). */}
         <TabsList
           variant="line"
-          className="w-full justify-start overflow-x-auto border-b border-border/60 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="w-full justify-start overflow-x-auto border-b border-border/60 pb-[6px] [touch-action:pan-x] [overscroll-behavior-x:contain] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden h-10!"
         >
           {(
             ["general", "access", "appearance", "monitors", "incidents", "domains", "analytics", "preview"] as const
