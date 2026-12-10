@@ -1,12 +1,17 @@
 import {
+  Bug,
   Check,
   Copy,
   Database,
+  ExternalLink,
+  GitFork,
+  Info,
   KeyRound,
   Plug,
   Plus,
   Radio,
   SlidersHorizontal,
+  Tag,
   Ticket,
   Trash2,
   X,
@@ -21,6 +26,7 @@ import {
   FieldDescription,
 } from "@/components/ui/field";
 import { DiscardChangesDialog } from "@/components/dirty-close-dialog";
+import { ISSUES_URL, RELEASES_URL, REPO_URL } from "@/components/project-links";
 import { listTimeZones } from "@/lib/timezones";
 import { isHttpUrl, parseBoundedInteger } from "@/lib/form-validation";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
@@ -276,6 +282,7 @@ export function SettingsPage() {
     { id: "security", label: t("settings.section.security"), icon: KeyRound },
     { id: "probes", label: t("settings.section.probes"), icon: Radio },
     { id: "api", label: t("settings.section.api"), icon: Ticket },
+    { id: "about", label: t("settings.section.about"), icon: Info },
   ];
   const passwordMismatch = confirmPassword !== "" && newPassword !== confirmPassword;
 
@@ -792,6 +799,35 @@ export function SettingsPage() {
                     </TableBody>
                   </Table>
                 ) : null}
+              </Panel>
+            </section>
+
+            <section id="settings-about" className="scroll-mt-6">
+              <Panel>
+                <CardHeader>
+                  <PanelTitle icon={Info}>{t("project.title")}</PanelTitle>
+                  <CardDescription>{t("project.description")}</CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-1">
+                  {[
+                    { href: REPO_URL, icon: GitFork, label: t("project.repo") },
+                    { href: ISSUES_URL, icon: Bug, label: t("project.issues") },
+                    { href: RELEASES_URL, icon: Tag, label: t("project.releases") },
+                  ].map((link) => (
+                    <a
+                      key={link.href}
+                      href={link.href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors hover:bg-muted/60"
+                    >
+                      <link.icon className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="flex-1">{link.label}</span>
+                      <span className="truncate font-mono text-xs text-muted-foreground">{link.href}</span>
+                      <ExternalLink className="size-3.5 shrink-0 text-muted-foreground" />
+                    </a>
+                  ))}
+                </CardContent>
               </Panel>
             </section>
           </div>

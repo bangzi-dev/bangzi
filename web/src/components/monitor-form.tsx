@@ -9,8 +9,8 @@ import {
 import { SchemaForm } from "@/components/schema-form";
 import { CheckList } from "@/components/check-list";
 import { DiscardChangesDialog, useDirtyClose } from "@/components/dirty-close-dialog";
-import { RouteLink } from "@/components/route-link";
 import { KindIcon } from "@/components/kind-icon";
+import { PluginPicker } from "@/components/plugin-picker";
 import { ErrorBlock } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import {
@@ -131,6 +131,7 @@ export function MonitorForm({
   const [error, setError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState(false);
   const [numericErrors, setNumericErrors] = useState<Record<string, boolean>>({});
+  const [pluginInvalid, setPluginInvalid] = useState(false);
   const [configBaseline, setConfigBaseline] = useState<string | null>(null);
   // Snapshot of the fields as first rendered; anything beyond it is unsaved work.
   const [mainBaseline] = useState(() =>
@@ -220,6 +221,10 @@ export function MonitorForm({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (kind === "plugin" && pluginId === NO_PLUGIN) {
+      setPluginInvalid(true);
+      return;
+    }
     const errors = validateFields(fields, configValues);
     setConfigErrors(errors);
     if (Object.keys(errors).length > 0) return;
@@ -323,35 +328,21 @@ export function MonitorForm({
               </div>
 
               {kind === "plugin" ? (
-                <Field>
-                  <FieldLabel htmlFor="monitor-plugin" required>
-                    {t("monitors.plugin")}
-                  </FieldLabel>
-                  <Select value={pluginId} onValueChange={(value) => value && setPluginId(value)}>
-                    <SelectTrigger id="monitor-plugin" aria-invalid={pluginId === NO_PLUGIN || undefined}>
-                      {pluginId === NO_PLUGIN ? (
-                        <span className="text-muted-foreground">{t("monitors.selectPlugin")}</span>
-                      ) : (
-                        pluginId
-                      )}
-                    </SelectTrigger>
-                    <SelectContent>
-                      {checkPlugins.map((plugin) => (
-                        <SelectItem key={plugin.id} value={plugin.id}>
-                          {plugin.id}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {checkPlugins.length === 0 ? (
-                    <FieldDescription>
-                      {t("monitors.noCheckPlugins")}{" "}
-                      <RouteLink route={{ name: "plugins" }} className="underline underline-offset-2">
-                        {t("monitors.goPlugins")}
-                      </RouteLink>
-                    </FieldDescription>
-                  ) : null}
-                </Field>
+                <PluginPicker
+                  id="monitor-plugin"
+                  label={t("monitors.plugin")}
+                  value={pluginId === NO_PLUGIN ? "" : pluginId}
+                  onChange={(next) => {
+                    setPluginId(next);
+                    setPluginInvalid(false);
+                  }}
+                  plugins={checkPlugins}
+                  loading={pluginsQuery.isPending}
+                  invalid={pluginInvalid}
+                  errorText={pluginInvalid ? t("monitors.pluginRequired") : undefined}
+                  placeholder={t("monitors.selectPlugin")}
+                  emptyTitle={t("monitors.noCheckPlugins")}
+                />
               ) : null}
 
               <Field>

@@ -1,4 +1,4 @@
-import { Download, ExternalLink, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { Download, ExternalLink, LoaderCircle, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Chip } from "@/components/chip";
 import { MarketError } from "@/components/market-error";
@@ -232,7 +232,7 @@ function DetailDialog({
                     disabled={busy || versions.length < 2}
                     onClick={() => setConfirmRollback(true)}
                   >
-                    <RotateCcw />
+                    {busy ? <LoaderCircle className="animate-spin" /> : <RotateCcw />}
                     {t("action.rollback")}
                   </Button>
                   {versions.length < 2 ? (
@@ -514,27 +514,30 @@ export function PluginsPage() {
         </TabsContent>
 
         <TabsContent value="market" className="mt-3 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-56 flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                className="pl-8"
-                placeholder={t("plugins.searchPlaceholder")}
-                aria-label={t("plugins.marketSearchLabel")}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              {search ? (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  aria-label={t("plugins.clearSearch")}
-                  className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                  <X className="size-3.5" />
-                </button>
-              ) : null}
-            </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <Field className="min-w-56 flex-1">
+              <FieldLabel htmlFor="plugin-market-search">{t("plugins.marketSearchLabel")}</FieldLabel>
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="plugin-market-search"
+                  className="pl-8"
+                  placeholder={t("plugins.searchPlaceholder")}
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+                {search ? (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    aria-label={t("plugins.clearSearch")}
+                    className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                ) : null}
+              </div>
+            </Field>
             <Field className="w-48">
               <FieldLabel htmlFor="plugin-kind-filter">{t("plugins.kindFilterLabel")}</FieldLabel>
               <Select value={kind} onValueChange={(value) => value && setKind(value)}>
@@ -661,12 +664,28 @@ export function PluginsPage() {
                                 onClick={() => setUpgrading(entry)}
                               >
                                 <Download />
-                                {t("action.upgrade")}
+                                {busyKey === `upgrade:${entry.id}` ? (
+                                  <>
+                                    <LoaderCircle className="animate-spin" />
+                                    {t("plugins.upgrading")}
+                                  </>
+                                ) : (
+                                  t("action.upgrade")
+                                )}
                               </Button>
                             ) : entry.installedVersion ? null : (
                               <Button size="sm" disabled={busyKey !== null} onClick={() => setInstalling(entry)}>
-                                <Download />
-                                {t("action.install")}
+                                {busyKey === `install:${entry.id}` ? (
+                                  <>
+                                    <LoaderCircle className="animate-spin" />
+                                    {t("plugins.installing")}
+                                  </>
+                                ) : (
+                                  <>
+                                    <Download />
+                                    {t("action.install")}
+                                  </>
+                                )}
                               </Button>
                             )}
                           </div>
@@ -710,7 +729,14 @@ export function PluginsPage() {
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
             <AlertDialogAction disabled={busyKey !== null} onClick={() => installing && void install(installing)}>
-              {t("action.install")}
+              {installing && busyKey === `install:${installing.id}` ? (
+                <>
+                  <LoaderCircle className="animate-spin" />
+                  {t("plugins.installing")}
+                </>
+              ) : (
+                t("action.install")
+              )}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -728,7 +754,14 @@ export function PluginsPage() {
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
             <AlertDialogAction disabled={busyKey !== null} onClick={() => upgrading && void upgrade(upgrading)}>
-              {t("action.upgrade")}
+              {upgrading && busyKey === `upgrade:${upgrading.id}` ? (
+                <>
+                  <LoaderCircle className="animate-spin" />
+                  {t("plugins.upgrading")}
+                </>
+              ) : (
+                t("action.upgrade")
+              )}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -749,7 +782,14 @@ export function PluginsPage() {
               disabled={busyKey !== null}
               onClick={() => uninstalling && void uninstall(uninstalling)}
             >
-              {t("action.uninstall")}
+              {uninstalling && busyKey === `uninstall:${uninstalling.id}` ? (
+                <>
+                  <LoaderCircle className="animate-spin" />
+                  {t("plugins.uninstalling")}
+                </>
+              ) : (
+                t("action.uninstall")
+              )}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

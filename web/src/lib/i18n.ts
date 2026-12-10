@@ -693,6 +693,18 @@ const en = {
   "maintenance.invalidWindow": "End must be after start",
   "announcements.titleRequired": "Title is required",
   "channels.goPlugins": "Install a notifier plugin first",
+  "plugins.installing": "Installing…",
+  "plugins.upgrading": "Upgrading…",
+  "plugins.uninstalling": "Uninstalling…",
+  "picker.installedHint": "Install one from the plugin market first, then come back — it will appear here.",
+  "project.repo": "GitHub repository",
+  "project.issues": "Report an issue",
+  "project.releases": "Releases",
+  "project.title": "About Bangzi",
+  "project.description":
+    "Bangzi is free and open-source software (Apache-2.0). Browse the source, follow releases, or report a bug on GitHub.",
+  "settings.section.about": "About",
+  "monitors.pluginRequired": "Select a plugin first",
 };
 
 export type TranslationKey = keyof typeof en;
@@ -1381,6 +1393,17 @@ const zh: Record<TranslationKey, string> = {
   "maintenance.invalidWindow": "结束时间必须晚于开始时间",
   "announcements.titleRequired": "标题不能为空",
   "channels.goPlugins": "请先安装一个通知插件",
+  "plugins.installing": "安装中…",
+  "plugins.upgrading": "升级中…",
+  "plugins.uninstalling": "卸载中…",
+  "picker.installedHint": "请先去插件市场安装，返回此页后即可在这里选择。",
+  "project.repo": "GitHub 仓库",
+  "project.issues": "反馈问题",
+  "project.releases": "发布版本",
+  "project.title": "关于 Bangzi",
+  "project.description": "Bangzi 是自由开源软件（Apache-2.0）。可以在 GitHub 浏览源码、查看发布版本或反馈问题。",
+  "settings.section.about": "关于",
+  "monitors.pluginRequired": "请先选择插件",
 };
 
 export type Language = "en" | "zh";

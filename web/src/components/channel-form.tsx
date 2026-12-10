@@ -8,7 +8,7 @@ import {
   FieldError as FieldErrorMessage,
 } from "@/components/ui/field";
 import { DiscardChangesDialog, useDirtyClose } from "@/components/dirty-close-dialog";
-import { RouteLink } from "@/components/route-link";
+import { PluginPicker } from "@/components/plugin-picker";
 import { SchemaForm } from "@/components/schema-form";
 import { ErrorBlock, LoadingBlock } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -335,37 +335,21 @@ export function ChannelForm({
                 </div>
               ) : (
                 <div className="flex flex-col gap-3">
-                  <Field>
-                    <FieldLabel htmlFor="channel-plugin" required>
-                      {t("channels.plugin")}
-                    </FieldLabel>
-                    <Select value={pluginId} onValueChange={(value) => value && setPluginId(value)}>
-                      <SelectTrigger id="channel-plugin" aria-invalid={pluginRequiredError || undefined}>
-                        {pluginId === NO_PLUGIN ? (
-                          <span className="text-muted-foreground">{t("channels.selectPlugin")}</span>
-                        ) : (
-                          pluginId
-                        )}
-                      </SelectTrigger>
-                      <SelectContent>
-                        {notifiers.map((plugin) => (
-                          <SelectItem key={plugin.id} value={plugin.id}>
-                            {plugin.id}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-
-                    {pluginRequiredError ? <FieldErrorMessage>{t("channels.pluginRequired")}</FieldErrorMessage> : null}
-                    {!plugins.isPending && notifiers.length === 0 ? (
-                      <FieldDescription>
-                        {t("channels.noNotifierPlugins")}{" "}
-                        <RouteLink route={{ name: "plugins" }} className="underline underline-offset-2">
-                          {t("monitors.goPlugins")}
-                        </RouteLink>
-                      </FieldDescription>
-                    ) : null}
-                  </Field>
+                  <PluginPicker
+                    id="channel-plugin"
+                    label={t("channels.plugin")}
+                    value={pluginId === NO_PLUGIN ? "" : pluginId}
+                    onChange={(next) => {
+                      setPluginId(next);
+                      setPluginRequiredError(false);
+                    }}
+                    plugins={notifiers}
+                    loading={plugins.isPending}
+                    invalid={pluginRequiredError}
+                    errorText={pluginRequiredError ? t("channels.pluginRequired") : undefined}
+                    placeholder={t("channels.selectPlugin")}
+                    emptyTitle={t("channels.noNotifierPlugins")}
+                  />
                   {pluginId !== NO_PLUGIN ? (
                     <>
                       <h4 className="text-xs font-medium">{t("channels.pluginConfig")}</h4>

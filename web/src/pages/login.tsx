@@ -2,6 +2,7 @@ import { Check, Eye, EyeOff } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { BrandMark } from "@/components/brand";
 import { BuildBadge } from "@/components/build-badge";
+import { ProjectLinks } from "@/components/project-links";
 import { ErrorBlock } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel, FieldDescription, FieldError } from "@/components/ui/field";
@@ -128,8 +129,9 @@ export function LoginPage({
 
         {/* Before signing in is exactly when someone asks which version this
             is, and the commit hash has to be reachable from there too. */}
-        <div className="mt-5 flex justify-center text-[11px]">
+        <div className="mt-5 flex flex-col items-center justify-center gap-2 text-[11px]">
           <BuildBadge build={build} />
+          <ProjectLinks />
         </div>
       </div>
     </div>
