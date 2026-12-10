@@ -28,17 +28,17 @@ which told the time and raised the alarm.
 JavaScript → [Quick start](#docker-compose-recommended)
 
 <p align="center">
-  <img src="assets/screenshots/dashboard.png" alt="Bangzi overview: every monitor operational, 100% availability over 24 hours" width="920" />
+  <img src="assets/screenshots/dashboard.webp" alt="Bangzi overview: every monitor operational, 100% availability over 24 hours" width="920" />
 </p>
 
 <table>
   <tr>
     <td width="50%">
-      <img src="assets/screenshots/status-page.png" alt="Public status page: groups of monitors with 30-day uptime bars" width="100%" />
+      <img src="assets/screenshots/status-page.webp" alt="Public status page: groups of monitors with 30-day uptime bars" width="100%" />
       <p align="center"><em>Public status page, rendered on the server</em></p>
     </td>
     <td width="50%">
-      <img src="assets/screenshots/monitor-detail.png" alt="Monitor detail: response-time history and availability table" width="100%" />
+      <img src="assets/screenshots/monitor-detail.webp" alt="Monitor detail: response-time history and availability table" width="100%" />
       <p align="center"><em>Monitor detail with response-time history</em></p>
     </td>
   </tr>
