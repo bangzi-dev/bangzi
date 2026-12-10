@@ -15,6 +15,8 @@ export type Monitor = {
   retryIntervalSec: number;
   /** Minutes between still-down reminders; 0 sends the state change once. */
   remindAfterMin: number;
+  /** How locations combine into one verdict: "any", "all" or "quorum:N". */
+  probePolicy: string;
   channelIds: number[];
   probeIds: string[];
   tags: string[];

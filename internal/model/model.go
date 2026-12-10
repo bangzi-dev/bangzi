@@ -39,13 +39,16 @@ type Monitor struct {
 	RetryIntervalSec int             `json:"retryIntervalSec"`
 	// RemindAfterMin repeats a still-down notification while an incident is open.
 	// Zero sends the state change once, which is the default.
-	RemindAfterMin int       `json:"remindAfterMin"`
-	ChannelIDs     []int64   `json:"channelIds"`
-	ProbeIDs       []string  `json:"probeIds"`
-	Tags           []string  `json:"tags"`
-	Enabled        bool      `json:"enabled"`
-	CreatedAt      time.Time `json:"createdAt"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	RemindAfterMin int `json:"remindAfterMin"`
+	// ProbePolicy decides how the locations combine into one verdict: "any"
+	// (the default, every location speaks for itself), "all", or "quorum:N".
+	ProbePolicy string    `json:"probePolicy"`
+	ChannelIDs  []int64   `json:"channelIds"`
+	ProbeIDs    []string  `json:"probeIds"`
+	Tags        []string  `json:"tags"`
+	Enabled     bool      `json:"enabled"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
 // MonitorStatus is the current health of a monitor at one probe.
@@ -184,6 +187,16 @@ type NotificationDelivery struct {
 	Error       string    `json:"error,omitempty"`
 }
 
+// MonitorVerdict is the combined status of a monitor's locations, remembered so
+// a policy can tell a change from a repetition.
+type MonitorVerdict struct {
+	MonitorID  int64
+	Status     MonitorStatus
+	Since      time.Time
+	DownProbes []string
+	UpdatedAt  time.Time
+}
+
 // APIToken is a named credential for programmatic access. The secret itself is
 // never stored, so it is absent here by construction.
 type APIToken struct {
@@ -240,6 +253,9 @@ type Event struct {
 	// Probe carries the location label when the event originates from a remote
 	// probe; empty for the local probe.
 	Probe string `json:"probe,omitempty"`
+	// Probes lists every location the aggregate event is about, when the
+	// monitor's policy combines locations into one message.
+	Probes []string `json:"probes,omitempty"`
 }
 
 // EventMonitor is the monitor section of an Event.

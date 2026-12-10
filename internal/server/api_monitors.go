@@ -28,6 +28,7 @@ type monitorInput struct {
 	Retries          int               `json:"retries"`
 	RetryIntervalSec int               `json:"retryIntervalSec"`
 	RemindAfterMin   int               `json:"remindAfterMin"`
+	ProbePolicy      string            `json:"probePolicy"`
 	ChannelIDs       []int64           `json:"channelIds"`
 	ProbeIDs         []string          `json:"probeIds"`
 	Tags             []string          `json:"tags"`
@@ -54,6 +55,7 @@ func (in monitorInput) toModel() model.Monitor {
 		Retries:          in.Retries,
 		RetryIntervalSec: in.RetryIntervalSec,
 		RemindAfterMin:   in.RemindAfterMin,
+		ProbePolicy:      normalizeProbePolicy(in.ProbePolicy),
 		ChannelIDs:       in.ChannelIDs,
 		ProbeIDs:         probeIDs,
 		Tags:             in.Tags,
@@ -528,6 +530,9 @@ func (s *Server) validateMonitor(r *http.Request, m model.Monitor) error {
 	if m.RemindAfterMin < 0 || m.RemindAfterMin > 10080 {
 		return fmt.Errorf("remindAfterMin must be between 0 and 10080")
 	}
+	if _, _, err := model.ParseProbePolicy(m.ProbePolicy); err != nil {
+		return err
+	}
 	if len(m.ProbeIDs) == 0 {
 		return fmt.Errorf("at least one probe is required")
 	}
@@ -596,4 +601,14 @@ func newPushToken() string {
 		panic(err)
 	}
 	return hex.EncodeToString(buf)
+}
+
+// normalizeProbePolicy stores the trimmed form, defaulting to "any" so the
+// column always says what the monitor does.
+func normalizeProbePolicy(value string) string {
+	trimmed := strings.ToLower(strings.TrimSpace(value))
+	if trimmed == "" {
+		return string(model.PolicyAny)
+	}
+	return trimmed
 }

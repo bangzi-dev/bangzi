@@ -146,6 +146,7 @@ func placeholders(ev model.Event) map[string]string {
 	if ev.Check.StatusCode != nil {
 		values["check.statusCode"] = strconv.Itoa(*ev.Check.StatusCode)
 	}
+	values["probes"] = strings.Join(ev.Probes, ", ")
 	if ev.Incident != nil {
 		values["incident.startedAt"] = ev.Incident.StartedAt.UTC().Format("2006-01-02T15:04:05Z07:00")
 		values["incident.consecutiveFailures"] = strconv.Itoa(ev.Incident.ConsecutiveFailures)
