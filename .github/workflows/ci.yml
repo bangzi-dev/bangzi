@@ -163,6 +163,11 @@ jobs:
       - name: Test the govulncheck wrapper
         run: bash .github/scripts/go-vulncheck.test.sh
 
+      # Real git repositories, a stubbed gh: the plugins sync opens a pull
+      # request in another repository, which is not something to test live.
+      - name: Test the plugins sync script
+        run: bash .github/scripts/sync-plugins-host-api.test.sh
+
   # The workflows themselves are code: a typo in `needs`, an `inputs` reference
   # on a push event, or a shell slip in a `run:` block otherwise waits for the
   # tag that triggers release.yml. actionlint catches the YAML/expression class
