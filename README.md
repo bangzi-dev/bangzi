@@ -1,11 +1,22 @@
-# Bangzi 梆子
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/bangzi-mark-dark.svg" />
+    <img src="assets/logo/bangzi-mark.svg" alt="Bangzi 梆子 logo" width="144" height="144" />
+  </picture>
+</p>
 
-*The night watchman's clapper, for your servers.*
+<h1 align="center">Bangzi 梆子</h1>
 
-[![CI](https://github.com/bangzi-dev/bangzi/actions/workflows/ci.yml/badge.svg)](https://github.com/bangzi-dev/bangzi/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/bangzi-dev/bangzi)](https://github.com/bangzi-dev/bangzi/releases)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-[![Go](https://img.shields.io/badge/go-1.27-00ADD8)](go.mod)
+<p align="center">
+  <em>The night watchman's clapper, for your servers.</em>
+</p>
+
+<p align="center">
+  <a href="https://github.com/bangzi-dev/bangzi/actions/workflows/ci.yml"><img src="https://github.com/bangzi-dev/bangzi/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/bangzi-dev/bangzi/releases"><img src="https://img.shields.io/github/v/release/bangzi-dev/bangzi" alt="Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License" /></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/go-1.27-00ADD8" alt="Go" /></a>
+</p>
 
 Bangzi is a self-hosted uptime monitor that ships as one Go binary: no runtime,
 no build stage inside the container, no sidecar database. Checks, incidents,
