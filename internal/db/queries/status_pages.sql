@@ -4,8 +4,8 @@ INSERT INTO status_pages (
     published, search_engine_index, password_hash, show_tags, show_powered_by,
     show_certificate_expiry, show_only_last_heartbeat, bar_mode, bar_days, probe_scope,
     auto_refresh_sec, custom_css, analytics_type, analytics_id, analytics_script_url,
-    rss_title, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    rss_title, language, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetStatusPage :one
 SELECT * FROM status_pages WHERE id = ?;
@@ -33,7 +33,7 @@ UPDATE status_pages SET
     password_hash = ?, show_tags = ?, show_powered_by = ?, show_certificate_expiry = ?,
     show_only_last_heartbeat = ?, bar_mode = ?, bar_days = ?, probe_scope = ?,
     auto_refresh_sec = ?, custom_css = ?, analytics_type = ?, analytics_id = ?,
-    analytics_script_url = ?, rss_title = ?, updated_at = ?
+    analytics_script_url = ?, rss_title = ?, language = ?, updated_at = ?
 WHERE id = ?;
 
 -- name: UpdateStatusPageLogo :exec

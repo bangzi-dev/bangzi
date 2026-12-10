@@ -32,6 +32,12 @@ type pageData struct {
 	Maintenances      []maintenanceView  `json:"maintenances"`
 	History           []historyDay       `json:"history"`
 	OlderURL          string             `json:"olderUrl,omitempty"`
+	// Lang is the language the page resolved to, for the html element and the
+	// catalog lookups the default template makes.
+	Lang string `json:"lang"`
+	// translations carries the catalog of Lang. A page has to work without
+	// JavaScript, so the strings are resolved here rather than in the browser.
+	translations
 }
 
 // groupView is one section of the page. An empty name renders the monitors

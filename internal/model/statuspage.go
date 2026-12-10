@@ -54,8 +54,11 @@ type StatusPage struct {
 	AnalyticsID           string
 	AnalyticsScriptURL    string
 	RSSTitle              string
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
+	// Language is the language the page renders in: "auto" negotiates from the
+	// visitor's Accept-Language header.
+	Language  string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 
 	Groups  []StatusPageGroup
 	Domains []string

@@ -1,0 +1,144 @@
+package statuspage
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/bangzi-dev/bangzi/internal/model"
+)
+
+func TestNegotiateLanguage(t *testing.T) {
+	cases := []struct {
+		header string
+		want   Language
+	}{
+		{"", LanguageEN},
+		{"zh-CN,zh;q=0.9,en;q=0.8", LanguageZH},
+		{"zh-TW", LanguageZH},
+		{"en-US,en;q=0.9", LanguageEN},
+		{"fr-FR,fr;q=0.9", LanguageEN},
+		{"zh;q=0.1,en;q=0.9", LanguageEN},
+		{"de;q=0.7,zh;q=0.8", LanguageZH},
+		{"*", LanguageEN},
+		{";;;q=nope", LanguageEN},
+		{"zh;q=0.0", LanguageEN},
+	}
+	for _, tc := range cases {
+		if got := negotiateLanguage(tc.header); got != tc.want {
+			t.Errorf("Accept-Language %q = %s, want %s", tc.header, got, tc.want)
+		}
+	}
+}
+
+func TestResolveLanguage(t *testing.T) {
+	if got := resolveLanguage("en", "zh-CN"); got != LanguageEN {
+		t.Errorf("a pinned page must ignore the visitor, got %s", got)
+	}
+	if got := resolveLanguage("", "zh-CN"); got != LanguageZH {
+		t.Errorf("an unset page follows the visitor, got %s", got)
+	}
+	if got := resolveLanguage("auto", "zh-CN"); got != LanguageZH {
+		t.Errorf("auto follows the visitor, got %s", got)
+	}
+	if got := resolveLanguage("bad-value", "zh-CN"); got != LanguageZH {
+		t.Errorf("an unreadable setting falls back to negotiation, got %s", got)
+	}
+}
+
+func TestParseLanguage(t *testing.T) {
+	for _, value := range []string{"auto", "en", "zh", " ZH "} {
+		if _, err := ParseLanguage(value); err != nil {
+			t.Errorf("%q should be accepted: %v", value, err)
+		}
+	}
+	if _, err := ParseLanguage("fr"); err == nil {
+		t.Error("an unavailable language must be rejected")
+	}
+}
+
+// A key the template asks for but the catalog does not carry would render as the
+// key itself in front of a customer.
+func TestCatalogCoversEveryTemplateString(t *testing.T) {
+	keyPattern := regexp.MustCompile(`\$\.Text\s+"([A-Za-z0-9]+)"|statusKey`)
+	if !keyPattern.MatchString(defaultTemplate) {
+		t.Fatal("the template scanning regexp no longer matches the template")
+	}
+
+	used := map[string]bool{"statusKey": false}
+	for _, match := range regexp.MustCompile(`\$\.Text\s+"([A-Za-z0-9]+)"`).FindAllStringSubmatch(defaultTemplate, -1) {
+		used[match[1]] = true
+	}
+	// The status words are reached through statusKey, so they are in the
+	// catalog without appearing as literals.
+	for _, key := range []string{"statusUp", "statusDown", "statusPending", "statusMaintenance", "statusPaused"} {
+		used[key] = true
+	}
+
+	for _, language := range Languages() {
+		if language == LanguageAuto {
+			continue
+		}
+		for key := range used {
+			if key == "statusKey" {
+				continue
+			}
+			if _, ok := catalog[language][key]; !ok {
+				t.Errorf("language %s is missing %q", language, key)
+			}
+		}
+	}
+	// And the catalog carries nothing the template cannot use, so a removed
+	// string does not linger as a dead translation.
+	for key := range catalog[LanguageEN] {
+		if !used[key] {
+			t.Errorf("catalog key %q is not used by the template", key)
+		}
+	}
+}
+
+func fetchWithLanguage(t *testing.T, handler http.Handler, path, acceptLanguage string) (string, int) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	if acceptLanguage != "" {
+		req.Header.Set("Accept-Language", acceptLanguage)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec.Body.String(), rec.Code
+}
+
+func TestPageLanguageFollowsTheVisitor(t *testing.T) {
+	f := newFixture(t, false)
+	f.page(t, "auto", nil)
+	f.page(t, "pinned", func(p *model.StatusPage) { p.Language = "en" })
+
+	body, code := fetchWithLanguage(t, f.handler, "/status/auto", "zh-CN,zh;q=0.9")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, `lang="zh"`) {
+		t.Errorf("the html element should declare zh: %s", body[:min(len(body), 400)])
+	}
+	if !strings.Contains(body, "所有系统运行正常") {
+		t.Errorf("the banner should be Chinese: %s", body[:min(len(body), 1200)])
+	}
+	if strings.Contains(body, "All systems operational") {
+		t.Errorf("no English banner should remain: %s", body[:min(len(body), 1200)])
+	}
+
+	body, code = fetchWithLanguage(t, f.handler, "/status/pinned", "zh-CN,zh;q=0.9")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, `lang="en"`) || !strings.Contains(body, "All systems operational") {
+		t.Errorf("a pinned page must stay English: %s", body[:min(len(body), 1200)])
+	}
+
+	body, _ = fetchWithLanguage(t, f.handler, "/status/auto", "")
+	if !strings.Contains(body, `lang="en"`) || !strings.Contains(body, "All systems operational") {
+		t.Errorf("no header must fall back to English: %s", body[:min(len(body), 1200)])
+	}
+}

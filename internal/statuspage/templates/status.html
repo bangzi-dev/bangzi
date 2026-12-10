@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-color-scheme="{{.ColorScheme}}">
+<html lang="{{.Lang}}" data-color-scheme="{{.ColorScheme}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -162,15 +162,15 @@ body {
     {{if .LogoURL}}<img class="status-logo" src="{{.LogoURL}}" alt="">{{end}}
     <h1>{{.Title}}</h1>
     {{if .Description}}<div class="status-description">{{.Description}}</div>{{end}}
-    <p class="status-updated">Updated {{stamp .Timezone .GeneratedAt}}</p>
+    <p class="status-updated">{{$.Text "updated"}} {{stamp .Timezone .GeneratedAt}}</p>
   </header>
 
   <p class="status-banner {{.Overall}}">
-    {{if eq .Overall "down"}}Some systems are down
-    {{else if eq .Overall "maintenance"}}Maintenance in progress
-    {{else if eq .Overall "pending"}}Checking systems
-    {{else if eq .Overall "empty"}}No monitors on this page yet
-    {{else}}All systems operational{{end}}
+    {{if eq .Overall "down"}}{{$.Text "bannerDown"}}
+    {{else if eq .Overall "maintenance"}}{{$.Text "bannerMaintenance"}}
+    {{else if eq .Overall "pending"}}{{$.Text "bannerPending"}}
+    {{else if eq .Overall "empty"}}{{$.Text "bannerEmpty"}}
+    {{else}}{{$.Text "bannerUp"}}{{end}}
   </p>
 
   {{if .Announcements}}
@@ -187,7 +187,7 @@ body {
 
   {{if .Maintenances}}
   <section class="maintenances">
-    <h2>Scheduled maintenance</h2>
+    <h2>{{$.Text "scheduled"}}</h2>
     {{range .Maintenances}}
     <div class="maintenance">
       <p class="maintenance-title">{{.Title}}</p>
@@ -203,7 +203,7 @@ body {
     {{if .Name}}<h2 class="group-name">{{.Name}}</h2>{{end}}
     {{range .Monitors}}
     <article class="monitor">
-      <span class="monitor-status {{.Status}}">{{.Status}}</span>
+      <span class="monitor-status {{.Status}}">{{$.Text (statusKey .Status)}}</span>
       <h3 class="monitor-name">
         {{if .LinkURL}}<a href="{{.LinkURL}}" rel="noopener noreferrer" target="_blank">{{.Name}}</a>{{else}}{{.Name}}{{end}}
       </h3>
@@ -219,9 +219,9 @@ body {
       </div>
       {{end}}
       <p class="monitor-uptime">
-        {{if .HasUptime}}{{percent .Uptime}} uptime over the last 24 hours{{else}}no data yet{{end}}
+        {{if .HasUptime}}{{$.Text "uptime24h" (percent .Uptime)}}{{else}}{{$.Text "noData"}}{{end}}
       </p>
-      {{if .HasCert}}<p class="monitor-cert{{if lt .CertDays 0}} expired{{else if lt .CertDays 14}} soon{{end}}">{{if lt .CertDays 0}}{{.CertSubject}} expired {{.CertDays}} days ago{{else}}{{.CertSubject}} expires in {{.CertDays}} day(s){{end}}</p>{{end}}
+      {{if .HasCert}}<p class="monitor-cert{{if lt .CertDays 0}} expired{{else if lt .CertDays 14}} soon{{end}}">{{if lt .CertDays 0}}{{if eq .CertSubject "Domain"}}{{$.Text "domain"}}{{else}}{{$.Text "certificate"}}{{end}} {{$.Text "certExpiredDays" (abs .CertDays)}}{{else}}{{if eq .CertSubject "Domain"}}{{$.Text "domain"}}{{else}}{{$.Text "certificate"}}{{end}} {{$.Text "certExpiresInDays" .CertDays}}{{end}}</p>{{end}}
       {{if and (eq .Status "down") .LastMessage}}<p class="monitor-message">{{.LastMessage}}</p>{{end}}
     </article>
     {{end}}
@@ -230,12 +230,12 @@ body {
 
   {{if .Incidents}}
   <section class="incidents">
-    <h2>Ongoing incidents</h2>
+    <h2>{{$.Text "ongoing"}}</h2>
     {{range .Incidents}}
     <div class="incident">
       <p class="incident-title">{{.MonitorName}}</p>
       {{if .Error}}<p class="incident-body">{{.Error}}</p>{{end}}
-      <p class="incident-time">Down for {{.Since}} · started {{stamp $.Timezone .StartedAt}}{{if .ProbeID}} · {{.ProbeID}}{{end}}</p>
+      <p class="incident-time">{{$.Text "downFor"}} {{.Since}} · {{$.Text "started"}} {{stamp $.Timezone .StartedAt}}{{if .ProbeID}} · {{.ProbeID}}{{end}}</p>
     </div>
     {{end}}
   </section>
@@ -243,25 +243,25 @@ body {
 
   {{if .History}}
   <section class="history">
-    <h2>Past incidents</h2>
+    <h2>{{$.Text "past"}}</h2>
     {{range .History}}
     <h3 class="history-day">{{.Date}}</h3>
     {{range .Entries}}
     <div class="incident">
       <p class="incident-title">{{.Title}}</p>
       {{if .Detail}}<p class="incident-body">{{.Detail}}</p>{{end}}
-      <p class="incident-time">{{stamp $.Timezone .StartedAt}}{{if .Duration}} · lasted {{.Duration}}{{end}}</p>
+      <p class="incident-time">{{stamp $.Timezone .StartedAt}}{{if .Duration}} · {{$.Text "lasted"}} {{.Duration}}{{end}}</p>
     </div>
     {{end}}
     {{end}}
-    {{if .OlderURL}}<p class="history-more"><a href="{{.OlderURL}}">Older incidents</a></p>{{end}}
+    {{if .OlderURL}}<p class="history-more"><a href="{{.OlderURL}}">{{$.Text "older"}}</a></p>{{end}}
   </section>
   {{end}}
 
   <footer class="footer">
     {{if .Footer}}<div class="footer-text">{{.Footer}}</div>{{end}}
-    {{if .ShowPoweredBy}}<p>Powered by <a href="https://github.com/bangzi-dev/bangzi" rel="noopener noreferrer">Bangzi</a></p>{{end}}
-    {{if .RefreshSec}}<p>Refreshed every {{.RefreshSec}}s{{if .RSSURL}} · <a href="{{.RSSURL}}">RSS</a>{{end}}</p>{{end}}
+    {{if .ShowPoweredBy}}<p>{{$.Text "poweredBy"}} <a href="https://github.com/bangzi-dev/bangzi" rel="noopener noreferrer">Bangzi</a></p>{{end}}
+    {{if .RefreshSec}}<p>{{$.Text "refreshedEvery" .RefreshSec}}{{if .RSSURL}} · <a href="{{.RSSURL}}">RSS</a>{{end}}</p>{{end}}
   </footer>
 </main>
 </body>
