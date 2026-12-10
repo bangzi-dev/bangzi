@@ -164,7 +164,7 @@ jobs:
           curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/${shellcheck_version}/shellcheck-${shellcheck_version}.linux.x86_64.tar.xz" \
             -o "$RUNNER_TEMP/tools/shellcheck.txz"
           echo "${shellcheck_sha256}  $RUNNER_TEMP/tools/shellcheck.txz" | sha256sum -c -
-          tar xJf "$RUNNER_TEMP/tools/shellcheck.txz" -C "$RUNNER_TEMP/tools" --strip-components=1 "shellcheck-${shellcheck_version#v}/shellcheck"
+          tar xJf "$RUNNER_TEMP/tools/shellcheck.txz" -C "$RUNNER_TEMP/tools" --strip-components=1 "shellcheck-${shellcheck_version}/shellcheck"
           echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
       - name: Lint workflows and committed scripts
         run: bash .github/scripts/lint-workflows.sh
