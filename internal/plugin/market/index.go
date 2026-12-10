@@ -66,7 +66,7 @@ type IndexEntry struct {
 	// for, so the console can show them before installation. The manifest
 	// remains authoritative; this is only the index publisher's claim.
 	Permissions []string `json:"permissions,omitempty"`
-	Homepage       string `json:"homepage,omitempty"`
+	Homepage    string   `json:"homepage,omitempty"`
 	// Icon is a path relative to the index file itself, such as
 	// "packages/bark/icon.png", so a mirror of the index keeps working.
 	Icon string `json:"icon,omitempty"`
