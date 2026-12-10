@@ -2,7 +2,7 @@ import { ThemeProvider } from "next-themes";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "./components/app-shell";
 import { api, UNAUTHORIZED_EVENT } from "./lib/api";
-import { loadBuild } from "./lib/build-info";
+import { BUILD_REFRESH_EVENT, loadBuild } from "./lib/build-info";
 import type { BuildInfo, Session } from "./lib/types";
 import { I18nProvider } from "./lib/use-i18n";
 import { useRoute } from "./lib/use-route";
@@ -66,6 +66,13 @@ export function App() {
     }
   }, []);
 
+  // The update notice depends on a setting, so a saved setting can change the
+  // answer without the binary changing. Drop the memo and ask again.
+  const reloadBuild = useCallback(() => {
+    buildState.current = { value: null, loading: false };
+    void ensureBuild();
+  }, [ensureBuild]);
+
   const refresh = useCallback(() => {
     void api
       .session()
@@ -80,8 +87,12 @@ export function App() {
 
   useEffect(() => {
     window.addEventListener(UNAUTHORIZED_EVENT, refresh);
-    return () => window.removeEventListener(UNAUTHORIZED_EVENT, refresh);
-  }, [refresh]);
+    window.addEventListener(BUILD_REFRESH_EVENT, reloadBuild);
+    return () => {
+      window.removeEventListener(UNAUTHORIZED_EVENT, refresh);
+      window.removeEventListener(BUILD_REFRESH_EVENT, reloadBuild);
+    };
+  }, [refresh, reloadBuild]);
 
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="bangzi.theme">

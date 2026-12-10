@@ -9,22 +9,34 @@ import (
 	"github.com/bangzi-dev/bangzi/internal/statuspage"
 )
 
-// settingsView is the API shape of the settings.
+// settingsView is the API shape of the settings, and it has to carry every
+// field the console form posts: the request body is strict about unknown
+// fields, so a field the console sends and this view lacks fails the save.
 type settingsView struct {
 	PluginRegistry string `json:"pluginRegistry"`
 	IndexURL       string `json:"indexUrl"`
 	RetentionDays  int    `json:"retentionDays"`
 	Timezone       string `json:"timezone"`
 	EntryPageSlug  string `json:"entryPageSlug"`
+	// MetricsEnabled and IncidentRetentionDays were added to the settings after
+	// the view was written and had been missing here; see the note above.
+	MetricsEnabled        bool `json:"metricsEnabled"`
+	IncidentRetentionDays int  `json:"incidentRetentionDays"`
+	// UpdateCheckEnabled is opt-in: enabling it makes the server call
+	// api.github.com, which the console says out loud next to the switch.
+	UpdateCheckEnabled bool `json:"updateCheckEnabled"`
 }
 
 func toSettingsView(s settings.Settings) settingsView {
 	return settingsView{
-		PluginRegistry: s.PluginRegistry,
-		IndexURL:       s.IndexURL,
-		RetentionDays:  s.RetentionDays,
-		Timezone:       s.Timezone,
-		EntryPageSlug:  s.EntryPageSlug,
+		PluginRegistry:        s.PluginRegistry,
+		IndexURL:              s.IndexURL,
+		RetentionDays:         s.RetentionDays,
+		Timezone:              s.Timezone,
+		EntryPageSlug:         s.EntryPageSlug,
+		MetricsEnabled:        s.MetricsEnabled,
+		IncidentRetentionDays: s.IncidentRetentionDays,
+		UpdateCheckEnabled:    s.UpdateCheckEnabled,
 	}
 }
 
@@ -45,11 +57,14 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	next := settings.Settings{
-		PluginRegistry: strings.TrimSpace(body.PluginRegistry),
-		IndexURL:       strings.TrimSpace(body.IndexURL),
-		RetentionDays:  body.RetentionDays,
-		Timezone:       strings.TrimSpace(body.Timezone),
-		EntryPageSlug:  strings.TrimSpace(body.EntryPageSlug),
+		PluginRegistry:        strings.TrimSpace(body.PluginRegistry),
+		IndexURL:              strings.TrimSpace(body.IndexURL),
+		RetentionDays:         body.RetentionDays,
+		Timezone:              strings.TrimSpace(body.Timezone),
+		EntryPageSlug:         strings.TrimSpace(body.EntryPageSlug),
+		MetricsEnabled:        body.MetricsEnabled,
+		IncidentRetentionDays: body.IncidentRetentionDays,
+		UpdateCheckEnabled:    body.UpdateCheckEnabled,
 	}
 
 	if err := validateSettings(next); err != nil {

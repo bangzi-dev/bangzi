@@ -18,6 +18,10 @@ const (
 	KeyTimezone       = "timezone"
 	KeyEntryPageSlug  = "entry_page_slug"
 	KeyMetricsEnabled = "metrics_enabled"
+	// KeyUpdateCheckEnabled opts an installation into asking GitHub whether a
+	// newer release exists. Off by default: a self-hosted monitor that never
+	// talks to the internet must not start doing so after an upgrade.
+	KeyUpdateCheckEnabled = "update_check_enabled"
 	// KeyIncidentRetentionDays bounds incident history. Zero, the default, keeps
 	// it forever: a resolved incident is a few hundred bytes and is the cheapest
 	// history in the schema.
@@ -48,6 +52,10 @@ type Settings struct {
 	// IncidentRetentionDays bounds how long resolved incidents are kept. Zero
 	// keeps them forever, which is the default.
 	IncidentRetentionDays int `json:"incidentRetentionDays"`
+	// UpdateCheckEnabled lets the console ask api.github.com for the newest
+	// release. Off by default, because it is the only outbound call the server
+	// makes that the operator did not configure.
+	UpdateCheckEnabled bool `json:"updateCheckEnabled"`
 }
 
 // Defaults returns the settings of a fresh installation.
@@ -86,6 +94,7 @@ func Load(ctx context.Context, st *store.Store) (Settings, error) {
 		out.EntryPageSlug = v
 	}
 	out.MetricsEnabled = raw[KeyMetricsEnabled] == "true"
+	out.UpdateCheckEnabled = raw[KeyUpdateCheckEnabled] == "true"
 	if v, ok := raw[KeyIncidentRetentionDays]; ok {
 		if days, err := strconv.Atoi(v); err == nil && days > 0 {
 			out.IncidentRetentionDays = days
@@ -106,6 +115,7 @@ func (s Settings) Save(ctx context.Context, st *store.Store) error {
 		KeyTimezone:              s.Timezone,
 		KeyEntryPageSlug:         s.EntryPageSlug,
 		KeyMetricsEnabled:        strconv.FormatBool(s.MetricsEnabled),
+		KeyUpdateCheckEnabled:    strconv.FormatBool(s.UpdateCheckEnabled),
 		KeyIncidentRetentionDays: strconv.Itoa(s.IncidentRetentionDays),
 	}
 	for key, value := range pairs {

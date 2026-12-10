@@ -34,3 +34,24 @@ export async function loadBuild(
     }
   }
 }
+
+/**
+ * Fired when the build info may have changed, which in practice means the
+ * operator turned the update check on or off. The badge listens, so the notice
+ * appears without a reload.
+ */
+export const BUILD_REFRESH_EVENT = "bangzi:build-refresh";
+
+/** The repository an operator pulls the server image from. */
+export const PULL_IMAGE = "ghcr.io/bangzi-dev/bangzi";
+
+/**
+ * The command that upgrades a container deployment to a release.
+ *
+ * Building it in one place keeps the string the console shows and the string a
+ * test asserts from drifting apart, and an empty tag produces no command rather
+ * than a broken one.
+ */
+export function pullCommand(tag: string | undefined): string {
+  return tag ? `docker pull ${PULL_IMAGE}:${tag}` : "";
+}

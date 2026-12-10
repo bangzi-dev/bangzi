@@ -20,6 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
+import { BUILD_REFRESH_EVENT } from "@/lib/build-info";
 import { formatDateTime, formatRelativeTime } from "@/lib/format";
 import type { APIToken, Probe, Settings } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
@@ -91,6 +92,9 @@ export function SettingsPage() {
     try {
       const saved = await api.updateSettings(form);
       setForm(saved);
+      // Turning the update check on should show the notice now, not after a
+      // reload: the badge refetches the version when this fires.
+      window.dispatchEvent(new Event(BUILD_REFRESH_EVENT));
       toast(t("state.saved"));
     } catch (cause) {
       toast.error(errorMessage(cause));
@@ -325,6 +329,19 @@ export function SettingsPage() {
                   id="metrics-enabled"
                   checked={form.metricsEnabled}
                   onCheckedChange={(checked) => update("metricsEnabled", checked)}
+                />
+              </div>
+              {/* Off by default and the hint says why: this is the one outbound
+                  request the server makes that the operator did not configure. */}
+              <div className="flex items-start justify-between gap-4 rounded-xl border px-3.5 py-3">
+                <div className="min-w-0">
+                  <FieldLabel htmlFor="update-check">{t("settings.updateCheck")}</FieldLabel>
+                  <FieldDescription>{t("settings.updateCheckHint")}</FieldDescription>
+                </div>
+                <Switch
+                  id="update-check"
+                  checked={form.updateCheckEnabled}
+                  onCheckedChange={(checked) => update("updateCheckEnabled", checked)}
                 />
               </div>
             </CardContent>
