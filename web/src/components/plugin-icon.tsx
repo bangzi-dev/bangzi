@@ -11,6 +11,8 @@ const KINDS: Record<string, { icon: typeof Bell; tone: string }> = {
 const UNKNOWN = { icon: Puzzle, tone: "bg-muted text-muted-foreground" };
 
 const SIZES = {
+  // For inside select triggers and items, where a full tile would crowd the row.
+  xs: { tile: "size-5", glyph: "size-3" },
   sm: { tile: "size-7", glyph: "size-3.5" },
   md: { tile: "size-9", glyph: "size-4" },
   lg: { tile: "size-11", glyph: "size-5" },

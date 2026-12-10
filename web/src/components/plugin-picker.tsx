@@ -77,7 +77,7 @@ export function PluginPicker({
           <SelectTrigger id={id} aria-invalid={invalid || undefined}>
             {selected ? (
               <span className="flex min-w-0 items-center gap-2">
-                <PluginIcon size="sm" kind={selected.kind} src={api.pluginIconURL(selected.id, selected.version)} />
+                <PluginIcon size="xs" kind={selected.kind} src={api.pluginIconURL(selected.id, selected.version)} />
                 <span className="truncate">{selected.id}</span>
                 <span className="num shrink-0 text-xs text-muted-foreground">v{selected.version}</span>
               </span>
@@ -89,7 +89,7 @@ export function PluginPicker({
             {plugins.map((plugin) => (
               <SelectItem key={plugin.id} value={plugin.id}>
                 <span className="flex items-center gap-2">
-                  <PluginIcon size="sm" kind={plugin.kind} src={api.pluginIconURL(plugin.id, plugin.version)} />
+                  <PluginIcon size="xs" kind={plugin.kind} src={api.pluginIconURL(plugin.id, plugin.version)} />
                   <span className="flex-1 truncate">{plugin.id}</span>
                   <span className="num text-xs text-muted-foreground">v{plugin.version}</span>
                 </span>
