@@ -124,17 +124,33 @@ func (c Config) LoopbackListener() bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// validateDevAuth keeps the development login conveniences off a listener other
-// machines can reach. The password is the weaker of the two: it hands whoever
-// can connect a working administrator account.
+// DevAuthListenerOK reports whether the listen address stays on this machine
+// or on a private (LAN) network: loopback, or a specific RFC1918/ULA address
+// like 192.168.1.10. A wildcard bind ("" or 0.0.0.0) does not qualify — it
+// binds every interface the host has, including any public one.
+func (c Config) DevAuthListenerOK() bool {
+	if c.LoopbackListener() {
+		return true
+	}
+	host, _, err := net.SplitHostPort(c.HTTPAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsPrivate()
+}
+
+// validateDevAuth keeps the development login conveniences off a listener
+// reachable from beyond the local network. The password is the weaker of the
+// two: it hands whoever can connect a working administrator account.
 func (c Config) validateDevAuth() error {
 	if !c.DevAuthEnabled() {
 		return nil
 	}
-	if !c.LoopbackListener() {
+	if !c.DevAuthListenerOK() {
 		return fmt.Errorf(
-			"BANGZI_DEV_PASSWORD and BANGZI_DEV_AUTOLOGIN need a loopback BANGZI_HTTP_ADDR, got %q; "+
-				"use 127.0.0.1:<port> so the development login cannot be reached from the network",
+			"BANGZI_DEV_PASSWORD and BANGZI_DEV_AUTOLOGIN need a loopback or private-LAN BANGZI_HTTP_ADDR, got %q; "+
+				"use 127.0.0.1:<port> or this machine's LAN address (e.g. 192.168.1.10:<port>) so the development login cannot be reached from outside the local network",
 			c.HTTPAddr,
 		)
 	}

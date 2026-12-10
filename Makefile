@@ -13,7 +13,7 @@ COOKIE     ?= .bangzi.cookie
 ADMIN_USER ?= admin
 # Every worktree gets the same development password, so testing one does not
 # mean remembering which account was set up in which checkout. The host refuses
-# these variables unless ADDR is a loopback host; devFallbackPassword in
+# these variables unless ADDR is loopback or a private LAN address; devFallbackPassword in
 # cmd/bangzi/main.go is the same string, so an autologin-only server that had to
 # create its account still answers to this password.
 DEV_PASSWORD ?= bangzi-dev
@@ -40,8 +40,12 @@ API := http://$(ADDR)
 export ADDR API DATA BIN PID LOG COOKIE ADMIN_USER ADMIN_PASS URL URLS DEV_PASSWORD DEV_AUTOLOGIN
 
 # Bound to a loopback address by default, which is what lets the development
-# password through the host's check. Bind elsewhere with
-# `make run ADDR=0.0.0.0:8080 DEV_PASSWORD=` to opt out of both conveniences.
+# password through the host's check. For passwordless access from other
+# devices on the same LAN, bind this machine's private address instead, e.g.
+# `make run-bg ADDR=192.168.1.10:8080 DEV_AUTOLOGIN=1` — anyone who can reach
+# that address is then an administrator with no login. Bind a wildcard or
+# public address with `make run ADDR=0.0.0.0:8080 DEV_PASSWORD=` to opt out of
+# both conveniences.
 DEV_ENV := BANGZI_DEV_PASSWORD=$(DEV_PASSWORD) BANGZI_DEV_AUTOLOGIN=$(DEV_AUTOLOGIN)
 
 .PHONY: help web embed build probe check ci image run run-bg stop stop-all market-index market-failures sqlc audit

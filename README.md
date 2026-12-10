@@ -147,9 +147,9 @@ the web UI and stored in SQLite.
 | `BANGZI_COOKIE_SECURE` | `false` | Set to `true` when served over HTTPS |
 | `BANGZI_WORKER_MEMORY_MB` | `256` | Heap budget per plugin worker; soft, pair it with a container memory limit |
 | `BANGZI_SECRET_KEY` | generated | 32-byte key (base64 or hex) that encrypts plugin secrets |
-| `BANGZI_DEV_PASSWORD` | unset | Development password; loopback listener only |
+| `BANGZI_DEV_PASSWORD` | unset | Development password; loopback or private-LAN listener only |
 | `BANGZI_DEV_USER` | `admin` | Account `BANGZI_DEV_PASSWORD` applies to |
-| `BANGZI_DEV_AUTOLOGIN` | `false` | Serve every request as the development account; loopback only |
+| `BANGZI_DEV_AUTOLOGIN` | `false` | Serve every request as the development account; loopback or private-LAN listener only |
 
 ### Local development login
 
@@ -163,10 +163,15 @@ For no password at all, start with `make run-bg DEV_AUTOLOGIN=1`: requests
 without a session are served as the development account, so the browser opens
 straight into the dashboard and **Sign out** does nothing.
 
-Both are local-only. The host refuses to start with either one unless
-`BANGZI_HTTP_ADDR` names a loopback address — `127.0.0.1:8080` is accepted,
-`:8080` and `0.0.0.0:8080` are not. Bind a reachable address with
-`make run ADDR=0.0.0.0:8080 DEV_PASSWORD=`, and the setup screen stays in charge.
+Both stay on the local network. The host refuses to start with either one
+unless `BANGZI_HTTP_ADDR` is a loopback address (`127.0.0.1:8080`) or this
+machine's specific private-LAN address (`192.168.1.10:8080`), so
+`make run-bg ADDR=192.168.1.10:8080 DEV_AUTOLOGIN=1` serves the console
+passwordlessly to devices on the same LAN — anyone who can reach that address
+is an administrator, so keep it to trusted networks. Wildcard binds (`:8080`,
+`0.0.0.0:8080`) and public addresses are still refused. Bind a reachable
+address with `make run ADDR=0.0.0.0:8080 DEV_PASSWORD=`, and the setup screen
+stays in charge.
 
 ## Plugins
 

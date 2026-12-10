@@ -327,8 +327,8 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 const devFallbackPassword = "bangzi-dev"
 
 // devLogin prepares the development account behind BANGZI_DEV_PASSWORD and
-// BANGZI_DEV_AUTOLOGIN, both of which config only accepts on a loopback
-// listener. It returns the id to answer anonymous requests as, or 0.
+// BANGZI_DEV_AUTOLOGIN, both of which config only accepts on a loopback or
+// private-LAN listener. It returns the id to answer anonymous requests as, or 0.
 func devLogin(ctx context.Context, st *store.Store, cfg config.Config, logger *slog.Logger) (int64, error) {
 	if !cfg.DevAuthEnabled() {
 		return 0, nil
