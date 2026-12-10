@@ -27,6 +27,7 @@ type monitorInput struct {
 	TimeoutSec       int               `json:"timeoutSec"`
 	Retries          int               `json:"retries"`
 	RetryIntervalSec int               `json:"retryIntervalSec"`
+	RemindAfterMin   int               `json:"remindAfterMin"`
 	ChannelIDs       []int64           `json:"channelIds"`
 	ProbeIDs         []string          `json:"probeIds"`
 	Tags             []string          `json:"tags"`
@@ -52,6 +53,7 @@ func (in monitorInput) toModel() model.Monitor {
 		TimeoutSec:       in.TimeoutSec,
 		Retries:          in.Retries,
 		RetryIntervalSec: in.RetryIntervalSec,
+		RemindAfterMin:   in.RemindAfterMin,
 		ChannelIDs:       in.ChannelIDs,
 		ProbeIDs:         probeIDs,
 		Tags:             in.Tags,
@@ -522,6 +524,9 @@ func (s *Server) validateMonitor(r *http.Request, m model.Monitor) error {
 	}
 	if m.RetryIntervalSec < 5 || m.RetryIntervalSec > m.IntervalSec {
 		return fmt.Errorf("retryIntervalSec must be between 5 and intervalSec")
+	}
+	if m.RemindAfterMin < 0 || m.RemindAfterMin > 10080 {
+		return fmt.Errorf("remindAfterMin must be between 0 and 10080")
 	}
 	if len(m.ProbeIDs) == 0 {
 		return fmt.Errorf("at least one probe is required")

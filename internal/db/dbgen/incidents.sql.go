@@ -61,7 +61,7 @@ func (q *Queries) DeleteIncidentsBefore(ctx context.Context, resolvedAt *string)
 }
 
 const getOpenIncident = `-- name: GetOpenIncident :one
-SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error FROM incidents
+SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error, reminders_sent, last_reminder_at FROM incidents
 WHERE monitor_id = ? AND probe_id = ? AND resolved_at IS NULL
 ORDER BY id DESC
 LIMIT 1
@@ -83,12 +83,14 @@ func (q *Queries) GetOpenIncident(ctx context.Context, arg GetOpenIncidentParams
 		&i.ResolvedAt,
 		&i.ConsecutiveFailures,
 		&i.LastError,
+		&i.RemindersSent,
+		&i.LastReminderAt,
 	)
 	return i, err
 }
 
 const listIncidentHistoryForMonitors = `-- name: ListIncidentHistoryForMonitors :many
-SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error FROM incidents
+SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error, reminders_sent, last_reminder_at FROM incidents
 WHERE monitor_id IN (/*SLICE:monitor_ids*/?) AND started_at < ?
 ORDER BY started_at DESC
 LIMIT ?
@@ -131,6 +133,8 @@ func (q *Queries) ListIncidentHistoryForMonitors(ctx context.Context, arg ListIn
 			&i.ResolvedAt,
 			&i.ConsecutiveFailures,
 			&i.LastError,
+			&i.RemindersSent,
+			&i.LastReminderAt,
 		); err != nil {
 			return nil, err
 		}
@@ -146,7 +150,7 @@ func (q *Queries) ListIncidentHistoryForMonitors(ctx context.Context, arg ListIn
 }
 
 const listIncidents = `-- name: ListIncidents :many
-SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error FROM incidents
+SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error, reminders_sent, last_reminder_at FROM incidents
 WHERE monitor_id = ?
 ORDER BY started_at DESC
 LIMIT ?
@@ -174,6 +178,8 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 			&i.ResolvedAt,
 			&i.ConsecutiveFailures,
 			&i.LastError,
+			&i.RemindersSent,
+			&i.LastReminderAt,
 		); err != nil {
 			return nil, err
 		}
@@ -189,7 +195,7 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 }
 
 const listIncidentsForMonitors = `-- name: ListIncidentsForMonitors :many
-SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error FROM incidents
+SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error, reminders_sent, last_reminder_at FROM incidents
 WHERE monitor_id IN (/*SLICE:monitor_ids*/?)
   AND started_at < ? AND (resolved_at IS NULL OR resolved_at > ?)
 ORDER BY started_at DESC
@@ -234,6 +240,8 @@ func (q *Queries) ListIncidentsForMonitors(ctx context.Context, arg ListIncident
 			&i.ResolvedAt,
 			&i.ConsecutiveFailures,
 			&i.LastError,
+			&i.RemindersSent,
+			&i.LastReminderAt,
 		); err != nil {
 			return nil, err
 		}
@@ -249,7 +257,7 @@ func (q *Queries) ListIncidentsForMonitors(ctx context.Context, arg ListIncident
 }
 
 const listIncidentsInWindow = `-- name: ListIncidentsInWindow :many
-SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error FROM incidents
+SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error, reminders_sent, last_reminder_at FROM incidents
 WHERE monitor_id = ? AND probe_id = ?
   AND started_at < ? AND (resolved_at IS NULL OR resolved_at > ?)
 ORDER BY started_at DESC
@@ -286,6 +294,8 @@ func (q *Queries) ListIncidentsInWindow(ctx context.Context, arg ListIncidentsIn
 			&i.ResolvedAt,
 			&i.ConsecutiveFailures,
 			&i.LastError,
+			&i.RemindersSent,
+			&i.LastReminderAt,
 		); err != nil {
 			return nil, err
 		}
@@ -301,7 +311,7 @@ func (q *Queries) ListIncidentsInWindow(ctx context.Context, arg ListIncidentsIn
 }
 
 const listOpenIncidents = `-- name: ListOpenIncidents :many
-SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error FROM incidents WHERE resolved_at IS NULL ORDER BY started_at DESC
+SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error, reminders_sent, last_reminder_at FROM incidents WHERE resolved_at IS NULL ORDER BY started_at DESC
 `
 
 func (q *Queries) ListOpenIncidents(ctx context.Context) ([]Incident, error) {
@@ -321,6 +331,8 @@ func (q *Queries) ListOpenIncidents(ctx context.Context) ([]Incident, error) {
 			&i.ResolvedAt,
 			&i.ConsecutiveFailures,
 			&i.LastError,
+			&i.RemindersSent,
+			&i.LastReminderAt,
 		); err != nil {
 			return nil, err
 		}
@@ -336,7 +348,7 @@ func (q *Queries) ListOpenIncidents(ctx context.Context) ([]Incident, error) {
 }
 
 const listRecentIncidents = `-- name: ListRecentIncidents :many
-SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error FROM incidents ORDER BY started_at DESC LIMIT ?
+SELECT id, monitor_id, probe_id, started_at, resolved_at, consecutive_failures, last_error, reminders_sent, last_reminder_at FROM incidents ORDER BY started_at DESC LIMIT ?
 `
 
 func (q *Queries) ListRecentIncidents(ctx context.Context, limit int64) ([]Incident, error) {
@@ -356,6 +368,8 @@ func (q *Queries) ListRecentIncidents(ctx context.Context, limit int64) ([]Incid
 			&i.ResolvedAt,
 			&i.ConsecutiveFailures,
 			&i.LastError,
+			&i.RemindersSent,
+			&i.LastReminderAt,
 		); err != nil {
 			return nil, err
 		}
@@ -368,6 +382,20 @@ func (q *Queries) ListRecentIncidents(ctx context.Context, limit int64) ([]Incid
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordIncidentReminder = `-- name: RecordIncidentReminder :exec
+UPDATE incidents SET reminders_sent = reminders_sent + 1, last_reminder_at = ? WHERE id = ?
+`
+
+type RecordIncidentReminderParams struct {
+	LastReminderAt *string `json:"last_reminder_at"`
+	ID             int64   `json:"id"`
+}
+
+func (q *Queries) RecordIncidentReminder(ctx context.Context, arg RecordIncidentReminderParams) error {
+	_, err := q.db.ExecContext(ctx, recordIncidentReminder, arg.LastReminderAt, arg.ID)
+	return err
 }
 
 const resolveIncident = `-- name: ResolveIncident :exec

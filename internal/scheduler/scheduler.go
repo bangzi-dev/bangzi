@@ -203,6 +203,38 @@ func (s *Scheduler) runLocal(ctx context.Context, m model.Monitor) error {
 	return s.process(ctx, m, model.LocalProbeID, outcome, now)
 }
 
+// maxStillDownReminders caps the reminders one incident sends, so an outage
+// that lasts a week is not a message a minute. The count resets with the
+// incident.
+const maxStillDownReminders = 6
+
+// remindStillDown repeats an outage that is still running. The schedule lives on
+// the incident — started_at, reminders_sent, last_reminder_at — so a restart
+// resumes it instead of starting over, and no timer per monitor is needed.
+func (s *Scheduler) remindStillDown(ctx context.Context, m model.Monitor, probeID string, incident model.Incident, outcome model.CheckOutcome, now time.Time) {
+	if m.RemindAfterMin <= 0 || incident.RemindersSent >= maxStillDownReminders {
+		return
+	}
+	// Nothing to announce to: do not spend a reminder on a monitor with no
+	// channels, because adding one later should still produce the first.
+	if s.dispatcher == nil || len(m.ChannelIDs) == 0 {
+		return
+	}
+	every := time.Duration(m.RemindAfterMin) * time.Minute
+	due := incident.StartedAt.Add(every)
+	if incident.LastReminderAt != nil {
+		due = incident.LastReminderAt.Add(every)
+	}
+	if now.Before(due) {
+		return
+	}
+	if err := s.store.RecordIncidentReminder(ctx, incident.ID, now); err != nil {
+		s.logger.Error("record incident reminder", "monitor", m.ID, "error", err)
+		return
+	}
+	s.emit(ctx, m, probeID, model.EventStillDown, outcome, &incident, now)
+}
+
 // announceWarning tells the operator about a standing condition the first time
 // it is seen and each time it gets worse. The claim is on the condition — a
 // certificate's expiry instant — not on the probe that reported it, so three
@@ -539,6 +571,7 @@ func (s *Scheduler) reconcileIncident(
 		if err := s.store.UpdateIncidentFailures(ctx, open.ID, next.ConsecutiveFailures, outcome.Message); err != nil {
 			return fmt.Errorf("update incident: %w", err)
 		}
+		s.remindStillDown(ctx, m, probeID, open, outcome, now)
 
 	case next.Status == model.StatusUp && previous.Status == model.StatusDown:
 		open, err := s.store.GetOpenIncident(ctx, m.ID, probeID)
@@ -592,7 +625,7 @@ func (s *Scheduler) emit(
 		},
 		OccurredAt: now,
 	}
-	if eventType == model.EventDown {
+	if eventType == model.EventDown || eventType == model.EventStillDown {
 		event.Check.Status = string(model.StatusDown)
 	}
 	if outcome.LatencyMs > 0 {
@@ -607,6 +640,7 @@ func (s *Scheduler) emit(
 		event.Incident = &model.EventIncident{
 			StartedAt:           incident.StartedAt,
 			ConsecutiveFailures: incident.ConsecutiveFailures,
+			DurationSeconds:     int64(now.Sub(incident.StartedAt).Seconds()),
 		}
 	}
 	if probeID != model.LocalProbeID && s.labeller != nil {

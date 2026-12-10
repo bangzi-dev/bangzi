@@ -149,9 +149,11 @@ func placeholders(ev model.Event) map[string]string {
 	if ev.Incident != nil {
 		values["incident.startedAt"] = ev.Incident.StartedAt.UTC().Format("2006-01-02T15:04:05Z07:00")
 		values["incident.consecutiveFailures"] = strconv.Itoa(ev.Incident.ConsecutiveFailures)
+		values["incident.durationSeconds"] = strconv.FormatInt(ev.Incident.DurationSeconds, 10)
 	} else {
 		values["incident.startedAt"] = ""
 		values["incident.consecutiveFailures"] = ""
+		values["incident.durationSeconds"] = ""
 	}
 	return values
 }

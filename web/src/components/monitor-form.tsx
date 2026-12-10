@@ -84,6 +84,7 @@ export function MonitorForm({
   const [timeoutSec, setTimeoutSec] = useState(String(monitor?.timeoutSec ?? 10));
   const [retries, setRetries] = useState(String(monitor?.retries ?? 2));
   const [retryIntervalSec, setRetryIntervalSec] = useState(String(monitor?.retryIntervalSec ?? 30));
+  const [remindAfterMin, setRemindAfterMin] = useState(String(monitor?.remindAfterMin ?? 0));
   const [tagsText, setTagsText] = useState((monitor?.tags ?? []).join(", "));
   const [probeIds, setProbeIds] = useState<string[]>(monitor?.probeIds ?? ["local"]);
   const [channelIds, setChannelIds] = useState<number[]>(monitor?.channelIds ?? []);
@@ -148,6 +149,7 @@ export function MonitorForm({
       timeoutSec: Number(timeoutSec),
       retries: Number(retries),
       retryIntervalSec: Number(retryIntervalSec),
+      remindAfterMin: Number(remindAfterMin),
       channelIds,
       probeIds,
       tags: parseTags(tagsText),
@@ -247,6 +249,11 @@ export function MonitorForm({
               <Field>
                 <FieldLabel htmlFor="monitor-retry-interval">{t("monitors.retryInterval")}</FieldLabel>
                 <Input id="monitor-retry-interval" type="number" min={1} value={retryIntervalSec} onChange={(event) => setRetryIntervalSec(event.target.value)} required />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="monitor-remind">{t("monitors.remindAfter")}</FieldLabel>
+                <Input id="monitor-remind" type="number" min={0} value={remindAfterMin} onChange={(event) => setRemindAfterMin(event.target.value)} required />
+                <FieldDescription>{t("monitors.remindAfterHint")}</FieldDescription>
               </Field>
             </div>
 
