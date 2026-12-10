@@ -182,7 +182,8 @@ check_contains "the major bump updates the declaration note" "hostApiVersion 2.x
 broken="$work/broken-plugins"
 git clone -q "$work/plugins.git" "$broken"
 sed -i.bak 's/const HOST_API_VERSION/const RENAMED_VERSION/' "$broken/devkit/validate.js"
-git -C "$broken" commit -qam "rename" && git -C "$broken" push -q origin main
+git -C "$broken" -c user.name=test -c user.email=test@example.invalid commit -qam "rename"
+git -C "$broken" push -q origin main
 
 rm -rf "$work/clone3"
 check "a mirror the script cannot find fails" 1 "$(
