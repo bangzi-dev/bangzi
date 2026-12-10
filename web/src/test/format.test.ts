@@ -51,7 +51,11 @@ test("formats a check interval with at most two units", () => {
 
 test("labels the running build without inventing a v for source builds", () => {
   expect(formatBuildVersion({ version: "0.0.1" })).toBe("v0.0.1");
+  expect(formatBuildVersion({ version: "0.0.1-rc.1" })).toBe("v0.0.1-rc.1");
+  // A caller that already has the tag form must not come out as "vv0.0.1".
+  expect(formatBuildVersion({ version: "v0.0.1" })).toBe("v0.0.1");
   expect(formatBuildVersion({ version: "dev" })).toBe("dev");
+  expect(formatBuildVersion({ version: "2026-01-02-gitabc" })).toBe("2026-01-02-gitabc");
   expect(formatBuildVersion(null)).toBe("");
   expect(formatBuildVersion({ version: "" })).toBe("");
 });

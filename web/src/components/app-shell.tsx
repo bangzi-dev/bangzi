@@ -49,7 +49,12 @@ export function AppShell({
   const buildLabel = formatBuildVersion(build);
   const buildDetail = formatBuildDetail(build);
   const buildBadge = buildLabel ? (
-    <span className="truncate px-1 text-[10px] leading-4 text-muted-foreground/80" title={buildDetail}>
+    <span
+      // shrink-0 in the mobile header, where the lockup text is what truncates:
+      // a version that collapses to "…" answers nothing.
+      className="shrink-0 truncate px-1 text-[10px] leading-4 text-muted-foreground/80"
+      title={buildDetail}
+    >
       {buildLabel}
     </span>
   ) : null;
@@ -100,11 +105,11 @@ export function AppShell({
   );
 
   const lockup = (
-    <a href={routeHref({ name: "overview" })} className="flex items-center gap-2.5">
+    <a href={routeHref({ name: "overview" })} className="flex min-w-0 items-center gap-2.5">
       <BrandMark />
-      <span className="flex flex-col leading-tight">
-        <span className="text-sm font-semibold tracking-tight">{t("app.name")}</span>
-        <span className="text-[11px] text-muted-foreground">{t("app.tagline")}</span>
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="truncate text-sm font-semibold tracking-tight">{t("app.name")}</span>
+        <span className="truncate text-[11px] text-muted-foreground">{t("app.tagline")}</span>
       </span>
     </a>
   );
