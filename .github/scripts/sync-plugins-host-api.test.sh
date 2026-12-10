@@ -140,6 +140,10 @@ check "a change without a token skips instead of failing" 0 "$(run v0.2.0 v0.1.0
 check_contains "the skip names the missing secret" "PLUGINS_SYNC_TOKEN is not set" "$work/out"
 check_lacks "a skipped run never clones" "repo clone" "$work/gh.log"
 
+check "a downgrade is refused" 1 "$(run v0.1.0 v0.2.0 token)"
+check_contains "the refusal says it is a downgrade" "refusing to sync a downgrade" "$work/out"
+check_lacks "a downgrade never clones" "repo clone" "$work/gh.log"
+
 # --- the real sync (1.2.0 -> 1.3.0, same major) ---------------------------
 check "a change with a token syncs" 0 "$(run v0.2.0 v0.1.0 token)"
 cloned="$work/clone"

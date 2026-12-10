@@ -56,6 +56,26 @@ fi
 
 echo "sync-plugins-host-api: host API moved $previous -> $current"
 
+# The contract only moves forward. A revert that lands on main before anyone
+# notices would otherwise open a pull request that downgrades the devkit, which
+# is worse than the drift this workflow exists to fix -- so it fails instead of
+# syncing backwards.
+if ! python3 - "$previous" "$current" <<'PY'
+import sys
+
+
+def parts(version):
+    return tuple(int(part) for part in version.split("."))
+
+
+sys.exit(0 if parts(sys.argv[2]) > parts(sys.argv[1]) else 1)
+PY
+then
+  echo "sync-plugins-host-api: $current is not newer than $previous; refusing to sync a downgrade" >&2
+  echo "sync-plugins-host-api: if the change was reverted, revert it in the plugins repository by hand" >&2
+  exit 1
+fi
+
 if [ -z "${PLUGINS_SYNC_TOKEN:-}" ]; then
   echo "sync-plugins-host-api: PLUGINS_SYNC_TOKEN is not set, so no pull request was opened."
   echo "sync-plugins-host-api: create the secret (contents:write and pull-requests:write on $repo) and dispatch this workflow."
