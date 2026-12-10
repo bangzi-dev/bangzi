@@ -75,7 +75,10 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
                 <Checkbox
                   checked={Boolean(item)}
                   onCheckedChange={(checked) =>
-                    onChange(field.path, items.map((current, position) => (position === index ? checked : current)))
+                    onChange(
+                      field.path,
+                      items.map((current, position) => (position === index ? checked : current)),
+                    )
                   }
                 />
               ) : (
@@ -86,7 +89,10 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
                   value={item === undefined || item === null ? "" : String(item)}
                   aria-invalid={Boolean(error)}
                   onChange={(event) =>
-                    onChange(field.path, items.map((current, position) => (position === index ? event.target.value : current)))
+                    onChange(
+                      field.path,
+                      items.map((current, position) => (position === index ? event.target.value : current)),
+                    )
                   }
                 />
               )}
@@ -96,19 +102,34 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
                 size="icon-sm"
                 className={DANGER_ACTION}
                 aria-label={t("form.removeItem")}
-                onClick={() => onChange(field.path, items.filter((_, position) => position !== index))}
+                onClick={() =>
+                  onChange(
+                    field.path,
+                    items.filter((_, position) => position !== index),
+                  )
+                }
               >
                 <X />
               </Button>
             </div>
           ))}
-          <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => onChange(field.path, [...items, blankItem(field)])}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="self-start"
+            onClick={() => onChange(field.path, [...items, blankItem(field)])}
+          >
             <Plus />
             {t("form.addItem")}
           </Button>
         </div>
 
-        { error ? <FieldErrorMessage>{error}</FieldErrorMessage> : description ? <FieldDescription>{description}</FieldDescription> : null}
+        {error ? (
+          <FieldErrorMessage>{error}</FieldErrorMessage>
+        ) : description ? (
+          <FieldDescription>{description}</FieldDescription>
+        ) : null}
       </Field>
     );
   }
@@ -134,7 +155,11 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
           </SelectContent>
         </Select>
 
-        { error ? <FieldErrorMessage>{error}</FieldErrorMessage> : description ? <FieldDescription>{description}</FieldDescription> : null}
+        {error ? (
+          <FieldErrorMessage>{error}</FieldErrorMessage>
+        ) : description ? (
+          <FieldDescription>{description}</FieldDescription>
+        ) : null}
       </Field>
     );
   }
@@ -164,7 +189,11 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
           onChange={(event) => onChange(field.path, event.target.value)}
         />
 
-        { error ? <FieldErrorMessage>{error}</FieldErrorMessage> : (description ?? t("form.jsonHint")) ? <FieldDescription>{description ?? t("form.jsonHint")}</FieldDescription> : null}
+        {error ? (
+          <FieldErrorMessage>{error}</FieldErrorMessage>
+        ) : (description ?? t("form.jsonHint")) ? (
+          <FieldDescription>{description ?? t("form.jsonHint")}</FieldDescription>
+        ) : null}
       </Field>
     );
   }
@@ -205,7 +234,13 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
   );
 }
 
-export function SchemaForm({ fields, values, errors, onChange, idPrefix }: Omit<ControlProps, "field"> & { fields: FormField[] }) {
+export function SchemaForm({
+  fields,
+  values,
+  errors,
+  onChange,
+  idPrefix,
+}: Omit<ControlProps, "field"> & { fields: FormField[] }) {
   const { t } = useI18n();
   if (fields.length === 0) {
     return <p className="text-xs text-muted-foreground">{t("form.noFields")}</p>;

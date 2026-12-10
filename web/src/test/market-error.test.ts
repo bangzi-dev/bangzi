@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
 import { ApiError } from "@/lib/api";
 import { translate, type TranslationKey } from "@/lib/i18n";
-import { MARKET_ERROR_COPY, classifyMarketError, describeMarketFailure, hostOf, type MarketGroup } from "@/lib/market-error";
+import {
+  MARKET_ERROR_COPY,
+  classifyMarketError,
+  describeMarketFailure,
+  hostOf,
+  type MarketGroup,
+} from "@/lib/market-error";
 
 const en = (key: TranslationKey, params?: Record<string, string | number>) => translate("en", key, params);
 const zh = (key: TranslationKey, params?: Record<string, string | number>) => translate("zh", key, params);
@@ -46,8 +52,14 @@ test("uses the first attempt when an older host sends no code", () => {
 test("falls back to the message when the envelope has nothing to branch on", () => {
   const cases: [string, MarketGroup][] = [
     ["could not load the plugin index (https://cdn.test/i.json: status 404)", "not_found"],
-    ["could not load the plugin index (https://cdn.test/i.json: parse index: unexpected end of JSON input)", "invalid_index"],
-    ["could not load the plugin index (https://cdn.test/i.json: dial tcp: lookup cdn.test: no such host)", "unreachable"],
+    [
+      "could not load the plugin index (https://cdn.test/i.json: parse index: unexpected end of JSON input)",
+      "invalid_index",
+    ],
+    [
+      "could not load the plugin index (https://cdn.test/i.json: dial tcp: lookup cdn.test: no such host)",
+      "unreachable",
+    ],
     ["could not load the plugin index (https://cdn.test/i.json: status 502)", "remote_error"],
     ["no plugin index URL is configured", "not_configured"],
     ["database is closed", "unknown"],

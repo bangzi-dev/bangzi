@@ -168,7 +168,8 @@ export function ChannelsPage() {
                         </Button>
                         <Button
                           variant="ghost"
-                          size="icon-sm" className={ROW_ACTION}
+                          size="icon-sm"
+                          className={ROW_ACTION}
                           aria-label={t("channels.history")}
                           onClick={() => openHistory(channel)}
                         >
@@ -176,7 +177,8 @@ export function ChannelsPage() {
                         </Button>
                         <Button
                           variant="ghost"
-                          size="icon-sm" className={ROW_ACTION}
+                          size="icon-sm"
+                          className={ROW_ACTION}
                           aria-label={t("action.edit")}
                           onClick={() => {
                             setEditing(channel);
@@ -187,7 +189,8 @@ export function ChannelsPage() {
                         </Button>
                         <Button
                           variant="ghost"
-                          size="icon-sm" className={DANGER_ACTION}
+                          size="icon-sm"
+                          className={DANGER_ACTION}
                           aria-label={t("action.delete")}
                           onClick={() => setDeleting(channel)}
                         >
@@ -204,7 +207,12 @@ export function ChannelsPage() {
       ) : null}
 
       {formOpen ? (
-        <ChannelForm open={formOpen} onOpenChange={setFormOpen} channel={editing} onSaved={() => void invalidateChannelQueries(queryClient)} />
+        <ChannelForm
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          channel={editing}
+          onSaved={() => void invalidateChannelQueries(queryClient)}
+        />
       ) : null}
 
       <Dialog open={historyChannel !== null} onOpenChange={(open) => !open && setHistoryChannel(null)}>
@@ -238,9 +246,13 @@ export function ChannelsPage() {
                       {delivery.ok ? (
                         <span className="text-up">{t("channels.deliveryOk")}</span>
                       ) : (
-                        <span className="text-down" title={delivery.error}>{t("channels.deliveryFailed")}</span>
+                        <span className="text-down" title={delivery.error}>
+                          {t("channels.deliveryFailed")}
+                        </span>
                       )}
-                      {delivery.error ? <p className="mt-1 max-w-96 truncate text-muted-foreground">{delivery.error}</p> : null}
+                      {delivery.error ? (
+                        <p className="mt-1 max-w-96 truncate text-muted-foreground">{delivery.error}</p>
+                      ) : null}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -254,11 +266,17 @@ export function ChannelsPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("channels.deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("channels.deleteConfirm", { name: deleting?.name ?? "" })}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {t("channels.deleteConfirm", { name: deleting?.name ?? "" })}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={busyId !== null} onClick={() => deleting && void remove(deleting)}>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={busyId !== null}
+              onClick={() => deleting && void remove(deleting)}
+            >
               {t("action.delete")}
             </AlertDialogAction>
           </AlertDialogFooter>

@@ -153,7 +153,9 @@ export function AnnouncementsPanel({ pageId }: { pageId: number }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("announcements.deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("announcements.deleteConfirm", { name: deleting?.title ?? "" })}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {t("announcements.deleteConfirm", { name: deleting?.title ?? "" })}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
@@ -218,7 +220,11 @@ function AnnouncementDialog({
         <div className="flex flex-col gap-3">
           <Field>
             <FieldLabel htmlFor="announcement-title">{t("announcements.name")}</FieldLabel>
-            <Input id="announcement-title" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
+            <Input
+              id="announcement-title"
+              value={form.title}
+              onChange={(event) => setForm({ ...form, title: event.target.value })}
+            />
           </Field>
           <Field>
             <FieldLabel htmlFor="announcement-content">{t("announcements.content")}</FieldLabel>
@@ -232,7 +238,10 @@ function AnnouncementDialog({
           </Field>
           <Field>
             <FieldLabel htmlFor="announcement-style">{t("announcements.style")}</FieldLabel>
-            <Select value={form.style} onValueChange={(value) => setForm({ ...form, style: value as AnnouncementStyle })}>
+            <Select
+              value={form.style}
+              onValueChange={(value) => setForm({ ...form, style: value as AnnouncementStyle })}
+            >
               <SelectTrigger id="announcement-style">
                 <SelectValue />
               </SelectTrigger>

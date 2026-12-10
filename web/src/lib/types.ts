@@ -249,10 +249,7 @@ export type StatusPage = {
  * The document a page is saved with. An empty password keeps the stored one;
  * clearPassword removes it.
  */
-export type StatusPageInput = Omit<
-  StatusPage,
-  "id" | "hasPassword" | "hasLogo" | "url" | "createdAt" | "updatedAt"
-> & {
+export type StatusPageInput = Omit<StatusPage, "id" | "hasPassword" | "hasLogo" | "url" | "createdAt" | "updatedAt"> & {
   password: string;
   clearPassword: boolean;
 };
@@ -354,7 +351,6 @@ export type BuildInfo = {
   updateURL?: string;
   hasUpdate?: boolean;
 };
-
 
 export type Dashboard = { monitors: MonitorCard[]; incidents: Incident[] };
 

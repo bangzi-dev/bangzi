@@ -1,4 +1,16 @@
-import { ChevronDown, ChevronRight, MoreHorizontal, Pause, Pencil, Play, Plus, Search, SlidersHorizontal, Target, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  MoreHorizontal,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Target,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MonitorForm } from "@/components/monitor-form";
 import { Panel } from "@/components/panel";
@@ -377,7 +389,11 @@ export function MonitorsPage() {
                     <ChevronRight className={cn("size-4 transition-transform", !isCollapsed && "rotate-90")} />
                     {label}
                   </button>
-                  {isCollapsed ? null : <div className="divide-y divide-border/60 border-t border-border/60">{groupRows.map(renderRow)}</div>}
+                  {isCollapsed ? null : (
+                    <div className="divide-y divide-border/60 border-t border-border/60">
+                      {groupRows.map(renderRow)}
+                    </div>
+                  )}
                 </Panel>
               );
             })}
@@ -386,18 +402,30 @@ export function MonitorsPage() {
       ) : null}
 
       {formOpen ? (
-        <MonitorForm open={formOpen} onOpenChange={setFormOpen} monitor={editing} presetKind={presetKind} onSaved={() => void invalidateMonitorQueries(queryClient, editing?.id)} />
+        <MonitorForm
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          monitor={editing}
+          presetKind={presetKind}
+          onSaved={() => void invalidateMonitorQueries(queryClient, editing?.id)}
+        />
       ) : null}
 
       <AlertDialog open={deleting !== undefined} onOpenChange={(open) => !open && setDeleting(undefined)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("monitors.deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("monitors.deleteConfirm", { name: deleting?.name ?? "" })}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {t("monitors.deleteConfirm", { name: deleting?.name ?? "" })}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={busyId !== null} onClick={() => deleting && void remove(deleting)}>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={busyId !== null}
+              onClick={() => deleting && void remove(deleting)}
+            >
               {t("action.delete")}
             </AlertDialogAction>
           </AlertDialogFooter>

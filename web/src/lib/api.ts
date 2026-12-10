@@ -143,7 +143,8 @@ export const api = {
   monitors: () => request<Monitor[]>("monitors"),
   monitor: (id: number) => request<Monitor>(`monitors/${id}`),
   createMonitor: (input: MonitorInput) => request<Monitor>("monitors", { method: "POST", ...json(input) }),
-  updateMonitor: (id: number, input: MonitorInput) => request<Monitor>(`monitors/${id}`, { method: "PUT", ...json(input) }),
+  updateMonitor: (id: number, input: MonitorInput) =>
+    request<Monitor>(`monitors/${id}`, { method: "PUT", ...json(input) }),
   setMonitorEnabled: (id: number, enabled: boolean) =>
     request<Monitor>(`monitors/${id}/enabled`, { method: "PATCH", ...json({ enabled }) }),
   deleteMonitor: (id: number) => request<void>(`monitors/${id}`, { method: "DELETE" }),
@@ -159,7 +160,8 @@ export const api = {
 
   channels: () => request<Channel[]>("channels"),
   createChannel: (input: ChannelInput) => request<Channel>("channels", { method: "POST", ...json(input) }),
-  updateChannel: (id: number, input: ChannelInput) => request<Channel>(`channels/${id}`, { method: "PUT", ...json(input) }),
+  updateChannel: (id: number, input: ChannelInput) =>
+    request<Channel>(`channels/${id}`, { method: "PUT", ...json(input) }),
   deleteChannel: (id: number) => request<void>(`channels/${id}`, { method: "DELETE" }),
   testChannel: (id: number) => request<ChannelTestResult>(`channels/${id}/test`, { method: "POST" }),
 
@@ -176,12 +178,12 @@ export const api = {
   installPlugin: (id: string, version?: string) =>
     request<InstallResult>("market/install", { method: "POST", ...json({ id, version }) }),
   upgradePlugin: (id: string) => request<{ plugin: PluginInfo }>("market/upgrade", { method: "POST", ...json({ id }) }),
-  rollbackPlugin: (id: string) => request<{ plugin: PluginInfo }>("market/rollback", { method: "POST", ...json({ id }) }),
+  rollbackPlugin: (id: string) =>
+    request<{ plugin: PluginInfo }>("market/rollback", { method: "POST", ...json({ id }) }),
 
   statusPages: () => request<StatusPage[]>("status-pages"),
   statusPage: (id: number) => request<StatusPage>(`status-pages/${id}`),
-  createStatusPage: (input: StatusPageInput) =>
-    request<StatusPage>("status-pages", { method: "POST", ...json(input) }),
+  createStatusPage: (input: StatusPageInput) => request<StatusPage>("status-pages", { method: "POST", ...json(input) }),
   // The whole document goes back every time: groups and monitors are ordered by
   // the order they arrive in.
   updateStatusPage: (id: number, input: StatusPageInput) =>
@@ -206,7 +208,8 @@ export const api = {
 
   maintenances: () => request<Maintenance[]>("maintenances"),
   maintenance: (id: number) => request<Maintenance>(`maintenances/${id}`),
-  createMaintenance: (input: MaintenanceInput) => request<Maintenance>("maintenances", { method: "POST", ...json(input) }),
+  createMaintenance: (input: MaintenanceInput) =>
+    request<Maintenance>("maintenances", { method: "POST", ...json(input) }),
   updateMaintenance: (id: number, input: MaintenanceInput) =>
     request<Maintenance>(`maintenances/${id}`, { method: "PUT", ...json(input) }),
   deleteMaintenance: (id: number) => request<void>(`maintenances/${id}`, { method: "DELETE" }),
@@ -217,13 +220,16 @@ export const api = {
     request<void>("settings/password", { method: "POST", ...json({ currentPassword, newPassword }) }),
 
   channelDeliveries: (id: number, limit = 20) =>
-    request<{ deliveries: NotificationDelivery[] }>(`channels/${id}/deliveries?limit=${limit}`).then((r) => r.deliveries ?? []),
+    request<{ deliveries: NotificationDelivery[] }>(`channels/${id}/deliveries?limit=${limit}`).then(
+      (r) => r.deliveries ?? [],
+    ),
 
   tokens: () => request<{ tokens: APIToken[] }>("tokens").then((r) => r.tokens ?? []),
   createToken: (name: string) => request<APITokenCreated>("tokens", { method: "POST", ...json({ name }) }),
   deleteToken: (id: number) => request<void>(`tokens/${id}`, { method: "DELETE" }),
 
   probes: () => request<Probe[]>("probes"),
-  createProbe: (name: string, location: string) => request<ProbeCreated>("probes", { method: "POST", ...json({ name, location }) }),
+  createProbe: (name: string, location: string) =>
+    request<ProbeCreated>("probes", { method: "POST", ...json({ name, location }) }),
   deleteProbe: (id: string) => request<void>(`probes/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };

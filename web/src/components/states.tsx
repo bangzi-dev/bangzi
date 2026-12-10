@@ -57,7 +57,15 @@ export function LoadingBlock({ rows = 3, className }: { rows?: number; className
   );
 }
 
-export function ErrorBlock({ error, onRetry, className }: { error: unknown; onRetry?: () => void; className?: string }) {
+export function ErrorBlock({
+  error,
+  onRetry,
+  className,
+}: {
+  error: unknown;
+  onRetry?: () => void;
+  className?: string;
+}) {
   const { t } = useI18n();
   return (
     <div

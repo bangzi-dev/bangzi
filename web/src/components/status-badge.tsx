@@ -85,7 +85,10 @@ export function StatusMeter({ ratio, status }: { ratio: number; status: Status }
   const width = clamped === 0 ? 0 : Math.max(2, clamped * 100);
   return (
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" role="presentation">
-      <div className={cn("h-full rounded-full transition-[width] duration-500", METER_FILL[status])} style={{ width: `${width}%` }} />
+      <div
+        className={cn("h-full rounded-full transition-[width] duration-500", METER_FILL[status])}
+        style={{ width: `${width}%` }}
+      />
     </div>
   );
 }

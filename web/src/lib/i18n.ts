@@ -107,9 +107,11 @@ const en = {
   "monitors.policyAll": "All locations agree",
   "monitors.policyQuorum": "At least N locations",
   "monitors.policyQuorumCount": "Locations that must agree",
-  "monitors.probePolicyHint": "How the locations of this monitor combine into one message. Any location keeps one alert per location, as before.",
+  "monitors.probePolicyHint":
+    "How the locations of this monitor combine into one message. Any location keeps one alert per location, as before.",
   "monitors.remindAfter": "Remind while down (minutes)",
-  "monitors.remindAfterHint": "0 sends one message when the state changes. Anything else repeats it while the incident is open, up to six times.",
+  "monitors.remindAfterHint":
+    "0 sends one message when the state changes. Anything else repeats it while the incident is open, up to six times.",
   "monitors.tags": "Tags",
   "monitors.tagsHint": "Comma separated.",
   "monitors.channels": "Notification channels",
@@ -269,7 +271,8 @@ const en = {
   "plugins.npmPackage": "Package",
   "plugins.updateAvailable": "Update available",
   "plugins.unverified": "Unverified",
-  "plugins.unverifiedHint": "The index carries no integrity hash for this plugin, so the downloaded artifact was not pinned to a digest.",
+  "plugins.unverifiedHint":
+    "The index carries no integrity hash for this plugin, so the downloaded artifact was not pinned to a digest.",
   "plugins.installedVersion": "Installed",
   "plugins.versions": "Installed versions",
   "plugins.failureCount": "Failures",
@@ -295,11 +298,14 @@ const en = {
   "plugins.id": "ID",
   "plugins.source": "Source",
   "plugins.marketError.title": "Market index unavailable",
-  "plugins.marketError.notConfigured": "No market index URL is configured. Add one in Settings before the market can list plugins.",
-  "plugins.marketError.notFound": "The index URL returned 404. It is probably mistyped, or that repository has not published a registry.json yet. Check the market index URL in Settings.",
+  "plugins.marketError.notConfigured":
+    "No market index URL is configured. Add one in Settings before the market can list plugins.",
+  "plugins.marketError.notFound":
+    "The index URL returned 404. It is probably mistyped, or that repository has not published a registry.json yet. Check the market index URL in Settings.",
   "plugins.marketError.accessDenied": "The server is not allowed to read the index ({status}).",
   "plugins.marketError.invalidIndex": "The address answered, but what it returned is not a plugin index.",
-  "plugins.marketError.unreachable": "The server could not reach {hosts}. That is the server's own network — DNS, outbound access or a proxy — not your browser being offline.",
+  "plugins.marketError.unreachable":
+    "The server could not reach {hosts}. That is the server's own network — DNS, outbound access or a proxy — not your browser being offline.",
   "plugins.marketError.remoteError": "The index server could not answer ({status}). Try again shortly.",
   "plugins.marketError.unknown": "The server could not load the plugin index.",
   "plugins.marketError.detail.one": "Tried {count} address",
@@ -326,13 +332,17 @@ const en = {
   "settings.passwordMismatch": "Passwords do not match",
   "settings.passwordChanged": "Password changed",
   "settings.incidentRetentionDays": "Keep resolved incidents for (days)",
-  "settings.incidentRetentionHint": "0 keeps them forever, which is the default: an incident is tiny and its history is what a status page shows.",
+  "settings.incidentRetentionHint":
+    "0 keeps them forever, which is the default: an incident is tiny and its history is what a status page shows.",
   "settings.metricsEnabled": "Prometheus metrics",
-  "settings.metricsHint": "Serve /metrics in the exposition format for a scrape. It needs an API token: the labels carry monitor names.",
+  "settings.metricsHint":
+    "Serve /metrics in the exposition format for a scrape. It needs an API token: the labels carry monitor names.",
   "settings.updateCheck": "Check for new releases",
-  "settings.updateCheckHint": "Asks api.github.com for the newest release and shows a notice in the console. Off by default: it is the only outbound request the server makes that you did not configure.",
+  "settings.updateCheckHint":
+    "Asks api.github.com for the newest release and shows a notice in the console. Off by default: it is the only outbound request the server makes that you did not configure.",
   "settings.apiTokens": "API tokens",
-  "settings.apiTokensHint": "Named credentials for automation. A token is administrator-equivalent, so keep it out of the browser: the console never sends one.",
+  "settings.apiTokensHint":
+    "Named credentials for automation. A token is administrator-equivalent, so keep it out of the browser: the console never sends one.",
   "settings.apiToken": "New API token",
   "settings.apiTokenHint": "Copy it now. It will not be shown again.",
   "settings.newToken": "Create token",
@@ -480,7 +490,8 @@ const en = {
   "statusPageEditor.analyticsId": "Site ID",
   "statusPageEditor.analyticsIdPlaceholder": "The id the provider gave you",
   "statusPageEditor.analyticsScriptUrl": "Script URL",
-  "statusPageEditor.analyticsScriptHint": "The page loads this script from its own origin, so it has to be an https address.",
+  "statusPageEditor.analyticsScriptHint":
+    "The page loads this script from its own origin, so it has to be an https address.",
   "statusPageEditor.previewHint": "The preview shows the page as it is saved.",
   "statusPageEditor.openInNewTab": "Open in a new tab",
 
@@ -844,10 +855,12 @@ const zh: Record<TranslationKey, string> = {
   "plugins.source": "来源",
   "plugins.marketError.title": "插件索引不可用",
   "plugins.marketError.notConfigured": "还没有配置市场索引地址，请先在「设置」中填写，否则市场无法列出插件。",
-  "plugins.marketError.notFound": "索引地址返回 404：地址可能写错了，或该仓库还没有发布 registry.json。请在「设置」中检查市场索引地址。",
+  "plugins.marketError.notFound":
+    "索引地址返回 404：地址可能写错了，或该仓库还没有发布 registry.json。请在「设置」中检查市场索引地址。",
   "plugins.marketError.accessDenied": "服务器没有权限读取该索引（{status}）。",
   "plugins.marketError.invalidIndex": "地址可以访问，但返回的内容不是插件索引。",
-  "plugins.marketError.unreachable": "服务器访问不到 {hosts}。这是服务端自身的网络问题 —— DNS、出网或代理 —— 而不是你的浏览器离线。",
+  "plugins.marketError.unreachable":
+    "服务器访问不到 {hosts}。这是服务端自身的网络问题 —— DNS、出网或代理 —— 而不是你的浏览器离线。",
   "plugins.marketError.remoteError": "索引服务器没能正常应答（{status}），请稍后重试。",
   "plugins.marketError.unknown": "服务器无法加载插件索引。",
   "plugins.marketError.detail.one": "已尝试 {count} 个地址",
@@ -878,7 +891,8 @@ const zh: Record<TranslationKey, string> = {
   "settings.metricsEnabled": "Prometheus 指标",
   "settings.metricsHint": "以 exposition 格式提供 /metrics 供抓取。它需要 API 令牌：标签里带监控名称。",
   "settings.updateCheck": "检查新版本",
-  "settings.updateCheckHint": "向 api.github.com 查询最新版本，并在控制台提示。默认关闭：这是服务器唯一一个不是你配置的出站请求。",
+  "settings.updateCheckHint":
+    "向 api.github.com 查询最新版本，并在控制台提示。默认关闭：这是服务器唯一一个不是你配置的出站请求。",
   "settings.apiTokens": "API 令牌",
   "settings.apiTokensHint": "给自动化用的具名凭证。令牌等同管理员权限，所以不要放进浏览器：控制台自己从不使用它。",
   "settings.apiToken": "新的 API 令牌",

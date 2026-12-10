@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { EMPTY, formatBuildDetail, formatBuildVersion, formatDuration, formatInterval, formatLatency, formatPercent, formatRelativeTime, formatUptimeDuration } from "@/lib/format";
+import {
+  EMPTY,
+  formatBuildDetail,
+  formatBuildVersion,
+  formatDuration,
+  formatInterval,
+  formatLatency,
+  formatPercent,
+  formatRelativeTime,
+  formatUptimeDuration,
+} from "@/lib/format";
 
 test("formats latency with a unit that keeps columns narrow", () => {
   expect(formatLatency(0.4)).toBe("<1 ms");
@@ -69,8 +79,8 @@ test("puts the commit hash behind the version rather than beside it", () => {
   // report, and a localized time is neither unambiguous nor copy-pasteable.
   expect(formatBuildDetail({ version: "0.0.1", tag: "v0.0.1" })).toBe("v0.0.1");
   expect(formatBuildDetail({ version: "0.0.1", tag: "v0.0.1", commit: "1a2b3c4" })).toBe("v0.0.1 · 1a2b3c4");
-  expect(
-    formatBuildDetail({ version: "0.0.1", tag: "v0.0.1", commit: "1a2b3c4", date: "2026-12-10T00:00:00Z" }),
-  ).toBe("v0.0.1 · 1a2b3c4 · 2026-12-10T00:00:00Z");
+  expect(formatBuildDetail({ version: "0.0.1", tag: "v0.0.1", commit: "1a2b3c4", date: "2026-12-10T00:00:00Z" })).toBe(
+    "v0.0.1 · 1a2b3c4 · 2026-12-10T00:00:00Z",
+  );
   expect(formatBuildDetail(undefined)).toBe("");
 });

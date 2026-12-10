@@ -44,9 +44,7 @@ export function MarketError({
           <summary className="w-fit cursor-pointer text-[11px] text-down/70 hover:text-down">
             {failure.attempts.length > 0
               ? t(
-                  failure.attempts.length === 1
-                    ? "plugins.marketError.detail.one"
-                    : "plugins.marketError.detail.other",
+                  failure.attempts.length === 1 ? "plugins.marketError.detail.one" : "plugins.marketError.detail.other",
                   { count: failure.attempts.length },
                 )
               : t("plugins.marketError.raw")}
