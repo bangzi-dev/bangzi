@@ -13,6 +13,8 @@ export type Monitor = {
   timeoutSec: number;
   retries: number;
   retryIntervalSec: number;
+  /** Minutes between still-down reminders; 0 sends the state change once. */
+  remindAfterMin: number;
   channelIds: number[];
   probeIds: string[];
   tags: string[];

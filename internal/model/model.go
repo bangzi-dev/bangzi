@@ -37,12 +37,15 @@ type Monitor struct {
 	TimeoutSec       int             `json:"timeoutSec"`
 	Retries          int             `json:"retries"`
 	RetryIntervalSec int             `json:"retryIntervalSec"`
-	ChannelIDs       []int64         `json:"channelIds"`
-	ProbeIDs         []string        `json:"probeIds"`
-	Tags             []string        `json:"tags"`
-	Enabled          bool            `json:"enabled"`
-	CreatedAt        time.Time       `json:"createdAt"`
-	UpdatedAt        time.Time       `json:"updatedAt"`
+	// RemindAfterMin repeats a still-down notification while an incident is open.
+	// Zero sends the state change once, which is the default.
+	RemindAfterMin int       `json:"remindAfterMin"`
+	ChannelIDs     []int64   `json:"channelIds"`
+	ProbeIDs       []string  `json:"probeIds"`
+	Tags           []string  `json:"tags"`
+	Enabled        bool      `json:"enabled"`
+	CreatedAt      time.Time `json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 // MonitorStatus is the current health of a monitor at one probe.
@@ -106,6 +109,10 @@ type Incident struct {
 	ResolvedAt          *time.Time `json:"resolvedAt,omitempty"`
 	ConsecutiveFailures int        `json:"consecutiveFailures"`
 	LastError           string     `json:"lastError,omitempty"`
+	// RemindersSent and LastReminderAt are the reminder schedule of an open
+	// incident, kept in the row so a restart does not lose it.
+	RemindersSent  int        `json:"remindersSent"`
+	LastReminderAt *time.Time `json:"lastReminderAt,omitempty"`
 }
 
 // ChannelType distinguishes the built-in webhook template channel from
@@ -210,6 +217,9 @@ const (
 	// within the monitor's threshold. The check itself stays up: an expiring
 	// certificate is a warning, not an outage.
 	EventCertExpiring EventType = "cert-expiring"
+	// EventStillDown repeats an outage that is still running, on the monitor's
+	// own schedule. It is not a new outage, and not a retry.
+	EventStillDown EventType = "still-down"
 	// EventDomainExpiring is the same standing condition for a domain
 	// registration that runs out.
 	EventDomainExpiring EventType = "domain-expiring"
@@ -257,6 +267,9 @@ type EventCheck struct {
 type EventIncident struct {
 	StartedAt           time.Time `json:"startedAt"`
 	ConsecutiveFailures int       `json:"consecutiveFailures"`
+	// DurationSeconds is how long the incident has been running when the event
+	// was produced.
+	DurationSeconds int64 `json:"durationSeconds,omitempty"`
 }
 
 // CheckOutcome is the result of executing one check.

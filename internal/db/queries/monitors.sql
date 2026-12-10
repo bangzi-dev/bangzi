@@ -1,9 +1,9 @@
 -- name: CreateMonitor :execlastid
 INSERT INTO monitors (
     name, kind, plugin_id, target, config_json,
-    interval_sec, timeout_sec, retries, retry_interval_sec,
+    interval_sec, timeout_sec, retries, retry_interval_sec, remind_after_min,
     channel_ids, probe_ids, tags, enabled, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetMonitor :one
 SELECT * FROM monitors WHERE id = ?;
@@ -21,7 +21,7 @@ SELECT * FROM monitors WHERE enabled = 1 ORDER BY id;
 UPDATE monitors SET
     name = ?, kind = ?, plugin_id = ?, target = ?, config_json = ?,
     interval_sec = ?, timeout_sec = ?, retries = ?, retry_interval_sec = ?,
-    channel_ids = ?, probe_ids = ?, tags = ?, enabled = ?, updated_at = ?
+    remind_after_min = ?, channel_ids = ?, probe_ids = ?, tags = ?, enabled = ?, updated_at = ?
 WHERE id = ?;
 
 -- name: SetMonitorEnabled :exec

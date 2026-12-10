@@ -31,6 +31,9 @@ ORDER BY started_at DESC;
 -- name: CountOpenIncidents :one
 SELECT COUNT(*) FROM incidents WHERE resolved_at IS NULL;
 
+-- name: RecordIncidentReminder :exec
+UPDATE incidents SET reminders_sent = reminders_sent + 1, last_reminder_at = ? WHERE id = ?;
+
 -- name: ListOpenIncidents :many
 SELECT * FROM incidents WHERE resolved_at IS NULL ORDER BY started_at DESC;
 

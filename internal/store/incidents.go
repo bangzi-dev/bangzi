@@ -198,6 +198,18 @@ func (s *Store) DeleteIncidentsBefore(ctx context.Context, cutoff time.Time) (in
 	return s.queries.DeleteIncidentsBefore(ctx, fmtTimePtr(&cutoff))
 }
 
+// RecordIncidentReminder marks one reminder as sent, so the schedule survives a
+// restart and the cap holds across one.
+func (s *Store) RecordIncidentReminder(ctx context.Context, id int64, at time.Time) error {
+	if err := s.queries.RecordIncidentReminder(ctx, dbgen.RecordIncidentReminderParams{
+		LastReminderAt: fmtTimePtr(&at),
+		ID:             id,
+	}); err != nil {
+		return fmt.Errorf("record incident reminder: %w", err)
+	}
+	return nil
+}
+
 func incidentFromRow(row dbgen.Incident) model.Incident {
 	return model.Incident{
 		ID:                  row.ID,
@@ -207,6 +219,8 @@ func incidentFromRow(row dbgen.Incident) model.Incident {
 		ResolvedAt:          parseTimePtr(row.ResolvedAt),
 		ConsecutiveFailures: int(row.ConsecutiveFailures),
 		LastError:           row.LastError,
+		RemindersSent:       int(row.RemindersSent),
+		LastReminderAt:      parseTimePtr(row.LastReminderAt),
 	}
 }
 

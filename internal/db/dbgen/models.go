@@ -56,6 +56,8 @@ type Incident struct {
 	ResolvedAt          *string `json:"resolved_at"`
 	ConsecutiveFailures int64   `json:"consecutive_failures"`
 	LastError           string  `json:"last_error"`
+	RemindersSent       int64   `json:"reminders_sent"`
+	LastReminderAt      *string `json:"last_reminder_at"`
 }
 
 type Maintenance struct {
@@ -103,6 +105,7 @@ type Monitor struct {
 	Enabled          int64  `json:"enabled"`
 	CreatedAt        string `json:"created_at"`
 	UpdatedAt        string `json:"updated_at"`
+	RemindAfterMin   int64  `json:"remind_after_min"`
 }
 
 type MonitorNotice struct {
