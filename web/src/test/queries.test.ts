@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { QueryClientLike } from "@/lib/query-client";
-import { dashboardQueryOptions } from "@/lib/queries/dashboard";
+import { channelDeliveriesQueryOptions, channelsQueryOptions, invalidateChannelQueries } from "@/lib/queries/channels";
+import { dashboardQueryOptions, invalidateDashboardQueries } from "@/lib/queries/dashboard";
 import {
   invalidateMonitorQueries,
   monitorAvailabilityQueryOptions,
@@ -9,9 +10,30 @@ import {
   monitorResultsQueryOptions,
   monitorsQueryOptions,
 } from "@/lib/queries/monitors";
-import { marketQueryOptions, pluginQueryOptions, pluginsQueryOptions } from "@/lib/queries/plugins";
-import { cacheSettings, tokensQueryOptions } from "@/lib/queries/settings";
-import { announcementsQueryOptions, cacheStatusPage, statusPageQueryOptions } from "@/lib/queries/status-pages";
+import {
+  invalidatePluginQueries,
+  marketQueryOptions,
+  pluginQueryOptions,
+  pluginsQueryOptions,
+} from "@/lib/queries/plugins";
+import {
+  cacheSettings,
+  invalidateMaintenanceQueries,
+  invalidateProbeQueries,
+  invalidateTokenQueries,
+  maintenancesQueryOptions,
+  probesQueryOptions,
+  settingsQueryOptions,
+  tokensQueryOptions,
+} from "@/lib/queries/settings";
+import {
+  announcementsQueryOptions,
+  cacheStatusPage,
+  invalidateAnnouncementQueries,
+  invalidateStatusPagesQueries,
+  statusPageQueryOptions,
+  statusPagesQueryOptions,
+} from "@/lib/queries/status-pages";
 import type { Settings, StatusPage } from "@/lib/types";
 
 const keyOf = (options: { queryKey: readonly unknown[] }) => [...options.queryKey];
@@ -46,6 +68,12 @@ describe("query options", () => {
     expect(keyOf(statusPageQueryOptions(3))).toEqual(["status-page", 3]);
     expect(keyOf(announcementsQueryOptions(3))).toEqual(["announcements", 3]);
     expect(keyOf(tokensQueryOptions())).toEqual(["tokens"]);
+    expect(keyOf(channelsQueryOptions())).toEqual(["channels"]);
+    expect(keyOf(channelDeliveriesQueryOptions(9))).toEqual(["channel-deliveries", 9]);
+    expect(keyOf(settingsQueryOptions())).toEqual(["settings"]);
+    expect(keyOf(probesQueryOptions())).toEqual(["probes"]);
+    expect(keyOf(maintenancesQueryOptions())).toEqual(["maintenances"]);
+    expect(keyOf(statusPagesQueryOptions())).toEqual(["status-pages"]);
   });
 
   test("windowed queries normalize the all-locations probe and expire fast", () => {
@@ -108,5 +136,73 @@ describe("invalidation helpers", () => {
       { op: "set", queryKey: ["settings"], value: settings },
       { op: "set", queryKey: ["status-page", 3], value: page },
     ]);
+  });
+
+  test("single-key helpers invalidate exactly their domain list", async () => {
+    const { client, calls } = fakeClient();
+    await invalidateDashboardQueries(client);
+    await invalidateChannelQueries(client);
+    await invalidateStatusPagesQueries(client);
+    await invalidateAnnouncementQueries(client, 3);
+    await invalidateProbeQueries(client);
+    await invalidateTokenQueries(client);
+    await invalidateMaintenanceQueries(client);
+    expect(calls).toEqual([
+      { op: "invalidate", queryKey: ["dashboard"] },
+      { op: "invalidate", queryKey: ["channels"] },
+      { op: "invalidate", queryKey: ["status-pages"] },
+      { op: "invalidate", queryKey: ["announcements", 3] },
+      { op: "invalidate", queryKey: ["probes"] },
+      { op: "invalidate", queryKey: ["tokens"] },
+      { op: "invalidate", queryKey: ["maintenances"] },
+    ]);
+  });
+
+  test("plugin changes invalidate list, market and the touched plugin", async () => {
+    const withId = fakeClient();
+    await invalidatePluginQueries(withId.client, "bark");
+    expect(withId.calls).toEqual([
+      { op: "invalidate", queryKey: ["plugins"] },
+      { op: "invalidate", queryKey: ["market"] },
+      { op: "invalidate", queryKey: ["plugin", "bark"] },
+    ]);
+    const withoutId = fakeClient();
+    await invalidatePluginQueries(withoutId.client);
+    expect(withoutId.calls).toEqual([
+      { op: "invalidate", queryKey: ["plugins"] },
+      { op: "invalidate", queryKey: ["market"] },
+    ]);
+  });
+});
+
+describe("monitor results queryFn", () => {
+  // The window used to be computed in the page from a ticking clock; it
+  // now lives in the options factory. Stub fetch to capture the request
+  // the factory builds, without a server.
+  test("computes a sliding window ending now for the selected range", async () => {
+    const originalFetch = globalThis.fetch;
+    const urls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    try {
+      const runQuery = monitorResultsQueryOptions(7, undefined, "1h").queryFn as unknown as (ctx: unknown) => Promise<unknown>;
+      await runQuery({});
+      await (monitorResultsQueryOptions(7, "p1", "24h").queryFn as unknown as (ctx: unknown) => Promise<unknown>)({});
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    expect(urls).toHaveLength(2);
+    const first = new URL(urls[0], "http://test");
+    expect(first.pathname).toBe("/api/v1/monitors/7/results");
+    expect(first.searchParams.get("limit")).toBe("500");
+    expect(first.searchParams.has("probeId")).toBe(false);
+    const spanSeconds = (Date.parse(first.searchParams.get("to")!) - Date.parse(first.searchParams.get("from")!)) / 1000;
+    expect(Math.abs(spanSeconds - 3600)).toBeLessThan(2);
+    const second = new URL(urls[1], "http://test");
+    expect(second.searchParams.get("probeId")).toBe("p1");
+    const spanDay = (Date.parse(second.searchParams.get("to")!) - Date.parse(second.searchParams.get("from")!)) / 1000;
+    expect(Math.abs(spanDay - 86400)).toBeLessThan(2);
   });
 });

@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { parseRoute, routeHref, routePath } from "@/lib/router";
+import { afterEach, describe, expect, test } from "bun:test";
+import { navigate, parseRoute, routeHref, routePath } from "@/lib/router";
 
 test("parses the static routes", () => {
   expect(parseRoute("")).toEqual({ name: "overview" });
@@ -31,4 +31,62 @@ test("round-trips routes through paths and hrefs", () => {
   }
   expect(routePath({ name: "monitor", id: 7 })).toBe("/monitors/7");
   expect(routeHref({ name: "overview" })).toBe("#/");
+});
+
+describe("navigate", () => {
+  // Minimal window/history stand-ins: enough to pin down that navigate
+  // uses pushState (never a fragment assignment, which would scroll the
+  // outgoing page) and no-ops when the route is already current.
+  const originalWindow = globalThis.window;
+  const originalHashChangeEvent = globalThis.HashChangeEvent;
+  let pushed: string[] = [];
+  let dispatched: string[] = [];
+
+  function installWindow(initialHash: string) {
+    pushed = [];
+    dispatched = [];
+    const stub = {
+      location: { hash: initialHash },
+      history: {
+        pushState: (_state: unknown, _title: string, url: string) => {
+          pushed.push(url);
+          stub.location.hash = url;
+        },
+      },
+      dispatchEvent: (event: { type: string }) => {
+        dispatched.push(event.type);
+        return true;
+      },
+    };
+    globalThis.window = stub as unknown as Window & typeof globalThis;
+    globalThis.HashChangeEvent = class {
+      readonly type = "hashchange";
+    } as unknown as typeof HashChangeEvent;
+    return stub;
+  }
+
+  afterEach(() => {
+    globalThis.window = originalWindow;
+    globalThis.HashChangeEvent = originalHashChangeEvent;
+  });
+
+  test("pushes the new hash and announces it", () => {
+    installWindow("#/");
+    navigate({ name: "monitors" });
+    expect(pushed).toEqual(["#/monitors"]);
+    expect(dispatched).toEqual(["hashchange"]);
+  });
+
+  test("navigating to the current route is a no-op (no duplicate history entry)", () => {
+    installWindow("#/monitors");
+    navigate({ name: "monitors" });
+    expect(pushed).toEqual([]);
+    expect(dispatched).toEqual([]);
+  });
+
+  test("detail routes push their parameterized path", () => {
+    installWindow("#/monitors");
+    navigate({ name: "monitor", id: 42 });
+    expect(pushed).toEqual(["#/monitors/42"]);
+  });
 });
