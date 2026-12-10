@@ -216,7 +216,7 @@ jobs:
 
       - name: Keep the dry-run report
         if: env.DRY_RUN == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           # The whole tree, not a chosen few files: what a dry run is for is
           # looking at what a publish would have uploaded, and a hand-picked
