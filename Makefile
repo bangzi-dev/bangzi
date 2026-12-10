@@ -76,7 +76,7 @@ probe: embed ## Build the probe binary, which the probe image copies in
 # demand at the version the workflow pins.
 # Pinned, and installed with `go install` into GOPATH/bin so the wrapper script
 # finds the same binary CI runs.
-GOVULNCHECK_VERSION ?= v1.1.4
+GOVULNCHECK_VERSION ?= v1.10.0
 # The advisory API is only on the public npm registry, and a workstation pointed
 # at a mirror would otherwise get a 404 instead of an audit. Override with
 # `make audit AUDIT_REGISTRY=` to use whatever bun is already configured with.

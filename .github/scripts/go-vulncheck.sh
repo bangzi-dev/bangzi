@@ -2,12 +2,12 @@
 # Run govulncheck with a distinction the plain command cannot make.
 #
 # govulncheck exits 3 when it found a reachable vulnerability and 0 when it
-# found none, but any other status is an operational failure -- and the pinned
-# scanner (v1.1.4, built against x/tools 0.29) has a nondeterministic SSA panic
-# on this codebase under Go 1.27. A crash is not a finding: retrying it once
-# keeps an unrelated pull request from going red for a reason that has nothing
-# to do with the change, while a real finding still fails immediately and a
-# crash that repeats still fails loudly.
+# found none, but any other status is an operational failure -- and it has
+# crashed before: v1.1.4 (x/tools 0.29) panicked on Go 1.27's linux standard
+# library, which turned a clean tree red twice in a row with no finding behind
+# it. A crash is not a finding, so it is retried once; a real finding still
+# fails immediately, and a crash that repeats still fails loudly with a message
+# that says it is a tool failure.
 #
 # Usage: go-vulncheck.sh [govulncheck arguments]
 # Defaults to `-show=traces ./...`, which names the path that reaches the symbol.
