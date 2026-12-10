@@ -151,6 +151,10 @@ check_contains "the major-line note stays 1.x" "hostApiVersion 1.x" "$cloned/dev
 
 git -C "$work/plugins.git" branch --list "host-api-1.3.0" >"$work/branches"
 check_contains "a fixed branch is pushed" "host-api-1.3.0" "$work/branches"
+check_contains "a credential helper is configured" "x-access-token" "$cloned/.git/config"
+# The helper stores "$PLUGINS_SYNC_TOKEN", not its value (the test token is
+# literally "token"), so .git/config holds no credential.
+check_lacks "the token value is not written into .git/config" "password=token" "$cloned/.git/config"
 git -C "$work/plugins.git" log -1 --format=%s "host-api-1.3.0" >"$work/subject"
 check_contains "the commit names the new version" "devkit: declare host API 1.3.0" "$work/subject"
 check_contains "a pull request is opened" "pr create" "$work/gh.log"

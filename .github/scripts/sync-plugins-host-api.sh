@@ -69,9 +69,16 @@ if [ ! -d "$work/.git" ]; then
 fi
 
 cd "$work"
-# The token authorizes the push; gh keeps it out of the clone URL so it never
-# lands in .git/config or in a log line.
-GH_TOKEN=$PLUGINS_SYNC_TOKEN gh auth setup-git
+# The push needs credentials, and `gh auth setup-git` is not enough here: it
+# configures the helper for a *logged-in* account, and an Actions runner has
+# none -- GH_TOKEN makes gh work, but git's helper has nothing to read. This
+# local helper answers git from the environment instead. It is written as a
+# reference to $PLUGINS_SYNC_TOKEN, not as its value, so the token never lands
+# in .git/config; and the clone URL stayed clean because gh did the clone.
+# shellcheck disable=SC2016 # the single quotes are the point: git stores the
+# reference and expands it from the environment when the helper runs.
+git config --local credential.helper \
+  '!f() { echo username=x-access-token; echo "password=$PLUGINS_SYNC_TOKEN"; }; f'
 
 branch="host-api-$current"
 git checkout -q -B "$branch" "origin/$base_branch"
