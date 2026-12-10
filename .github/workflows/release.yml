@@ -161,8 +161,8 @@ jobs:
           test "$("$RUNNER_TEMP/verify/probe/bangzi-probe" version | head -1)" = "bangzi-probe ${version}"
 
           # The windows archives cannot be executed here, so their contents are the check.
-          unzip -l "bangzi_${version}_windows_amd64.zip" | grep -qE '(^|/)bangzi\.exe$'
-          unzip -l "bangzi-probe_${version}_windows_amd64.zip" | grep -qE '(^|/)bangzi-probe\.exe$'
+          unzip -l "bangzi_${version}_windows_amd64.zip" | grep -qE '(^|[[:space:]/])bangzi\.exe$'
+          unzip -l "bangzi-probe_${version}_windows_amd64.zip" | grep -qE '(^|[[:space:]/])bangzi-probe\.exe$'
 
       - name: Keep the dry-run report
         if: env.DRY_RUN == 'true'
