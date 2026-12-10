@@ -610,3 +610,64 @@ func TestClaimMonitorNotice(t *testing.T) {
 		t.Error("a renewed certificate must re-arm the announcement")
 	}
 }
+
+// Delivery history is debugging material, so it is bounded and answers newest
+// first without any payload.
+func TestNotificationDeliveryHistory(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+
+	channelID, err := s.CreateChannel(ctx, model.NotificationChannel{
+		Name: "hook", Type: model.ChannelWebhook, Enabled: true,
+		Config: json.RawMessage(`{"url":"https://example.com/hook"}`),
+	})
+	if err != nil {
+		t.Fatalf("CreateChannel: %v", err)
+	}
+	now := time.Now().UTC()
+	for i := 0; i < 3; i++ {
+		if err := s.RecordNotificationDelivery(ctx, model.NotificationDelivery{
+			ChannelID: channelID, MonitorID: 4, EventType: string(model.EventDown),
+			At: now.Add(time.Duration(i) * time.Minute), Attempts: i + 1, OK: i == 2,
+			Error: "provider said no",
+		}); err != nil {
+			t.Fatalf("RecordNotificationDelivery: %v", err)
+		}
+	}
+
+	rows, err := s.ListNotificationDeliveries(ctx, channelID, 10)
+	if err != nil {
+		t.Fatalf("ListNotificationDeliveries: %v", err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("expected 3 rows, got %d", len(rows))
+	}
+	if !rows[0].OK || rows[0].Attempts != 3 {
+		t.Errorf("the newest row should lead: %+v", rows[0])
+	}
+	if rows[0].MonitorName != "" {
+		t.Errorf("a monitor that does not exist has no name, got %q", rows[0].MonitorName)
+	}
+
+	if err := s.TrimNotificationDeliveries(ctx, channelID, 2); err != nil {
+		t.Fatalf("TrimNotificationDeliveries: %v", err)
+	}
+	rows, err = s.ListNotificationDeliveries(ctx, channelID, 10)
+	if err != nil {
+		t.Fatalf("ListNotificationDeliveries: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("the bound should keep 2 rows, got %d", len(rows))
+	}
+	if rows[0].Attempts != 3 || rows[1].Attempts != 2 {
+		t.Errorf("the bound must drop the oldest rows, got %+v", rows)
+	}
+
+	removed, err := s.DeleteNotificationDeliveriesBefore(ctx, now.Add(90*time.Second))
+	if err != nil {
+		t.Fatalf("DeleteNotificationDeliveriesBefore: %v", err)
+	}
+	if removed != 1 {
+		t.Errorf("expected the one row before the cutoff pruned, got %d", removed)
+	}
+}

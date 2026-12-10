@@ -135,6 +135,17 @@ type NotificationChannel struct {
 	UpdatedAt  string `json:"updated_at"`
 }
 
+type NotificationDelivery struct {
+	ID        int64  `json:"id"`
+	ChannelID int64  `json:"channel_id"`
+	MonitorID int64  `json:"monitor_id"`
+	EventType string `json:"event_type"`
+	At        string `json:"at"`
+	Attempts  int64  `json:"attempts"`
+	Ok        int64  `json:"ok"`
+	Error     string `json:"error"`
+}
+
 type Plugin struct {
 	ID           string `json:"id"`
 	Kind         string `json:"kind"`

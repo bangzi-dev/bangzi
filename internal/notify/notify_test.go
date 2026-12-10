@@ -3,10 +3,13 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"github.com/bangzi-dev/bangzi/internal/db"
+	"github.com/bangzi-dev/bangzi/internal/store"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -530,4 +533,115 @@ func TestDispatcherHonoursRetryAfter(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	t.Fatalf("Retry-After: 0 should have produced a second attempt at once, saw %d", calls)
+}
+
+// Delivery history is what an operator reads after an incident; the console
+// needs it to say whether the alert went out.
+func newDeliveryStore(t *testing.T) (*store.Store, int64) {
+	t.Helper()
+	handle, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { handle.Close() })
+	st := store.New(handle)
+	id, err := st.CreateChannel(context.Background(), model.NotificationChannel{
+		Name: "hook", Type: model.ChannelWebhook, Enabled: true,
+		Config: json.RawMessage(`{"url":"https://example.invalid/hook"}`),
+	})
+	if err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+	return st, id
+}
+
+func finalDeliveries(t *testing.T, st *store.Store, channelID int64) []model.NotificationDelivery {
+	t.Helper()
+	rows, err := st.ListNotificationDeliveries(context.Background(), channelID, 20)
+	if err != nil {
+		t.Fatalf("ListNotificationDeliveries: %v", err)
+	}
+	return rows
+}
+
+func TestDeliveryFailureIsRecordedOnce(t *testing.T) {
+	st, channelID := newDeliveryStore(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte("provider is unhappy"))
+	}))
+	defer srv.Close()
+
+	d := New(st, nil, slog.New(slog.DiscardHandler), Options{RetryAfter: 10 * time.Millisecond, MaxAttempts: 3})
+	// The channel config points at this server instead of the .invalid URL.
+	d.enqueue(job{
+		channel: model.NotificationChannel{
+			ID: channelID, Name: "hook", Type: model.ChannelWebhook, Enabled: true,
+			Config: json.RawMessage(`{"url":"` + srv.URL + `"}`),
+		},
+		event: sampleEvent(),
+	})
+	d.Start(context.Background())
+	defer d.Stop()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(finalDeliveries(t, st, channelID)) > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	rows := finalDeliveries(t, st, channelID)
+	if len(rows) != 1 {
+		t.Fatalf("expected exactly one final outcome, got %d: %+v", len(rows), rows)
+	}
+	row := rows[0]
+	if row.OK {
+		t.Error("the delivery failed, so the row must say so")
+	}
+	if row.Attempts != 3 {
+		t.Errorf("attempts = %d, want 3", row.Attempts)
+	}
+	if row.MonitorID != sampleEvent().Monitor.ID {
+		t.Errorf("monitor = %d, want %d", row.MonitorID, sampleEvent().Monitor.ID)
+	}
+	if row.EventType != string(model.EventDown) {
+		t.Errorf("event = %q, want down", row.EventType)
+	}
+	if !strings.Contains(row.Error, "500") || !strings.Contains(row.Error, "provider is unhappy") {
+		t.Errorf("row should carry the provider's answer, got %q", row.Error)
+	}
+}
+
+func TestDeliverySuccessIsRecorded(t *testing.T) {
+	st, channelID := newDeliveryStore(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	d := New(st, nil, slog.New(slog.DiscardHandler), Options{})
+	d.enqueue(job{
+		channel: model.NotificationChannel{
+			ID: channelID, Name: "hook", Type: model.ChannelWebhook, Enabled: true,
+			Config: json.RawMessage(`{"url":"` + srv.URL + `"}`),
+		},
+		event: sampleEvent(),
+	})
+	d.Start(context.Background())
+	defer d.Stop()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		rows := finalDeliveries(t, st, channelID)
+		if len(rows) == 1 {
+			if !rows[0].OK || rows[0].Attempts != 1 || rows[0].Error != "" {
+				t.Fatalf("unexpected row %+v", rows[0])
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("no delivery row was written")
 }
