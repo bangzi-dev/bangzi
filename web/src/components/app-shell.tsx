@@ -2,9 +2,10 @@ import { Activity, Bell, CalendarClock, Globe, Languages, LayoutDashboard, LogOu
 import type { ReactNode } from "react";
 import { BrandMark } from "@/components/brand";
 import { cn } from "@/lib/utils";
+import { formatBuildDetail, formatBuildVersion } from "@/lib/format";
 import { routeHref, type Route } from "@/lib/router";
 import type { TranslationKey } from "@/lib/i18n";
-import type { User } from "@/lib/types";
+import type { BuildInfo, User } from "@/lib/types";
 import { useI18n } from "@/lib/use-i18n";
 import { useTheme } from "next-themes";
 import { Button } from "./ui/button";
@@ -28,11 +29,13 @@ function isActive(current: Route, target: Route): boolean {
 export function AppShell({
   route,
   user,
+  build,
   onLogout,
   children,
 }: {
   route: Route;
   user?: User;
+  build?: BuildInfo | null;
   onLogout: () => void;
   children: ReactNode;
 }) {
@@ -40,6 +43,16 @@ export function AppShell({
   const { resolvedTheme, setTheme } = useTheme();
   const dark = resolvedTheme === "dark";
   const toggle = () => setTheme(dark ? "light" : "dark");
+  // Rendered in the footer rather than behind a menu: "which version are you
+  // running" is the first question in every bug report, and a tooltip carries
+  // the commit hash for the follow-up.
+  const buildLabel = formatBuildVersion(build);
+  const buildDetail = formatBuildDetail(build);
+  const buildBadge = buildLabel ? (
+    <span className="truncate px-1 text-[10px] leading-4 text-muted-foreground/80" title={buildDetail}>
+      {buildLabel}
+    </span>
+  ) : null;
 
   const nav = (
     <nav className="flex gap-1 overflow-x-auto lg:flex-1 lg:flex-col">
@@ -102,9 +115,12 @@ export function AppShell({
         <div className="panel-shadow sticky top-4 flex h-[calc(100dvh-2rem)] w-full flex-col gap-5 rounded-2xl bg-card p-3 ring-1 ring-border/60">
           <div className="px-2 pt-1">{lockup}</div>
           {nav}
-          <div className="flex items-center justify-between gap-1 rounded-xl bg-muted/60 px-2 py-1.5">
-            <span className="truncate px-1 text-xs text-muted-foreground">{user?.username}</span>
-            <div className="flex shrink-0 items-center">{utilities}</div>
+          <div className="rounded-xl bg-muted/60 px-2 py-1.5">
+            <div className="flex items-center justify-between gap-1">
+              <span className="truncate px-1 text-xs text-muted-foreground">{user?.username}</span>
+              <div className="flex shrink-0 items-center">{utilities}</div>
+            </div>
+            <div className="flex">{buildBadge}</div>
           </div>
         </div>
       </aside>
@@ -112,7 +128,10 @@ export function AppShell({
       <header className="flex flex-col gap-3 border-b border-border/60 bg-card/80 px-4 py-3 backdrop-blur lg:hidden">
         <div className="flex items-center justify-between gap-2">
           {lockup}
-          <div className="flex items-center">{utilities}</div>
+          <div className="flex min-w-0 items-center">
+            {buildBadge}
+            {utilities}
+          </div>
         </div>
         {nav}
       </header>

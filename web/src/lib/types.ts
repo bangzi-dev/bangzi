@@ -331,6 +331,13 @@ export type Session = {
   setupRequired: boolean;
 };
 
+/** The build a deployment is running; commit and date are absent outside a release. */
+export type BuildInfo = {
+  version: string;
+  commit?: string;
+  date?: string;
+};
+
 export type Dashboard = { monitors: MonitorCard[]; incidents: Incident[] };
 
 export type ChannelTestResult = { ok: boolean; message: string };

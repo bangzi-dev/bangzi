@@ -5,11 +5,23 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { formatBuildDetail, formatBuildVersion } from "@/lib/format";
+import type { BuildInfo } from "@/lib/types";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
 
-export function LoginPage({ setupRequired, onAuthenticated }: { setupRequired: boolean; onAuthenticated: () => void }) {
+export function LoginPage({
+  setupRequired,
+  build,
+  onAuthenticated,
+}: {
+  setupRequired: boolean;
+  build?: BuildInfo | null;
+  onAuthenticated: () => void;
+}) {
   const { t } = useI18n();
+  const buildLabel = formatBuildVersion(build);
+  const buildDetail = formatBuildDetail(build);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<unknown>(null);
@@ -81,6 +93,13 @@ export function LoginPage({ setupRequired, onAuthenticated }: { setupRequired: b
             {setupRequired ? t("login.createAdmin") : t("login.submit")}
           </Button>
         </form>
+
+        {/* Before signing in is exactly when someone asks which version this is. */}
+        {buildLabel ? (
+          <p className="mt-5 text-center text-[11px] text-muted-foreground/80" title={buildDetail}>
+            {buildLabel}
+          </p>
+        ) : null}
       </div>
     </div>
   );

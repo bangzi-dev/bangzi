@@ -1,4 +1,23 @@
+import type { BuildInfo } from "./types";
+
 export const EMPTY = "—";
+
+/**
+ * Labels the build a deployment is running: "v0.0.1" for a release, "dev" for
+ * a source build. The v is added here rather than by the server so the same
+ * string works for a version GoReleaser strips and for one it does not.
+ */
+export function formatBuildVersion(info: BuildInfo | null | undefined): string {
+  if (!info?.version) return "";
+  return /^\d/.test(info.version) ? `v${info.version}` : info.version;
+}
+
+/** The tooltip behind the version: it is where the commit hash belongs, since
+ * the footer has room for one short string and a bug report needs the hash. */
+export function formatBuildDetail(info: BuildInfo | null | undefined): string {
+  if (!info?.version) return "";
+  return [formatBuildVersion(info), info.commit, info.date].filter(Boolean).join(" · ");
+}
 
 export function formatDateTime(iso: string | undefined, locale?: string): string {
   if (!iso) return EMPTY;
