@@ -17,8 +17,14 @@ type versionResponse struct {
 // call, no build info lookup, no store access, so it stays answerable while the
 // database is rebuilding or migrating.
 func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
+	// A zero-value Dependencies (tests, embedders) would otherwise answer with an
+	// empty string, which is the one value a client cannot do anything with.
+	version := s.deps.Version
+	if version == "" {
+		version = "dev"
+	}
 	writeJSON(w, http.StatusOK, versionResponse{
-		Version: s.deps.Version,
+		Version: version,
 		Commit:  s.deps.Commit,
 		Date:    s.deps.Date,
 	})
