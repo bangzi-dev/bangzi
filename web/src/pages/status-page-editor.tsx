@@ -15,10 +15,11 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDown, ArrowUp, ExternalLink, GripVertical, Plus, Save, Trash2, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, ExternalLink, GripVertical, Palette, Plus, Save, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { AnnouncementsPanel } from "@/components/announcements-panel";
 import { ProviderIcon, providerLabel } from "@/components/provider-icon";
+import { PluginIcon } from "@/components/plugin-icon";
 import { Panel } from "@/components/panel";
 import { ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -208,6 +209,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
   if (!form) return <LoadingBlock rows={6} />;
 
   const themes = (plugins.data ?? []).filter((plugin) => plugin.kind === "theme");
+  const selectedTheme = themes.find((plugin) => plugin.id === form.themeId);
   const selectedProbes = scopeProbes(form.probeScope);
 
   return (
@@ -476,13 +478,47 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                     onValueChange={(value) => update("themeId", !value || value === NONE ? "" : value)}
                   >
                     <SelectTrigger id="page-theme">
-                      <SelectValue />
+                      {form.themeId && selectedTheme ? (
+                        <span className="flex min-w-0 items-center gap-2">
+                          <PluginIcon
+                            size="xs"
+                            kind={selectedTheme.kind}
+                            src={api.pluginIconURL(selectedTheme.id, selectedTheme.version)}
+                          />
+                          <span className="truncate">{selectedTheme.id}</span>
+                          <span className="num shrink-0 text-xs text-muted-foreground">v{selectedTheme.version}</span>
+                        </span>
+                      ) : form.themeId ? (
+                        <span className="truncate">{form.themeId}</span>
+                      ) : (
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="flex size-5 shrink-0 items-center justify-center rounded-[29%] bg-muted text-muted-foreground ring-1 ring-border/60">
+                            <Palette className="size-3" />
+                          </span>
+                          {t("statusPageEditor.builtInTheme")}
+                        </span>
+                      )}
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={NONE}>{t("statusPageEditor.builtInTheme")}</SelectItem>
+                      <SelectItem value={NONE}>
+                        <span className="flex items-center gap-2">
+                          <span className="flex size-5 shrink-0 items-center justify-center rounded-[29%] bg-muted text-muted-foreground ring-1 ring-border/60">
+                            <Palette className="size-3" />
+                          </span>
+                          {t("statusPageEditor.builtInTheme")}
+                        </span>
+                      </SelectItem>
                       {themes.map((plugin) => (
                         <SelectItem key={plugin.id} value={plugin.id}>
-                          {plugin.id}
+                          <span className="flex items-center gap-2">
+                            <PluginIcon
+                              size="xs"
+                              kind={plugin.kind}
+                              src={api.pluginIconURL(plugin.id, plugin.version)}
+                            />
+                            <span className="flex-1 truncate">{plugin.id}</span>
+                            <span className="num text-xs text-muted-foreground">v{plugin.version}</span>
+                          </span>
                         </SelectItem>
                       ))}
                     </SelectContent>
