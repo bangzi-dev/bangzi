@@ -335,6 +335,27 @@ The frontend build output has to be copied into `internal/server/webui/dist`
 before the Go build so the binary can embed it; `make build` keeps that order
 and the Dockerfile follows it too.
 
+## Dependencies
+
+Two scanners run on every pull request and again every Monday morning, so a CVE
+published after a quiet week still gets noticed:
+
+```sh
+make audit
+```
+
+- `govulncheck` walks Go's call graph and fails only on a vulnerability this
+  binary can actually reach.
+- `bun audit` checks the frontend lockfile against the npm advisory API.
+  Accepted advisories are listed, with a reason, in
+  `.github/bun-audit-ignore`; try `bun audit fix` first.
+
+Dependabot opens one grouped pull request per ecosystem each Monday — Go
+modules, the `web` lockfile and the workflow actions — and CI gates them like
+any other change. The advisory API is public-registry only, so `make audit`
+points the audit at `registry.npmjs.org`; set `AUDIT_REGISTRY=` to keep whatever
+bun is already configured with.
+
 ## Releasing
 
 A `vX.Y.Z` tag publishes the archives, both containers and the GitHub release

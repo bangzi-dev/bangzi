@@ -9,6 +9,12 @@ on:
     paths-ignore:
       - "**.md"
       - LICENSE
+  # A CVE published on a Tuesday is still unfixed until someone looks, and no
+  # pull request is required to make one appear. The Monday run is the one that
+  # notices; a failure notifies through the repository's normal Actions
+  # channels, deliberately without a second integration to keep alive.
+  schedule:
+    - cron: "0 6 * * 1"
 
 # Only the newest state of a pull request matters, so a force-push retires the
 # run it replaces. main is never cancelled: those runs are the ones worth keeping.
@@ -148,6 +154,11 @@ jobs:
           bash .github/scripts/release-migration-note.test.sh
           bash .github/scripts/release-verify.test.sh
 
+      # Stubs `bun`, so the exception file's parsing and validation are checked
+      # without the npm advisory API.
+      - name: Test the frontend audit script
+        run: bash .github/scripts/frontend-audit.test.sh
+
   # The workflows themselves are code: a typo in `needs`, an `inputs` reference
   # on a push event, or a shell slip in a `run:` block otherwise waits for the
   # tag that triggers release.yml. actionlint catches the YAML/expression class
@@ -198,3 +209,37 @@ jobs:
             exit 1
           fi
           echo "rejected the broken workflow as it should"
+
+  # Two scanners, one job, one name to look at. Neither replaces the other:
+  # govulncheck follows Go's reachability graph and only fails on a
+  # vulnerability this code can actually reach, while `bun audit` reads the
+  # frontend lockfile against the npm advisory API, which knows nothing about
+  # Go. Both run on pull requests, so a dependency bump that introduces an
+  # advisory fails on the PR instead of after a release, and on the Monday
+  # schedule, so an advisory published later still gets noticed.
+  vulnerabilities:
+    name: Vulnerabilities
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' || github.event_name == 'schedule'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      # Pinned: a scanner upgrade is a change to the gate, and it should arrive
+      # as a reviewed commit rather than as "CI started failing on its own".
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+      # -show=traces is off by default in v1, but a failure is only actionable
+      # with the path that reaches the symbol, so ask for it in the log.
+      - name: Scan the Go dependencies this code can reach
+        run: govulncheck -show=traces ./...
+      # `bun audit` needs the lockfile and the network, not node_modules, so
+      # there is no install step here. Exceptions live in
+      # .github/bun-audit-ignore and are read by the script.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Audit the frontend dependencies
+        run: bash .github/scripts/frontend-audit.sh
