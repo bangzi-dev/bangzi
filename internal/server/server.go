@@ -23,6 +23,7 @@ import (
 	"github.com/bangzi-dev/bangzi/internal/scheduler"
 	"github.com/bangzi-dev/bangzi/internal/secrets"
 	"github.com/bangzi-dev/bangzi/internal/store"
+	"github.com/bangzi-dev/bangzi/internal/update"
 )
 
 // maxRequestBody bounds request bodies so a hostile client cannot exhaust
@@ -156,10 +157,21 @@ type Dependencies struct {
 	Version string
 	Commit  string
 	Date    string
+	// Updates asks GitHub for the newest release, and is consulted by
+	// /api/v1/version only when the operator turned the check on. Nil means the
+	// instance never asks, which is also what a build without the checker does.
+	Updates UpdateChecker
 	// DevAutoLogin is the administrator id an anonymous request is answered as,
 	// which is how the development listener skips the login screen. Zero disables
 	// it, and config refuses the flag on an address other machines can reach.
 	DevAutoLogin int64
+}
+
+// UpdateChecker reports the newest published release, and whether that is
+// known. It is an interface so the version handler can be tested without the
+// network; update.Checker is the implementation.
+type UpdateChecker interface {
+	Latest(ctx context.Context) (update.Release, bool)
 }
 
 // StatusPageHost is implemented by a status page handler that can also answer

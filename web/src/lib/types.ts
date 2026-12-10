@@ -262,6 +262,8 @@ export type Settings = {
   entryPageSlug: string;
   /** Whether /metrics is served; it always needs an API token. */
   metricsEnabled: boolean;
+  /** Whether the console may ask api.github.com for the newest release. */
+  updateCheckEnabled: boolean;
   /** How long resolved incidents are kept; 0 keeps them forever. */
   incidentRetentionDays: number;
 };
@@ -340,7 +342,15 @@ export type BuildInfo = {
   tag?: string;
   commit?: string;
   date?: string;
+  // Present only when the operator turned the update check on and GitHub
+  // answered. `hasUpdate` is the verdict; the two tags are what to show and
+  // link to.
+  latest?: string;
+  latestTag?: string;
+  updateURL?: string;
+  hasUpdate?: boolean;
 };
+
 
 export type Dashboard = { monitors: MonitorCard[]; incidents: Incident[] };
 

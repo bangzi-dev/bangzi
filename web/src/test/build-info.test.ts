@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { loadBuild } from "@/lib/build-info";
+import { loadBuild, pullCommand } from "@/lib/build-info";
 import type { BuildInfo } from "@/lib/types";
 
 const release: BuildInfo = { version: "0.0.1", tag: "v0.0.1" };
@@ -60,5 +60,16 @@ describe("loadBuild", () => {
     const { delays, sleep } = recorder();
     await loadBuild(() => Promise.reject(new Error("down")), { sleep });
     expect(delays.every((ms) => ms > 0)).toBe(true);
+  });
+});
+
+describe("pullCommand", () => {
+  test("names the image and the tag an operator upgrades to", () => {
+    expect(pullCommand("v0.2.0")).toBe("docker pull ghcr.io/bangzi-dev/bangzi:v0.2.0");
+  });
+
+  test("says nothing when there is no tag to pull", () => {
+    expect(pullCommand(undefined)).toBe("");
+    expect(pullCommand("")).toBe("");
   });
 });

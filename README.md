@@ -248,6 +248,23 @@ The console shows the version under the account name, and activating it (a
 click, or Enter on the focused button) reveals the commit hash and build date,
 with the date in RFC3339 so it can be pasted into a report unchanged.
 
+### Update notices
+
+Settings has a **Check for new releases** switch, off by default. Turning it on
+is the one place a self-hosted instance starts talking to the internet: the
+server asks `api.github.com` for the newest release, caches the answer for 20
+minutes, and never lets that call fail the request — an unreachable GitHub
+either serves the last answer or says nothing. Instances with the switch off make
+no outbound request at all.
+
+When the check is on and a newer release exists, the version badge turns amber
+and its panel lists the release, links the notes and offers the upgrade command
+(`docker pull ghcr.io/bangzi-dev/bangzi:vX.Y.Z`) with a copy button. It is a
+notice, never a self-updater: nothing here replaces the running binary.
+
+Source builds (`version == dev`) and builds that are already current report no
+update.
+
 ## API tokens
 
 The REST API under `/api/v1` accepts a bearer token as well as the console's

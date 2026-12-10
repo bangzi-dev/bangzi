@@ -41,6 +41,7 @@ import (
 	"github.com/bangzi-dev/bangzi/internal/sessionstore"
 	"github.com/bangzi-dev/bangzi/internal/statuspage"
 	"github.com/bangzi-dev/bangzi/internal/store"
+	"github.com/bangzi-dev/bangzi/internal/update"
 )
 
 // Build metadata, overridable at link time by GoReleaser.
@@ -281,7 +282,10 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 		Version:       version,
 		Commit:        commit,
 		Date:          date,
-		ApplyRestore:  h.applyRestore,
+		// The checker is always installed; whether it is ever asked is the
+		// operator's switch in settings, which /api/v1/version reads.
+		Updates:      update.New(nil),
+		ApplyRestore: h.applyRestore,
 		StatusPage: statuspage.New(st, cfg.ThemesDir(), statuspage.Options{
 			Logger: logger,
 			// An administrator previewing a page in the editor is already signed

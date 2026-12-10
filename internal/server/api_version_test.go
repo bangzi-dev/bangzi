@@ -1,10 +1,14 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/bangzi-dev/bangzi/internal/settings"
+	"github.com/bangzi-dev/bangzi/internal/update"
 )
 
 // The point of this endpoint is that an operator can identify a deployment
@@ -134,5 +138,135 @@ func TestVersionIsNotCacheable(t *testing.T) {
 	s.handleVersion(rec, httptest.NewRequest(http.MethodGet, "/api/v1/version", nil))
 	if got, want := rec.Header().Get("Cache-Control"), "no-store"; got != want {
 		t.Errorf("Cache-Control = %q, want %q", got, want)
+	}
+}
+
+// stubUpdates is the update checker the version handler consults. It records
+// whether it was asked, which is half the contract: a source build or a
+// disabled switch must not even make the call.
+type stubUpdates struct {
+	release update.Release
+	ok      bool
+	calls   int
+}
+
+func (s *stubUpdates) Latest(context.Context) (update.Release, bool) {
+	s.calls++
+	return s.release, s.ok
+}
+
+// updateEnabled flips the operator switch in the test database.
+func updateEnabled(t *testing.T, s *Server, enabled bool) {
+	t.Helper()
+	current, err := settings.Load(context.Background(), s.deps.Store)
+	if err != nil {
+		t.Fatalf("load settings: %v", err)
+	}
+	current.UpdateCheckEnabled = enabled
+	if err := current.Save(context.Background(), s.deps.Store); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+}
+
+// Opted in, a newer release turns into the four fields the console needs. The
+// endpoint is a notice, so the values are the tag, the notes URL and a verdict.
+func TestVersionReportsANewerRelease(t *testing.T) {
+	s := newDevAuthServer(t, false, false)
+	s.deps.Version = "0.0.1"
+	checker := &stubUpdates{
+		release: update.Release{Version: "0.2.0", Tag: "v0.2.0", URL: "https://example.invalid/v0.2.0"},
+		ok:      true,
+	}
+	s.deps.Updates = checker
+	updateEnabled(t, s, true)
+
+	code, body := get(t, s, "/api/v1/version")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", code)
+	}
+	if got, want := body["latest"], "0.2.0"; got != want {
+		t.Errorf("latest = %v, want %q", got, want)
+	}
+	if got, want := body["latestTag"], "v0.2.0"; got != want {
+		t.Errorf("latestTag = %v, want %q", got, want)
+	}
+	if got, want := body["updateURL"], "https://example.invalid/v0.2.0"; got != want {
+		t.Errorf("updateURL = %v, want %q", got, want)
+	}
+	if got := body["hasUpdate"]; got != true {
+		t.Errorf("hasUpdate = %v, want true", got)
+	}
+	if checker.calls != 1 {
+		t.Errorf("checker calls = %d, want 1", checker.calls)
+	}
+}
+
+// Running the newest release is not an update, and the console should not be
+// told to upgrade to what it already runs.
+func TestVersionDoesNotReportTheCurrentRelease(t *testing.T) {
+	s := newDevAuthServer(t, false, false)
+	s.deps.Version = "0.2.0"
+	s.deps.Updates = &stubUpdates{release: update.Release{Version: "0.2.0", Tag: "v0.2.0"}, ok: true}
+	updateEnabled(t, s, true)
+
+	_, body := get(t, s, "/api/v1/version")
+	if got := body["hasUpdate"]; got != false && got != nil {
+		t.Errorf("hasUpdate = %v, want false or absent", got)
+	}
+}
+
+// Opt-in is the honest default for a self-hosted instance: nothing may start
+// talking to GitHub because of an upgrade.
+func TestVersionDoesNotCheckUpdatesUnlessEnabled(t *testing.T) {
+	s := newDevAuthServer(t, false, false)
+	s.deps.Version = "0.0.1"
+	checker := &stubUpdates{release: update.Release{Version: "9.9.9", Tag: "v9.9.9"}, ok: true}
+	s.deps.Updates = checker
+
+	_, body := get(t, s, "/api/v1/version")
+	for _, key := range []string{"latest", "latestTag", "updateURL", "hasUpdate"} {
+		if value, ok := body[key]; ok {
+			t.Errorf("%s = %v, want absent while the switch is off", key, value)
+		}
+	}
+	if checker.calls != 0 {
+		t.Errorf("checker calls = %d, want 0", checker.calls)
+	}
+}
+
+// A source build has nothing to compare against, so even an opted-in instance
+// must not start nagging its developer about releases.
+func TestVersionDoesNotReportUpdatesForSourceBuilds(t *testing.T) {
+	s := newDevAuthServer(t, false, false) // no Version: "dev"
+	checker := &stubUpdates{release: update.Release{Version: "9.9.9", Tag: "v9.9.9"}, ok: true}
+	s.deps.Updates = checker
+	updateEnabled(t, s, true)
+
+	_, body := get(t, s, "/api/v1/version")
+	if value, ok := body["hasUpdate"]; ok {
+		t.Errorf("hasUpdate = %v, want absent for a source build", value)
+	}
+	if checker.calls != 0 {
+		t.Errorf("checker calls = %d, want 0", checker.calls)
+	}
+}
+
+// GitHub being unreachable (the checker has no answer) must change nothing but
+// the absence of the notice: the version itself is still the point.
+func TestVersionSurvivesAnUnavailableUpstream(t *testing.T) {
+	s := newDevAuthServer(t, false, false)
+	s.deps.Version = "0.0.1"
+	s.deps.Updates = &stubUpdates{ok: false}
+	updateEnabled(t, s, true)
+
+	code, body := get(t, s, "/api/v1/version")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", code)
+	}
+	if got, want := body["version"], "0.0.1"; got != want {
+		t.Errorf("version = %v, want %q", got, want)
+	}
+	if value, ok := body["hasUpdate"]; ok {
+		t.Errorf("hasUpdate = %v, want absent", value)
 	}
 }

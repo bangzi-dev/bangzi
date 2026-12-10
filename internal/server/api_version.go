@@ -3,6 +3,9 @@ package server
 import (
 	"net/http"
 	"regexp"
+
+	"github.com/bangzi-dev/bangzi/internal/settings"
+	"github.com/bangzi-dev/bangzi/internal/update"
 )
 
 // versionResponse identifies the binary a deployment is running.
@@ -22,6 +25,14 @@ type versionResponse struct {
 	Tag     string `json:"tag,omitempty"`
 	Commit  string `json:"commit,omitempty"`
 	Date    string `json:"date,omitempty"`
+
+	// The update notice, present only when the operator opted in and the
+	// upstream answered. hasUpdate is what the console acts on; latestTag is
+	// the image tag an operator would pull, and updateURL the notes.
+	Latest    string `json:"latest,omitempty"`
+	LatestTag string `json:"latestTag,omitempty"`
+	UpdateURL string `json:"updateURL,omitempty"`
+	HasUpdate bool   `json:"hasUpdate,omitempty"`
 }
 
 // releaseVersion matches the versions GoReleaser passes through ldflags: three
@@ -55,10 +66,38 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 	// the version from before their upgrade, which is exactly the answer this
 	// endpoint exists to give. Keep every cache on the path out of it.
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, versionResponse{
+	body := versionResponse{
 		Version: version,
 		Tag:     releaseTag(version),
 		Commit:  s.deps.Commit,
 		Date:    s.deps.Date,
-	})
+	}
+	addUpdateNotice(r, s, &body)
+	writeJSON(w, http.StatusOK, body)
+}
+
+// addUpdateNotice fills the "is there a newer one" fields.
+//
+// Three conditions, each of which has to hold: the operator turned the check on,
+// the build is a release (a source build has nothing to compare against, so it
+// would nag forever), and the checker has an answer. The settings read is the
+// only store access this endpoint makes -- the flag cannot be known any other
+// way -- and a failure to read it is treated as "off" rather than as an error,
+// because a version that cannot be reported is worse than a missing notice.
+func addUpdateNotice(r *http.Request, s *Server, body *versionResponse) {
+	if s.deps.Updates == nil || releaseTag(body.Version) == "" {
+		return
+	}
+	cfg, err := settings.Load(r.Context(), s.deps.Store)
+	if err != nil || !cfg.UpdateCheckEnabled {
+		return
+	}
+	latest, ok := s.deps.Updates.Latest(r.Context())
+	if !ok {
+		return
+	}
+	body.Latest = latest.Version
+	body.LatestTag = latest.Tag
+	body.UpdateURL = latest.URL
+	body.HasUpdate = update.HasUpdate(body.Version, latest.Version)
 }
