@@ -305,7 +305,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <Select value={probeId} onValueChange={setProbeId}>
+                <Select value={probeId} onValueChange={(value) => value && setProbeId(value)}>
                   <SelectTrigger className="w-48" aria-label={t("monitors.location")}>
                     <SelectValue />
                   </SelectTrigger>

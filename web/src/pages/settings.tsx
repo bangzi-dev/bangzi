@@ -307,7 +307,7 @@ export function SettingsPage() {
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="timezone">{t("settings.timezone")}</FieldLabel>
-                  <Select value={form.timezone} onValueChange={(value) => update("timezone", value)}>
+                  <Select value={form.timezone} onValueChange={(value) => value && update("timezone", value)}>
                     <SelectTrigger id="timezone">
                       <SelectValue />
                     </SelectTrigger>
@@ -325,7 +325,7 @@ export function SettingsPage() {
                 <FieldLabel htmlFor="entry-page">{t("settings.entryPage")}</FieldLabel>
                 <Select
                   value={form.entryPageSlug || ENTRY_PAGE_FIRST}
-                  onValueChange={(value) => update("entryPageSlug", value === ENTRY_PAGE_FIRST ? "" : value)}
+                  onValueChange={(value) => update("entryPageSlug", !value || value === ENTRY_PAGE_FIRST ? "" : value)}
                 >
                   <SelectTrigger id="entry-page">
                     <SelectValue />

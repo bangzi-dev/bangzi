@@ -262,7 +262,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
               </Field>
               <Field>
                 <FieldLabel htmlFor="page-language">{t("statusPageEditor.language")}</FieldLabel>
-                <Select value={form.language || "auto"} onValueChange={(value) => update("language", value)}>
+                <Select value={form.language || "auto"} onValueChange={(value) => value && update("language", value)}>
                   <SelectTrigger id="page-language">
                     <SelectValue />
                   </SelectTrigger>
@@ -336,7 +336,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                   <FieldLabel htmlFor="page-theme">{t("statusPageEditor.theme")}</FieldLabel>
                   <Select
                     value={form.themeId || NONE}
-                    onValueChange={(value) => update("themeId", value === NONE ? "" : value)}
+                    onValueChange={(value) => update("themeId", !value || value === NONE ? "" : value)}
                   >
                     <SelectTrigger id="page-theme">
                       <SelectValue />
@@ -388,11 +388,9 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                     className="sr-only"
                     onChange={(event) => void uploadLogo(event)}
                   />
-                  <Button variant="outline" size="sm" asChild>
-                    <label htmlFor="page-logo" className="cursor-pointer">
-                      <Upload />
-                      {t("statusPageEditor.logoChoose")}
-                    </label>
+                  <Button variant="outline" size="sm" render={<label htmlFor="page-logo" className="cursor-pointer" />}>
+                    <Upload />
+                    {t("statusPageEditor.logoChoose")}
                   </Button>
                   {hasLogo ? (
                     <Button variant="outline" size="sm" onClick={() => void removeLogo()}>
@@ -451,7 +449,10 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                 <Select
                   value={selectedProbes.length > 0 ? "selected" : form.probeScope}
                   onValueChange={(value) =>
-                    update("probeScope", value === "selected" ? (selectedProbes[0] ?? "local") : value)
+                    update(
+                      "probeScope",
+                      value === "selected" ? (selectedProbes[0] ?? "local") : (value ?? form.probeScope),
+                    )
                   }
                 >
                   <SelectTrigger id="page-scope">

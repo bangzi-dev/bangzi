@@ -176,10 +176,12 @@ export function MaintenancePage() {
                       : t("maintenance.off")}
                 </Badge>
                 <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" className={ROW_ACTION} aria-label={t("action.details")}>
-                      <MoreHorizontal />
-                    </Button>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button variant="ghost" size="icon-sm" className={ROW_ACTION} aria-label={t("action.details")} />
+                    }
+                  >
+                    <MoreHorizontal />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem

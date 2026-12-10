@@ -451,7 +451,7 @@ export function PluginsPage() {
                 onChange={(event) => setSearch(event.target.value)}
               />
             </div>
-            <Select value={kind} onValueChange={setKind}>
+            <Select value={kind} onValueChange={(value) => value && setKind(value)}>
               <SelectTrigger className="w-40" aria-label={t("plugins.allKinds")}>
                 <SelectValue />
               </SelectTrigger>

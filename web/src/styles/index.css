@@ -209,26 +209,6 @@
   }
 }
 
-/* The registry table is dense by default; these rules give every list in the
-   console the same breathing room while call-site utilities still win. */
-@layer components {
-  [data-slot="table-head"] {
-    @apply h-9 px-4 text-xs font-medium text-muted-foreground;
-  }
-
-  [data-slot="table-cell"] {
-    @apply px-4 py-2.5;
-  }
-
-  [data-slot="table-row"] {
-    @apply border-border/60;
-  }
-
-  [data-slot="table-header"] [data-slot="table-row"] {
-    @apply border-border/60 bg-muted/40 hover:bg-muted/40;
-  }
-}
-
 /* Soft elevation for panels and the rail: a tight contact shadow plus a wide,
    faint one, so surfaces read as paper on a desk rather than as floating cards. */
 @utility panel-shadow {
