@@ -61,6 +61,11 @@ function CheckList({
   );
 }
 
+function quorumOf(policy: string | undefined): number | undefined {
+  const match = /^quorum:(\d+)$/.exec(policy ?? "");
+  return match ? Number(match[1]) : undefined;
+}
+
 export function MonitorForm({
   open,
   onOpenChange,
@@ -85,6 +90,8 @@ export function MonitorForm({
   const [retries, setRetries] = useState(String(monitor?.retries ?? 2));
   const [retryIntervalSec, setRetryIntervalSec] = useState(String(monitor?.retryIntervalSec ?? 30));
   const [remindAfterMin, setRemindAfterMin] = useState(String(monitor?.remindAfterMin ?? 0));
+  const [policy, setPolicy] = useState(monitor?.probePolicy ?? "any");
+  const [quorum, setQuorum] = useState(String(quorumOf(monitor?.probePolicy) ?? 2));
   const [tagsText, setTagsText] = useState((monitor?.tags ?? []).join(", "));
   const [probeIds, setProbeIds] = useState<string[]>(monitor?.probeIds ?? ["local"]);
   const [channelIds, setChannelIds] = useState<number[]>(monitor?.channelIds ?? []);
@@ -150,6 +157,7 @@ export function MonitorForm({
       retries: Number(retries),
       retryIntervalSec: Number(retryIntervalSec),
       remindAfterMin: Number(remindAfterMin),
+      probePolicy: policy === "quorum" ? `quorum:${Number(quorum)}` : policy,
       channelIds,
       probeIds,
       tags: parseTags(tagsText),
@@ -254,6 +262,32 @@ export function MonitorForm({
                 <FieldLabel htmlFor="monitor-remind">{t("monitors.remindAfter")}</FieldLabel>
                 <Input id="monitor-remind" type="number" min={0} value={remindAfterMin} onChange={(event) => setRemindAfterMin(event.target.value)} required />
                 <FieldDescription>{t("monitors.remindAfterHint")}</FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="monitor-policy">{t("monitors.probePolicy")}</FieldLabel>
+                <div className="flex items-center gap-2">
+                  <Select value={policy} onValueChange={setPolicy}>
+                    <SelectTrigger id="monitor-policy">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="any">{t("monitors.policyAny")}</SelectItem>
+                      <SelectItem value="all">{t("monitors.policyAll")}</SelectItem>
+                      <SelectItem value="quorum">{t("monitors.policyQuorum")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {policy === "quorum" ? (
+                    <Input
+                      aria-label={t("monitors.policyQuorumCount")}
+                      className="w-20"
+                      type="number"
+                      min={2}
+                      value={quorum}
+                      onChange={(event) => setQuorum(event.target.value)}
+                    />
+                  ) : null}
+                </div>
+                <FieldDescription>{t("monitors.probePolicyHint")}</FieldDescription>
               </Field>
             </div>
 

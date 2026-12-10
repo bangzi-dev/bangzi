@@ -535,7 +535,124 @@ func (s *Scheduler) process(ctx context.Context, m model.Monitor, probeID string
 		return err
 	}
 
-	return s.reconcileIncident(ctx, m, probeID, previous, next, outcome, now)
+	// "any" keeps every location independent, which is what the per-probe
+	// incidents and events have always been. The other policies combine the
+	// locations into one verdict, so the per-probe path stays silent and the
+	// aggregate speaks once.
+	policy, quorum, err := model.ParseProbePolicy(m.ProbePolicy)
+	if err != nil {
+		s.logger.Error("invalid probe policy", "monitor", m.ID, "error", err)
+		policy = model.PolicyAny
+	}
+	if err := s.reconcileIncident(ctx, m, probeID, previous, next, outcome, now, policy == model.PolicyAny); err != nil {
+		return err
+	}
+	if policy == model.PolicyAny {
+		return nil
+	}
+	return s.updateVerdict(ctx, m, outcome, policy, quorum, now)
+}
+
+// updateVerdict combines the locations into one status and announces a change.
+// The per-probe states and incidents are untouched: the page still shows which
+// location saw what, and the history stays per location.
+func (s *Scheduler) updateVerdict(ctx context.Context, m model.Monitor, outcome model.CheckOutcome, policy model.ProbePolicy, quorum int, now time.Time) error {
+	states, err := s.store.ListMonitorStatesForMonitor(ctx, m.ID)
+	if err != nil {
+		return fmt.Errorf("load monitor states: %w", err)
+	}
+	status := model.Verdict(states, m.ProbeIDs, policy, quorum)
+
+	byProbe := make(map[string]model.MonitorState, len(states))
+	for _, st := range states {
+		byProbe[st.ProbeID] = st
+	}
+	downProbes := make([]string, 0, len(m.ProbeIDs))
+	for _, id := range m.ProbeIDs {
+		if st, ok := byProbe[id]; ok && st.Status == model.StatusDown {
+			downProbes = append(downProbes, s.probeLabel(ctx, id))
+		}
+	}
+
+	previous, err := s.store.GetMonitorVerdict(ctx, m.ID)
+	first := errors.Is(err, store.ErrNotFound)
+	if err != nil && !first {
+		return fmt.Errorf("load monitor verdict: %w", err)
+	}
+	next := model.MonitorVerdict{MonitorID: m.ID, Status: status, Since: now, DownProbes: downProbes}
+	if !first && previous.Status == status {
+		next.Since = previous.Since
+	}
+	if err := s.store.SaveMonitorVerdict(ctx, next); err != nil {
+		return err
+	}
+
+	switch {
+	case status == model.StatusDown && (first || previous.Status != model.StatusDown):
+		s.emitVerdict(ctx, m, model.EventDown, outcome, next.Since, downProbes, now)
+	case status == model.StatusUp && !first && previous.Status == model.StatusDown:
+		s.emitVerdict(ctx, m, model.EventRecovered, outcome, previous.Since, previous.DownProbes, now)
+	}
+	return nil
+}
+
+// probeLabel is the name a location is announced under.
+func (s *Scheduler) probeLabel(ctx context.Context, probeID string) string {
+	if probeID == model.LocalProbeID || s.labeller == nil {
+		return probeID
+	}
+	if label := s.labeller(ctx, probeID); label != "" {
+		return label
+	}
+	return probeID
+}
+
+// emitVerdict announces an aggregate change: one message for the monitor, naming
+// the locations it is about.
+func (s *Scheduler) emitVerdict(ctx context.Context, m model.Monitor, eventType model.EventType, outcome model.CheckOutcome, since time.Time, probes []string, now time.Time) {
+	if s.dispatcher == nil || len(m.ChannelIDs) == 0 {
+		return
+	}
+	if s.suppressForMaintenance(ctx, m, eventType, now) {
+		return
+	}
+	event := model.Event{
+		Type: eventType,
+		Monitor: model.EventMonitor{
+			ID:   m.ID,
+			Name: m.Name,
+			URL:  m.Target,
+			Kind: m.Kind,
+		},
+		Check:      model.EventCheck{Status: string(model.StatusUp), Error: outcome.Message},
+		Probes:     probes,
+		OccurredAt: now,
+		Incident: &model.EventIncident{
+			StartedAt:       since,
+			DurationSeconds: int64(now.Sub(since).Seconds()),
+		},
+	}
+	if eventType == model.EventDown {
+		event.Check.Status = string(model.StatusDown)
+	}
+	s.dispatcher.Dispatch(ctx, m.ChannelIDs, event)
+}
+
+// suppressForMaintenance reports whether a planned window should swallow this
+// event, which is the same rule for per-probe and aggregate notifications.
+func (s *Scheduler) suppressForMaintenance(ctx context.Context, m model.Monitor, eventType model.EventType, now time.Time) bool {
+	if s.maintenance == nil {
+		return false
+	}
+	under, err := s.maintenance.MonitorUnderMaintenance(ctx, m.ID, now)
+	if err != nil {
+		s.logger.Error("check maintenance window", "monitor", m.ID, "error", err)
+		return false
+	}
+	if under {
+		s.logger.Debug("notification suppressed by a maintenance window", "monitor", m.ID, "event", eventType)
+	}
+	return under
 }
 
 func (s *Scheduler) reconcileIncident(
@@ -545,6 +662,7 @@ func (s *Scheduler) reconcileIncident(
 	previous, next model.MonitorState,
 	outcome model.CheckOutcome,
 	now time.Time,
+	notify bool,
 ) error {
 	switch {
 	case next.Status == model.StatusDown && previous.Status != model.StatusDown:
@@ -558,7 +676,9 @@ func (s *Scheduler) reconcileIncident(
 		if _, err := s.store.CreateIncident(ctx, incident); err != nil {
 			return fmt.Errorf("open incident: %w", err)
 		}
-		s.emit(ctx, m, probeID, model.EventDown, outcome, &incident, now)
+		if notify {
+			s.emit(ctx, m, probeID, model.EventDown, outcome, &incident, now)
+		}
 
 	case next.Status == model.StatusDown:
 		open, err := s.store.GetOpenIncident(ctx, m.ID, probeID)
@@ -582,7 +702,9 @@ func (s *Scheduler) reconcileIncident(
 			if err := s.store.ResolveIncident(ctx, open.ID, now); err != nil {
 				return fmt.Errorf("resolve incident: %w", err)
 			}
-			s.emit(ctx, m, probeID, model.EventRecovered, outcome, &open, now)
+			if notify {
+				s.emit(ctx, m, probeID, model.EventRecovered, outcome, &open, now)
+			}
 		}
 	}
 	return nil
@@ -600,14 +722,8 @@ func (s *Scheduler) emit(
 	if s.dispatcher == nil || len(m.ChannelIDs) == 0 {
 		return
 	}
-	if s.maintenance != nil {
-		under, err := s.maintenance.MonitorUnderMaintenance(ctx, m.ID, now)
-		if err != nil {
-			s.logger.Error("check maintenance window", "monitor", m.ID, "error", err)
-		} else if under {
-			s.logger.Debug("notification suppressed by a maintenance window", "monitor", m.ID, "event", eventType)
-			return
-		}
+	if s.suppressForMaintenance(ctx, m, eventType, now) {
+		return
 	}
 
 	event := model.Event{

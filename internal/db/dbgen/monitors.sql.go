@@ -25,8 +25,8 @@ const createMonitor = `-- name: CreateMonitor :execlastid
 INSERT INTO monitors (
     name, kind, plugin_id, target, config_json,
     interval_sec, timeout_sec, retries, retry_interval_sec, remind_after_min,
-    channel_ids, probe_ids, tags, enabled, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    probe_policy, channel_ids, probe_ids, tags, enabled, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateMonitorParams struct {
@@ -40,6 +40,7 @@ type CreateMonitorParams struct {
 	Retries          int64  `json:"retries"`
 	RetryIntervalSec int64  `json:"retry_interval_sec"`
 	RemindAfterMin   int64  `json:"remind_after_min"`
+	ProbePolicy      string `json:"probe_policy"`
 	ChannelIds       string `json:"channel_ids"`
 	ProbeIds         string `json:"probe_ids"`
 	Tags             string `json:"tags"`
@@ -60,6 +61,7 @@ func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (i
 		arg.Retries,
 		arg.RetryIntervalSec,
 		arg.RemindAfterMin,
+		arg.ProbePolicy,
 		arg.ChannelIds,
 		arg.ProbeIds,
 		arg.Tags,
@@ -83,7 +85,7 @@ func (q *Queries) DeleteMonitor(ctx context.Context, id int64) error {
 }
 
 const getMonitor = `-- name: GetMonitor :one
-SELECT id, name, kind, plugin_id, target, config_json, interval_sec, timeout_sec, retries, retry_interval_sec, channel_ids, probe_ids, tags, enabled, created_at, updated_at, remind_after_min FROM monitors WHERE id = ?
+SELECT id, name, kind, plugin_id, target, config_json, interval_sec, timeout_sec, retries, retry_interval_sec, channel_ids, probe_ids, tags, enabled, created_at, updated_at, remind_after_min, probe_policy FROM monitors WHERE id = ?
 `
 
 func (q *Queries) GetMonitor(ctx context.Context, id int64) (Monitor, error) {
@@ -107,12 +109,13 @@ func (q *Queries) GetMonitor(ctx context.Context, id int64) (Monitor, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RemindAfterMin,
+		&i.ProbePolicy,
 	)
 	return i, err
 }
 
 const getPushMonitorByToken = `-- name: GetPushMonitorByToken :one
-SELECT id, name, kind, plugin_id, target, config_json, interval_sec, timeout_sec, retries, retry_interval_sec, channel_ids, probe_ids, tags, enabled, created_at, updated_at, remind_after_min FROM monitors WHERE kind = 'push' AND target = ?
+SELECT id, name, kind, plugin_id, target, config_json, interval_sec, timeout_sec, retries, retry_interval_sec, channel_ids, probe_ids, tags, enabled, created_at, updated_at, remind_after_min, probe_policy FROM monitors WHERE kind = 'push' AND target = ?
 `
 
 func (q *Queries) GetPushMonitorByToken(ctx context.Context, target string) (Monitor, error) {
@@ -136,12 +139,13 @@ func (q *Queries) GetPushMonitorByToken(ctx context.Context, target string) (Mon
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RemindAfterMin,
+		&i.ProbePolicy,
 	)
 	return i, err
 }
 
 const listEnabledMonitors = `-- name: ListEnabledMonitors :many
-SELECT id, name, kind, plugin_id, target, config_json, interval_sec, timeout_sec, retries, retry_interval_sec, channel_ids, probe_ids, tags, enabled, created_at, updated_at, remind_after_min FROM monitors WHERE enabled = 1 ORDER BY id
+SELECT id, name, kind, plugin_id, target, config_json, interval_sec, timeout_sec, retries, retry_interval_sec, channel_ids, probe_ids, tags, enabled, created_at, updated_at, remind_after_min, probe_policy FROM monitors WHERE enabled = 1 ORDER BY id
 `
 
 func (q *Queries) ListEnabledMonitors(ctx context.Context) ([]Monitor, error) {
@@ -171,6 +175,7 @@ func (q *Queries) ListEnabledMonitors(ctx context.Context) ([]Monitor, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.RemindAfterMin,
+			&i.ProbePolicy,
 		); err != nil {
 			return nil, err
 		}
@@ -186,7 +191,7 @@ func (q *Queries) ListEnabledMonitors(ctx context.Context) ([]Monitor, error) {
 }
 
 const listMonitors = `-- name: ListMonitors :many
-SELECT id, name, kind, plugin_id, target, config_json, interval_sec, timeout_sec, retries, retry_interval_sec, channel_ids, probe_ids, tags, enabled, created_at, updated_at, remind_after_min FROM monitors ORDER BY id
+SELECT id, name, kind, plugin_id, target, config_json, interval_sec, timeout_sec, retries, retry_interval_sec, channel_ids, probe_ids, tags, enabled, created_at, updated_at, remind_after_min, probe_policy FROM monitors ORDER BY id
 `
 
 func (q *Queries) ListMonitors(ctx context.Context) ([]Monitor, error) {
@@ -216,6 +221,7 @@ func (q *Queries) ListMonitors(ctx context.Context) ([]Monitor, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.RemindAfterMin,
+			&i.ProbePolicy,
 		); err != nil {
 			return nil, err
 		}
@@ -231,7 +237,7 @@ func (q *Queries) ListMonitors(ctx context.Context) ([]Monitor, error) {
 }
 
 const listMonitorsForIDs = `-- name: ListMonitorsForIDs :many
-SELECT id, name, kind, plugin_id, target, config_json, interval_sec, timeout_sec, retries, retry_interval_sec, channel_ids, probe_ids, tags, enabled, created_at, updated_at, remind_after_min FROM monitors WHERE id IN (/*SLICE:monitor_ids*/?) ORDER BY id
+SELECT id, name, kind, plugin_id, target, config_json, interval_sec, timeout_sec, retries, retry_interval_sec, channel_ids, probe_ids, tags, enabled, created_at, updated_at, remind_after_min, probe_policy FROM monitors WHERE id IN (/*SLICE:monitor_ids*/?) ORDER BY id
 `
 
 func (q *Queries) ListMonitorsForIDs(ctx context.Context, monitorIds []int64) ([]Monitor, error) {
@@ -271,6 +277,7 @@ func (q *Queries) ListMonitorsForIDs(ctx context.Context, monitorIds []int64) ([
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.RemindAfterMin,
+			&i.ProbePolicy,
 		); err != nil {
 			return nil, err
 		}
@@ -304,7 +311,7 @@ const updateMonitor = `-- name: UpdateMonitor :exec
 UPDATE monitors SET
     name = ?, kind = ?, plugin_id = ?, target = ?, config_json = ?,
     interval_sec = ?, timeout_sec = ?, retries = ?, retry_interval_sec = ?,
-    remind_after_min = ?, channel_ids = ?, probe_ids = ?, tags = ?, enabled = ?, updated_at = ?
+    remind_after_min = ?, probe_policy = ?, channel_ids = ?, probe_ids = ?, tags = ?, enabled = ?, updated_at = ?
 WHERE id = ?
 `
 
@@ -319,6 +326,7 @@ type UpdateMonitorParams struct {
 	Retries          int64  `json:"retries"`
 	RetryIntervalSec int64  `json:"retry_interval_sec"`
 	RemindAfterMin   int64  `json:"remind_after_min"`
+	ProbePolicy      string `json:"probe_policy"`
 	ChannelIds       string `json:"channel_ids"`
 	ProbeIds         string `json:"probe_ids"`
 	Tags             string `json:"tags"`
@@ -339,6 +347,7 @@ func (q *Queries) UpdateMonitor(ctx context.Context, arg UpdateMonitorParams) er
 		arg.Retries,
 		arg.RetryIntervalSec,
 		arg.RemindAfterMin,
+		arg.ProbePolicy,
 		arg.ChannelIds,
 		arg.ProbeIds,
 		arg.Tags,

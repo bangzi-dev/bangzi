@@ -106,6 +106,7 @@ type Monitor struct {
 	CreatedAt        string `json:"created_at"`
 	UpdatedAt        string `json:"updated_at"`
 	RemindAfterMin   int64  `json:"remind_after_min"`
+	ProbePolicy      string `json:"probe_policy"`
 }
 
 type MonitorNotice struct {
@@ -125,6 +126,14 @@ type MonitorState struct {
 	LastLatencyMs       *int64  `json:"last_latency_ms"`
 	LastMessage         string  `json:"last_message"`
 	UpSince             *string `json:"up_since"`
+}
+
+type MonitorVerdict struct {
+	MonitorID  int64  `json:"monitor_id"`
+	Status     string `json:"status"`
+	Since      string `json:"since"`
+	DownProbes string `json:"down_probes"`
+	UpdatedAt  string `json:"updated_at"`
 }
 
 type NotificationChannel struct {
