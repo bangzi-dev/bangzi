@@ -1,20 +1,11 @@
-import { History, Pencil, Plus, Send, Trash2 } from "lucide-react";
+import { Globe, History, Pencil, Plus, Puzzle, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ChannelForm } from "@/components/channel-form";
 import { Chip } from "@/components/chip";
 import { Panel } from "@/components/panel";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/confirm-dialog";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -29,7 +20,7 @@ import { toast } from "sonner";
 import { DANGER_ACTION, ROW_ACTION } from "@/lib/styles";
 
 export function ChannelsPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const { data, error, isPending, isFetching, refetch } = useChannelsQuery();
   const [formOpen, setFormOpen] = useState(false);
@@ -37,11 +28,17 @@ export function ChannelsPage() {
   const [deleting, setDeleting] = useState<Channel | undefined>(undefined);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [historyChannel, setHistoryChannel] = useState<Channel | null>(null);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [expandedDelivery, setExpandedDelivery] = useState<number | null>(null);
   const deliveriesQuery = useChannelDeliveriesQuery(historyChannel?.id ?? null);
   const deliveries = deliveriesQuery.data ?? null;
   const historyError = deliveriesQuery.error;
 
-  const openHistory = (channel: Channel) => setHistoryChannel(channel);
+  const openHistory = (channel: Channel) => {
+    setHistoryChannel(channel);
+    setHistoryPage(1);
+    setExpandedDelivery(null);
+  };
 
   const sendTest = async (channel: Channel) => {
     setBusyId(channel.id);
@@ -71,6 +68,7 @@ export function ChannelsPage() {
         config: channel.config,
         enabled,
       });
+      toast(t("channels.enabledSaved"));
       void invalidateChannelQueries(queryClient);
     } catch (cause) {
       toast.error(errorMessage(cause));
@@ -94,6 +92,11 @@ export function ChannelsPage() {
   };
 
   const channels = data ?? [];
+  const HISTORY_PAGE_SIZE = 10;
+  const historyTotalPages = deliveries ? Math.max(1, Math.ceil(deliveries.length / HISTORY_PAGE_SIZE)) : 1;
+  const pagedDeliveries = deliveries
+    ? deliveries.slice((historyPage - 1) * HISTORY_PAGE_SIZE, historyPage * HISTORY_PAGE_SIZE)
+    : null;
 
   return (
     <>
@@ -118,11 +121,25 @@ export function ChannelsPage() {
       />
 
       {error ? <ErrorBlock error={error} onRetry={() => void refetch()} /> : null}
-      {isPending ? <LoadingBlock rows={4} /> : null}
+      {isPending ? <LoadingBlock rows={4} variant="table" /> : null}
 
       {data ? (
         channels.length === 0 ? (
-          <EmptyBlock message={t("channels.noChannels")} />
+          <EmptyBlock
+            message={t("channels.noChannels")}
+            action={
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditing(undefined);
+                  setFormOpen(true);
+                }}
+              >
+                <Plus />
+                {t("channels.new")}
+              </Button>
+            }
+          />
         ) : (
           <Panel className="py-0">
             <Table>
@@ -140,9 +157,13 @@ export function ChannelsPage() {
                     <TableCell className="font-medium">{channel.name}</TableCell>
                     <TableCell>
                       {channel.type === "webhook" ? (
-                        <Chip>{t("channels.typeWebhook")}</Chip>
+                        <Chip>
+                          <Globe className="size-3" />
+                          {t("channels.typeWebhook")}
+                        </Chip>
                       ) : (
                         <Chip variant="ink" className="font-mono">
+                          <Puzzle className="size-3" />
                           {channel.pluginId}
                         </Chip>
                       )}
@@ -170,6 +191,7 @@ export function ChannelsPage() {
                           variant="ghost"
                           size="icon-sm"
                           className={ROW_ACTION}
+                          disabled={busyId === channel.id}
                           aria-label={t("channels.history")}
                           onClick={() => openHistory(channel)}
                         >
@@ -179,6 +201,7 @@ export function ChannelsPage() {
                           variant="ghost"
                           size="icon-sm"
                           className={ROW_ACTION}
+                          disabled={busyId === channel.id}
                           aria-label={t("action.edit")}
                           onClick={() => {
                             setEditing(channel);
@@ -191,6 +214,7 @@ export function ChannelsPage() {
                           variant="ghost"
                           size="icon-sm"
                           className={DANGER_ACTION}
+                          disabled={busyId === channel.id}
                           aria-label={t("action.delete")}
                           onClick={() => setDeleting(channel)}
                         >
@@ -218,7 +242,9 @@ export function ChannelsPage() {
       <Dialog open={historyChannel !== null} onOpenChange={(open) => !open && setHistoryChannel(null)}>
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>{t("channels.deliveries")}</DialogTitle>
+            <DialogTitle>
+              {historyChannel ? t("channels.historyTitle", { name: historyChannel.name }) : t("channels.deliveries")}
+            </DialogTitle>
             <DialogDescription>{t("channels.deliveriesHint")}</DialogDescription>
           </DialogHeader>
           {historyError ? <ErrorBlock error={historyError} onRetry={() => void deliveriesQuery.refetch()} /> : null}
@@ -236,9 +262,11 @@ export function ChannelsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {deliveries.map((delivery) => (
+                {pagedDeliveries?.map((delivery) => (
                   <TableRow key={delivery.id}>
-                    <TableCell className="num text-xs text-muted-foreground">{formatDateTime(delivery.at)}</TableCell>
+                    <TableCell className="num text-xs text-muted-foreground">
+                      {formatDateTime(delivery.at, locale)}
+                    </TableCell>
                     <TableCell className="text-xs">{delivery.monitorName || `#${delivery.monitorId}`}</TableCell>
                     <TableCell className="font-mono text-xs">{delivery.eventType}</TableCell>
                     <TableCell className="num text-xs">{delivery.attempts}</TableCell>
@@ -251,7 +279,29 @@ export function ChannelsPage() {
                         </span>
                       )}
                       {delivery.error ? (
-                        <p className="mt-1 max-w-96 truncate text-muted-foreground">{delivery.error}</p>
+                        expandedDelivery === delivery.id ? (
+                          <>
+                            <p className="mt-1 max-w-96 whitespace-pre-wrap break-words text-muted-foreground">
+                              {delivery.error}
+                            </p>
+                            <button
+                              type="button"
+                              className="mt-1 text-xs text-muted-foreground underline-offset-2 hover:underline"
+                              onClick={() => setExpandedDelivery(null)}
+                            >
+                              {t("channels.hideError")}
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="mt-1 block max-w-96 truncate text-left text-muted-foreground underline-offset-2 hover:underline"
+                            title={delivery.error}
+                            onClick={() => setExpandedDelivery(delivery.id)}
+                          >
+                            {delivery.error}
+                          </button>
+                        )
                       ) : null}
                     </TableCell>
                   </TableRow>
@@ -259,29 +309,44 @@ export function ChannelsPage() {
               </TableBody>
             </Table>
           ) : null}
+          {deliveries && deliveries.length > HISTORY_PAGE_SIZE ? (
+            <div className="flex items-center justify-between">
+              <span className="num text-xs text-muted-foreground">
+                {t("state.pageOf", { page: historyPage, total: historyTotalPages })}
+              </span>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={historyPage <= 1}
+                  onClick={() => setHistoryPage((page) => page - 1)}
+                >
+                  {t("action.previous")}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={historyPage >= historyTotalPages}
+                  onClick={() => setHistoryPage((page) => page + 1)}
+                >
+                  {t("action.next")}
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={deleting !== undefined} onOpenChange={(open) => !open && setDeleting(undefined)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("channels.deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("channels.deleteConfirm", { name: deleting?.name ?? "" })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={busyId !== null}
-              onClick={() => deleting && void remove(deleting)}
-            >
-              {t("action.delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmActionDialog
+        open={deleting !== undefined}
+        onCancel={() => setDeleting(undefined)}
+        title={t("channels.deleteTitle")}
+        description={t("channels.deleteConfirm", { name: deleting?.name ?? "" })}
+        confirmLabel={t("action.delete")}
+        destructive
+        busy={busyId !== null}
+        onConfirm={() => deleting && void remove(deleting)}
+      />
     </>
   );
 }

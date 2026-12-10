@@ -67,6 +67,17 @@ function placeholderFromExamples(schema: JsonSchema): string | undefined {
   return undefined;
 }
 
+// A JSON field's example is the whole value, stringified: an object example
+// is exactly the shape the raw editor wants to show.
+function jsonPlaceholderFromExamples(schema: JsonSchema): string | undefined {
+  if (!Array.isArray(schema.examples)) return undefined;
+  for (const example of schema.examples) {
+    if (typeof example === "string" && example.length > 0) return example;
+    if (example !== undefined && example !== null) return JSON.stringify(example);
+  }
+  return undefined;
+}
+
 function fieldType(schema: JsonSchema): FieldType {
   const type = schema.type;
   if (type === "string") return "string";
@@ -97,7 +108,7 @@ function toField(name: string, path: string, raw: unknown, required: boolean, se
   // A secret never gets an example placeholder: suggesting a sample secret
   // in the field that is about to hold the real one invites pasting it in.
   if (!field.secret) {
-    const placeholder = placeholderFromExamples(schema);
+    const placeholder = field.type === "json" ? jsonPlaceholderFromExamples(schema) : placeholderFromExamples(schema);
     if (placeholder !== undefined) field.placeholder = placeholder;
   }
   if (typeof schema.description === "string" && schema.description.length > 0) field.description = schema.description;

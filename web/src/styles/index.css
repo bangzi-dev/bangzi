@@ -185,6 +185,9 @@
 
   html {
     -webkit-text-size-adjust: 100%;
+    /* Reserve the scrollbar gutter so tab switches (and any content-height
+       change) never reflow the page width when the scrollbar comes and goes. */
+    scrollbar-gutter: stable;
     @apply font-sans;
   }
 
@@ -229,10 +232,59 @@
   }
 }
 
+/* Tab panels swap instantly (display none/block), which reads as a jump —
+   most visibly on the tall status-page Appearance tab, whose height makes
+   the page collapse and re-expand around the swap. A short fade masks the
+   swap frame; the reduced-motion rule above still wins over it. */
+@keyframes tab-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+[data-slot="tabs-content"]:not([hidden]) {
+  animation: tab-panel-in 0.18s ease-out;
+}
+
 /* Metrics must line up column-wise; proportional digits make latency tables unreadable. */
 .num {
   font-variant-numeric: tabular-nums;
   font-feature-settings:
     "tnum" 1,
     "cv11" 1;
+}
+
+/* Display numerals (stat cards, counters): the mono face reads as an
+   instrument readout and keeps digit widths perfectly even while counting. */
+.stat-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* Unobtrusive scrollbars: thin, transparent until the pane is hovered. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+*:hover {
+  scrollbar-color: color-mix(in oklch, var(--foreground) 22%, transparent) transparent;
+}
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: transparent;
+}
+*:hover::-webkit-scrollbar-thumb {
+  background: color-mix(in oklch, var(--foreground) 22%, transparent);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
 }

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { pullCommand } from "@/lib/build-info";
 import { formatBuildDetail, formatBuildVersion } from "@/lib/format";
 import { useI18n } from "@/lib/use-i18n";
+import { useCopyText } from "@/lib/use-copy-text";
 import type { BuildInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -24,7 +25,7 @@ export function BuildBadge({ build, className }: { build?: BuildInfo | null; cla
   const update = build?.hasUpdate === true;
   const pull = update ? pullCommand(build?.latestTag) : "";
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy: copyText } = useCopyText(1500);
 
   if (!label) return null;
 
@@ -37,18 +38,6 @@ export function BuildBadge({ build, className }: { build?: BuildInfo | null; cla
       </span>
     );
   }
-
-  const copy = async () => {
-    if (!pull) return;
-    try {
-      await navigator.clipboard.writeText(pull);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // A browser that refuses clipboard access still shows the command, which
-      // is the part that matters; nothing here is worth an error toast.
-    }
-  };
 
   return (
     <span className={cn("relative inline-flex min-w-0", className)}>
@@ -90,7 +79,7 @@ export function BuildBadge({ build, className }: { build?: BuildInfo | null; cla
                   <code className="truncate rounded bg-muted px-1 py-0.5 font-mono text-[10px]">{pull}</code>
                   <button
                     type="button"
-                    onClick={() => void copy()}
+                    onClick={() => pull && void copyText(pull, { silent: true })}
                     aria-label={t("build.copyPull")}
                     title={t("build.copyPull")}
                     className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"

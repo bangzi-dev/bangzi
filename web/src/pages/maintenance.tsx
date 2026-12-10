@@ -2,18 +2,9 @@ import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Panel } from "@/components/panel";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/confirm-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -30,7 +21,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError as FieldErrorMessage, FieldLabel } from "@/components/ui/field";
+import { CheckList } from "@/components/check-list";
+import { DiscardChangesDialog, useDirtyForm } from "@/components/dirty-close-dialog";
+import { listTimeZones } from "@/lib/timezones";
+import { MarkdownPreview } from "@/components/markdown-preview";
+import { parseBoundedInteger } from "@/lib/form-validation";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -50,7 +46,7 @@ import { useMonitorsQuery } from "@/lib/queries/monitors";
 import { invalidateMaintenanceQueries, useMaintenancesQuery } from "@/lib/queries/settings";
 import { useStatusPagesQuery } from "@/lib/queries/status-pages";
 import { useI18n } from "@/lib/use-i18n";
-import { cn, errorMessage } from "@/lib/utils";
+import { cn, errorMessage, toggleValue } from "@/lib/utils";
 import { toast } from "sonner";
 
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
@@ -145,11 +141,25 @@ export function MaintenancePage() {
       />
 
       {windows.error ? <ErrorBlock error={windows.error} onRetry={() => void windows.refetch()} /> : null}
-      {windows.isPending ? <LoadingBlock rows={4} /> : null}
+      {windows.isPending ? <LoadingBlock rows={4} variant="table" /> : null}
 
       {windows.data ? (
         windows.data.length === 0 ? (
-          <EmptyBlock message={t("maintenance.empty")} />
+          <EmptyBlock
+            message={t("maintenance.empty")}
+            action={
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditing(undefined);
+                  setFormOpen(true);
+                }}
+              >
+                <Plus />
+                {t("maintenance.new")}
+              </Button>
+            }
+          />
         ) : (
           <Panel className="divide-y divide-border/60 py-0">
             {windows.data.map((window) => (
@@ -219,22 +229,16 @@ export function MaintenancePage() {
         />
       ) : null}
 
-      <AlertDialog open={deleting !== undefined} onOpenChange={(open) => !open && setDeleting(undefined)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("maintenance.deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("maintenance.deleteConfirm", { name: deleting?.title ?? "" })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={busy} onClick={() => deleting && void remove(deleting)}>
-              {t("action.delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmActionDialog
+        open={deleting !== undefined}
+        onCancel={() => setDeleting(undefined)}
+        title={t("maintenance.deleteTitle")}
+        description={t("maintenance.deleteConfirm", { name: deleting?.title ?? "" })}
+        confirmLabel={t("action.delete")}
+        destructive
+        busy={busy}
+        onConfirm={() => deleting && void remove(deleting)}
+      />
     </>
   );
 }
@@ -274,11 +278,24 @@ function MaintenanceDialog({
       : emptyMaintenance(),
   );
   const [busy, setBusy] = useState(false);
-
-  const toggle = (values: number[], value: number) =>
-    values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value];
+  const [titleError, setTitleError] = useState(false);
+  const [windowError, setWindowError] = useState(false);
+  const [dayError, setDayError] = useState(false);
+  const dirtyForm = useDirtyForm(form, busy, () => onOpenChange(false));
+  const requestClose = dirtyForm.requestClose;
 
   const save = async () => {
+    const badTitle = form.title.trim() === "";
+    const badWindow =
+      form.strategy === "single" && (form.startAt === null || form.endAt === null || form.startAt >= form.endAt);
+    const badDay =
+      form.strategy === "recurring" &&
+      form.recurrence === "monthly" &&
+      parseBoundedInteger(String(form.dayOfMonth), 1, 31) === null;
+    setTitleError(badTitle);
+    setWindowError(badWindow);
+    setDayError(badDay);
+    if (badTitle || badWindow || badDay) return;
     setBusy(true);
     try {
       if (window) await api.updateMaintenance(window.id, form);
@@ -293,206 +310,237 @@ function MaintenanceDialog({
   };
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{window ? t("action.edit") : t("maintenance.new")}</DialogTitle>
-          <DialogDescription>{t("maintenance.subtitle")}</DialogDescription>
-        </DialogHeader>
+    <>
+      <Dialog
+        open
+        onOpenChange={(next) => {
+          if (!next) requestClose();
+        }}
+      >
+        <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{window ? t("action.edit") : t("maintenance.new")}</DialogTitle>
+            <DialogDescription>{t("maintenance.subtitle")}</DialogDescription>
+          </DialogHeader>
 
-        <div className="flex flex-col gap-3">
-          <Field>
-            <FieldLabel htmlFor="maintenance-title">{t("maintenance.name")}</FieldLabel>
-            <Input
-              id="maintenance-title"
-              value={form.title}
-              onChange={(event) => setForm({ ...form, title: event.target.value })}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="maintenance-description">{t("maintenance.description")}</FieldLabel>
-            <Textarea
-              id="maintenance-description"
-              rows={2}
-              value={form.description}
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
-            />
-            <FieldDescription>{t("announcements.markdownHint")}</FieldDescription>
-          </Field>
+          <div className="flex flex-col gap-3">
+            <Field>
+              <FieldLabel htmlFor="maintenance-title" required>
+                {t("maintenance.name")}
+              </FieldLabel>
+              <Input
+                id="maintenance-title"
+                placeholder={t("maintenance.titlePlaceholder")}
+                aria-invalid={titleError || undefined}
+                value={form.title}
+                onChange={(event) => setForm({ ...form, title: event.target.value })}
+              />
+              {titleError ? <FieldErrorMessage>{t("announcements.titleRequired")}</FieldErrorMessage> : null}
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="maintenance-description">{t("maintenance.description")}</FieldLabel>
+              <Textarea
+                id="maintenance-description"
+                rows={2}
+                placeholder={t("maintenance.descriptionPlaceholder")}
+                value={form.description}
+                onChange={(event) => setForm({ ...form, description: event.target.value })}
+              />
+              <FieldDescription>{t("announcements.markdownHint")}</FieldDescription>
+              <MarkdownPreview source={form.description} />
+            </Field>
 
-          <Field>
-            <FieldLabel htmlFor="maintenance-strategy">{t("maintenance.strategy")}</FieldLabel>
-            <Select
-              value={form.strategy}
-              onValueChange={(value) => setForm({ ...form, strategy: value as MaintenanceStrategy })}
-            >
-              <SelectTrigger id="maintenance-strategy">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(["manual", "single", "recurring"] as const).map((strategy) => (
-                  <SelectItem key={strategy} value={strategy}>
-                    {t(`maintenance.strategy.${strategy}`)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
+            <Field>
+              <FieldLabel htmlFor="maintenance-strategy">{t("maintenance.strategy")}</FieldLabel>
+              <Select
+                value={form.strategy}
+                onValueChange={(value) => setForm({ ...form, strategy: value as MaintenanceStrategy })}
+              >
+                <SelectTrigger id="maintenance-strategy">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(["manual", "single", "recurring"] as const).map((strategy) => (
+                    <SelectItem key={strategy} value={strategy}>
+                      {t(`maintenance.strategy.${strategy}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {form.strategy === "single" ? (
+                <FieldDescription>{t("maintenance.strategySingleHint")}</FieldDescription>
+              ) : null}
+              {form.strategy === "recurring" ? (
+                <FieldDescription>{t("maintenance.strategyRecurringHint")}</FieldDescription>
+              ) : null}
+            </Field>
+            {windowError ? <FieldErrorMessage>{t("maintenance.invalidWindow")}</FieldErrorMessage> : null}
 
-          {form.strategy === "single" ? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="maintenance-start">{t("maintenance.startAt")}</FieldLabel>
-                <Input
-                  id="maintenance-start"
-                  type="datetime-local"
-                  value={toLocalInput(form.startAt)}
-                  onChange={(event) => setForm({ ...form, startAt: fromLocalInput(event.target.value) })}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="maintenance-end">{t("maintenance.endAt")}</FieldLabel>
-                <Input
-                  id="maintenance-end"
-                  type="datetime-local"
-                  value={toLocalInput(form.endAt)}
-                  onChange={(event) => setForm({ ...form, endAt: fromLocalInput(event.target.value) })}
-                />
-              </Field>
-            </div>
-          ) : null}
-
-          {form.strategy === "recurring" ? (
-            <>
+            {form.strategy === "single" ? (
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field>
-                  <FieldLabel htmlFor="maintenance-recurrence">{t("maintenance.recurrence")}</FieldLabel>
-                  <Select
-                    value={form.recurrence || "daily"}
-                    onValueChange={(value) => setForm({ ...form, recurrence: value as MaintenanceRecurrence })}
-                  >
-                    <SelectTrigger id="maintenance-recurrence">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(["daily", "weekly", "monthly"] as const).map((recurrence) => (
-                        <SelectItem key={recurrence} value={recurrence}>
-                          {t(`maintenance.recurrence.${recurrence}`)}
-                        </SelectItem>
+                  <FieldLabel htmlFor="maintenance-start">{t("maintenance.startAt")}</FieldLabel>
+                  <Input
+                    id="maintenance-start"
+                    type="datetime-local"
+                    value={toLocalInput(form.startAt)}
+                    onChange={(event) => setForm({ ...form, startAt: fromLocalInput(event.target.value) })}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="maintenance-end">{t("maintenance.endAt")}</FieldLabel>
+                  <Input
+                    id="maintenance-end"
+                    type="datetime-local"
+                    value={toLocalInput(form.endAt)}
+                    onChange={(event) => setForm({ ...form, endAt: fromLocalInput(event.target.value) })}
+                  />
+                </Field>
+              </div>
+            ) : null}
+
+            {form.strategy === "recurring" ? (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel htmlFor="maintenance-recurrence">{t("maintenance.recurrence")}</FieldLabel>
+                    <Select
+                      value={form.recurrence || "daily"}
+                      onValueChange={(value) => setForm({ ...form, recurrence: value as MaintenanceRecurrence })}
+                    >
+                      <SelectTrigger id="maintenance-recurrence">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(["daily", "weekly", "monthly"] as const).map((recurrence) => (
+                          <SelectItem key={recurrence} value={recurrence}>
+                            {t(`maintenance.recurrence.${recurrence}`)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="maintenance-timezone">{t("maintenance.timezone")}</FieldLabel>
+                    <Select
+                      value={form.timezone}
+                      onValueChange={(value) => value && setForm({ ...form, timezone: value })}
+                    >
+                      <SelectTrigger id="maintenance-timezone">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {listTimeZones(form.timezone).map((zone) => (
+                          <SelectItem key={zone} value={zone}>
+                            {zone}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </div>
+
+                {form.recurrence === "weekly" ? (
+                  <Field>
+                    <FieldLabel>{t("maintenance.weekdays")}</FieldLabel>
+                    <div className="flex flex-wrap gap-3">
+                      {WEEKDAYS.map((day) => (
+                        <label key={day} className="flex items-center gap-2 text-xs">
+                          <Checkbox
+                            checked={form.weekdays.includes(day)}
+                            onCheckedChange={() => setForm({ ...form, weekdays: toggleValue(form.weekdays, day) })}
+                          />
+                          {t(WEEKDAY_KEYS[day])}
+                        </label>
                       ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="maintenance-timezone">{t("maintenance.timezone")}</FieldLabel>
-                  <Input
-                    id="maintenance-timezone"
-                    className="font-mono"
-                    value={form.timezone}
-                    onChange={(event) => setForm({ ...form, timezone: event.target.value })}
-                  />
-                </Field>
-              </div>
+                    </div>
+                  </Field>
+                ) : null}
 
-              {form.recurrence === "weekly" ? (
-                <Field>
-                  <FieldLabel>{t("maintenance.weekdays")}</FieldLabel>
-                  <div className="flex flex-wrap gap-3">
-                    {WEEKDAYS.map((day) => (
-                      <label key={day} className="flex items-center gap-2 text-xs">
-                        <Checkbox
-                          checked={form.weekdays.includes(day)}
-                          onCheckedChange={() => setForm({ ...form, weekdays: toggle(form.weekdays, day) })}
-                        />
-                        {t(WEEKDAY_KEYS[day])}
-                      </label>
-                    ))}
-                  </div>
-                </Field>
-              ) : null}
+                {form.recurrence === "monthly" ? (
+                  <Field>
+                    <FieldLabel htmlFor="maintenance-day">{t("maintenance.dayOfMonth")}</FieldLabel>
+                    <Input
+                      id="maintenance-day"
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={31}
+                      placeholder="1"
+                      aria-invalid={dayError || undefined}
+                      value={form.dayOfMonth}
+                      onChange={(event) => setForm({ ...form, dayOfMonth: Number(event.target.value) })}
+                    />
+                    {dayError ? <FieldErrorMessage>{t("monitors.invalidNumber")}</FieldErrorMessage> : null}
+                  </Field>
+                ) : null}
 
-              {form.recurrence === "monthly" ? (
-                <Field>
-                  <FieldLabel htmlFor="maintenance-day">{t("maintenance.dayOfMonth")}</FieldLabel>
-                  <Input
-                    id="maintenance-day"
-                    type="number"
-                    min={1}
-                    max={31}
-                    value={form.dayOfMonth}
-                    onChange={(event) => setForm({ ...form, dayOfMonth: Number(event.target.value) })}
-                  />
-                </Field>
-              ) : null}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel htmlFor="maintenance-window-start">{t("maintenance.windowStart")}</FieldLabel>
+                    <Input
+                      id="maintenance-window-start"
+                      type="time"
+                      value={form.windowStart}
+                      onChange={(event) => setForm({ ...form, windowStart: event.target.value })}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="maintenance-window-end">{t("maintenance.windowEnd")}</FieldLabel>
+                    <Input
+                      id="maintenance-window-end"
+                      type="time"
+                      value={form.windowEnd}
+                      onChange={(event) => setForm({ ...form, windowEnd: event.target.value })}
+                    />
+                  </Field>
+                </div>
+              </>
+            ) : null}
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field>
-                  <FieldLabel htmlFor="maintenance-window-start">{t("maintenance.windowStart")}</FieldLabel>
-                  <Input
-                    id="maintenance-window-start"
-                    type="time"
-                    value={form.windowStart}
-                    onChange={(event) => setForm({ ...form, windowStart: event.target.value })}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="maintenance-window-end">{t("maintenance.windowEnd")}</FieldLabel>
-                  <Input
-                    id="maintenance-window-end"
-                    type="time"
-                    value={form.windowEnd}
-                    onChange={(event) => setForm({ ...form, windowEnd: event.target.value })}
-                  />
-                </Field>
-              </div>
-            </>
-          ) : null}
+            <Field>
+              <FieldLabel>{t("maintenance.monitors")}</FieldLabel>
+              <CheckList
+                options={monitors.map((monitor) => ({ value: String(monitor.id), label: monitor.name }))}
+                selected={form.monitorIds.map(String)}
+                emptyMessage={t("state.empty")}
+                onToggle={(value) => setForm({ ...form, monitorIds: toggleValue(form.monitorIds, Number(value)) })}
+              />
+            </Field>
 
-          <Field>
-            <FieldLabel>{t("maintenance.monitors")}</FieldLabel>
-            <div className="flex max-h-36 flex-wrap gap-3 overflow-y-auto rounded-md border border-border p-2">
-              {monitors.map((monitor) => (
-                <label key={monitor.id} className="flex items-center gap-2 text-xs">
-                  <Checkbox
-                    checked={form.monitorIds.includes(monitor.id)}
-                    onCheckedChange={() => setForm({ ...form, monitorIds: toggle(form.monitorIds, monitor.id) })}
-                  />
-                  {monitor.name}
-                </label>
-              ))}
+            <Field>
+              <FieldLabel>{t("maintenance.statusPages")}</FieldLabel>
+              <CheckList
+                options={pages.map((page) => ({ value: String(page.id), label: page.title }))}
+                selected={form.statusPageIds.map(String)}
+                emptyMessage={t("state.empty")}
+                onToggle={(value) =>
+                  setForm({ ...form, statusPageIds: toggleValue(form.statusPageIds, Number(value)) })
+                }
+              />
+            </Field>
+
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-medium">{t("maintenance.active")}</span>
+              <Switch checked={form.active} onCheckedChange={(checked) => setForm({ ...form, active: checked })} />
             </div>
-          </Field>
-
-          <Field>
-            <FieldLabel>{t("maintenance.statusPages")}</FieldLabel>
-            <div className="flex max-h-36 flex-wrap gap-3 overflow-y-auto rounded-md border border-border p-2">
-              {pages.map((page) => (
-                <label key={page.id} className="flex items-center gap-2 text-xs">
-                  <Checkbox
-                    checked={form.statusPageIds.includes(page.id)}
-                    onCheckedChange={() => setForm({ ...form, statusPageIds: toggle(form.statusPageIds, page.id) })}
-                  />
-                  {page.title}
-                </label>
-              ))}
-            </div>
-          </Field>
-
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-medium">{t("maintenance.active")}</span>
-            <Switch checked={form.active} onCheckedChange={(checked) => setForm({ ...form, active: checked })} />
           </div>
-        </div>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            {t("action.cancel")}
-          </Button>
-          <Button disabled={busy} onClick={() => void save()}>
-            {t("action.save")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <DialogFooter>
+            <Button variant="outline" disabled={busy} onClick={requestClose}>
+              {t("action.cancel")}
+            </Button>
+            <Button disabled={busy} onClick={() => void save()}>
+              {t("action.save")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <DiscardChangesDialog
+        open={dirtyForm.confirmOpen}
+        onConfirm={dirtyForm.confirmDiscard}
+        onCancel={dirtyForm.cancelDiscard}
+      />
+    </>
   );
 }

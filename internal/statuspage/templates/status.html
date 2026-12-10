@@ -75,7 +75,16 @@ body {
 }
 .status-banner.up { border-left-color: var(--bangzi-up, var(--fallback-up)); }
 .status-banner.down { border-left-color: var(--bangzi-down, var(--fallback-down)); }
-.status-banner.pending, .status-banner.empty { border-left-color: var(--bangzi-degraded, var(--fallback-degraded)); }
+.status-banner.pending { border-left-color: var(--bangzi-degraded, var(--fallback-degraded)); }
+.status-banner.empty { border-left-color: var(--bangzi-none, var(--fallback-none)); }
+.skip-link { position: absolute; left: -9999px; top: 0; background: var(--bangzi-card, var(--fallback-card)); color: var(--bangzi-fg, var(--fallback-fg)); padding: .5rem 1rem; z-index: 10; }
+.skip-link:focus { left: 1rem; top: 1rem; }
+.uptime-legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin: -.5rem 0 1.25rem; color: var(--bangzi-muted, var(--fallback-muted)); font-size: .75rem; }
+.legend-item { display: inline-flex; align-items: center; gap: .35rem; }
+.legend-swatch { width: .65rem; height: .65rem; border-radius: 2px; background: var(--bangzi-none, var(--fallback-none)); }
+.legend-swatch.up { background: var(--bangzi-up, var(--fallback-up)); }
+.legend-swatch.degraded { background: var(--bangzi-degraded, var(--fallback-degraded)); }
+.legend-swatch.down { background: var(--bangzi-down, var(--fallback-down)); }
 .group { margin-bottom: 1.5rem; }
 .group-name { font-size: .8rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bangzi-muted, var(--fallback-muted)); margin: 0 0 .5rem; }
 .monitor {
@@ -85,8 +94,10 @@ body {
   padding: .9rem 1rem 1rem;
   margin-bottom: .75rem;
 }
+.monitor-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+.monitor-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .monitor-status {
-  float: right;
+  flex: none;
   border: 1px solid currentColor;
   border-radius: 999px;
   font-size: .7rem;
@@ -133,6 +144,52 @@ body {
 .maintenance { border-left-color: var(--bangzi-accent, var(--fallback-accent)); }
 .announcement-title, .maintenance-title { font-weight: 600; margin: 0 0 .2rem; }
 .announcement-body p, .maintenance-body p { margin: 0 0 .3rem; }
+/* Operator Markdown (announcements, maintenance, page description) renders
+   through goldmark; give its elements the same quiet typography as the rest
+   of the skin instead of browser defaults. */
+.announcement-body h1, .announcement-body h2, .announcement-body h3,
+.announcement-body h4, .announcement-body h5, .announcement-body h6,
+.maintenance-body h1, .maintenance-body h2, .maintenance-body h3,
+.maintenance-body h4, .maintenance-body h5, .maintenance-body h6,
+.status-description h1, .status-description h2, .status-description h3,
+.status-description h4, .status-description h5, .status-description h6 {
+  font-size: 1.05em; line-height: 1.3; margin: .55em 0 .3em;
+}
+.announcement-body ul, .announcement-body ol,
+.maintenance-body ul, .maintenance-body ol,
+.status-description ul, .status-description ol { margin: .35em 0; padding-left: 1.3em; }
+.announcement-body li, .maintenance-body li, .status-description li { margin: .15em 0; }
+.announcement-body code, .maintenance-body code, .status-description code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .85em;
+  background: color-mix(in srgb, var(--bangzi-fg, var(--fallback-fg)) 8%, transparent);
+  padding: .1em .35em; border-radius: 4px;
+}
+.announcement-body pre, .maintenance-body pre, .status-description pre {
+  overflow-x: auto; background: color-mix(in srgb, var(--bangzi-fg, var(--fallback-fg)) 8%, transparent);
+  padding: .6em .8em; border-radius: 8px; margin: .5em 0;
+}
+.announcement-body pre code, .maintenance-body pre code, .status-description pre code {
+  background: transparent; padding: 0;
+}
+.announcement-body blockquote, .maintenance-body blockquote, .status-description blockquote {
+  border-left: 3px solid var(--bangzi-border, var(--fallback-border));
+  margin: .5em 0; padding-left: .7em; color: var(--bangzi-muted, var(--fallback-muted));
+}
+.announcement-body table, .maintenance-body table, .status-description table {
+  border-collapse: collapse; margin: .5em 0; font-size: .9em;
+}
+.announcement-body th, .announcement-body td,
+.maintenance-body th, .maintenance-body td,
+.status-description th, .status-description td {
+  border: 1px solid var(--bangzi-border, var(--fallback-border)); padding: .25em .5em; text-align: left;
+}
+.announcement-body hr, .maintenance-body hr, .status-description hr {
+  border: none; border-top: 1px solid var(--bangzi-border, var(--fallback-border)); margin: .8em 0;
+}
+.announcement-body a, .maintenance-body a, .status-description a {
+  color: var(--bangzi-accent, var(--fallback-accent)); text-decoration: underline; text-underline-offset: 2px;
+}
+.announcement-body img, .maintenance-body img, .status-description img { max-width: 100%; height: auto; }
 .announcement-time, .maintenance-time { color: var(--bangzi-muted, var(--fallback-muted)); font-size: .8rem; margin: 0; }
 .history-day { font-size: .8rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bangzi-muted, var(--fallback-muted)); margin: 1.25rem 0 .5rem; }
 .history .incident { border-left-color: var(--bangzi-none, var(--fallback-none)); }
@@ -157,9 +214,10 @@ body {
 {{if .Analytics}}{{.Analytics}}{{end}}
 </head>
 <body>
-<main class="bangzi-status">
+<a class="skip-link" href="#content">{{$.Text "skipToContent"}}</a>
+<main class="bangzi-status" id="content">
   <header class="status-header">
-    {{if .LogoURL}}<img class="status-logo" src="{{.LogoURL}}" alt="">{{end}}
+    {{if .LogoURL}}<img class="status-logo" src="{{.LogoURL}}" alt="{{.Title}}">{{end}}
     <h1>{{.Title}}</h1>
     {{if .Description}}<div class="status-description">{{.Description}}</div>{{end}}
     <p class="status-updated">{{$.Text "updated"}} {{stamp .Timezone .GeneratedAt}}</p>
@@ -172,6 +230,15 @@ body {
     {{else if eq .Overall "empty"}}{{$.Text "bannerEmpty"}}
     {{else}}{{$.Text "bannerUp"}}{{end}}
   </p>
+
+  {{if .Groups}}
+  <p class="uptime-legend">
+    <span class="legend-item"><span class="legend-swatch up"></span>{{$.Text "statusUp"}}</span>
+    <span class="legend-item"><span class="legend-swatch degraded"></span>{{$.Text "statusDegraded"}}</span>
+    <span class="legend-item"><span class="legend-swatch down"></span>{{$.Text "statusDown"}}</span>
+    <span class="legend-item"><span class="legend-swatch"></span>{{$.Text "noData"}}</span>
+  </p>
+  {{end}}
 
   {{if .Announcements}}
   <section class="announcements">
@@ -203,10 +270,12 @@ body {
     {{if .Name}}<h2 class="group-name">{{.Name}}</h2>{{end}}
     {{range .Monitors}}
     <article class="monitor">
-      <span class="monitor-status {{.Status}}">{{$.Text (statusKey .Status)}}</span>
-      <h3 class="monitor-name">
-        {{if .LinkURL}}<a href="{{.LinkURL}}" rel="noopener noreferrer" target="_blank">{{.Name}}</a>{{else}}{{.Name}}{{end}}
-      </h3>
+      <div class="monitor-head">
+        <h3 class="monitor-name">
+          {{if .LinkURL}}<a href="{{.LinkURL}}" rel="noopener noreferrer" target="_blank">{{.Name}}</a>{{else}}{{.Name}}{{end}}
+        </h3>
+        <span class="monitor-status {{.Status}}">{{$.Text (statusKey .Status)}}</span>
+      </div>
       <p class="monitor-target">{{.Target}}</p>
       {{if and $.ShowTags .Tags}}<p class="monitor-tags">{{range .Tags}}<span class="tag">{{.}}</span>{{end}}</p>{{end}}
       {{if .Beats}}

@@ -40,3 +40,34 @@ test("treats an incident without a resolution as ongoing", () => {
   expect(isOngoing({})).toBe(true);
   expect(isOngoing({ resolvedAt: "2024-05-06T12:00:00Z" })).toBe(false);
 });
+
+import { compareMonitors, upForSeconds } from "@/lib/status";
+import { toggleValue } from "@/lib/utils";
+
+test("upForSeconds measures the streak from the last location to recover", () => {
+  const now = Date.parse("2026-05-06T12:10:00Z");
+  const up = (iso?: string): MonitorState => ({ ...state("up"), upSince: iso });
+  // Every location must have an upSince, and the streak is the shortest one.
+  expect(upForSeconds([up("2026-05-06T12:00:00Z"), up("2026-05-06T12:05:00Z")], "up", now)).toBe(300);
+  expect(upForSeconds([up()], "up", now)).toBeUndefined();
+  expect(upForSeconds([up("2026-05-06T12:00:00Z")], "down", now)).toBeUndefined();
+  expect(upForSeconds([], "up", now)).toBeUndefined();
+});
+
+test("compareMonitors orders by status, uptime, latency and name", () => {
+  const a = { name: "alpha", status: "up" as const, uptime24h: 0.9, avgLatency24h: 300 };
+  const b = { name: "beta", status: "down" as const, uptime24h: 0.99, avgLatency24h: 10 };
+  expect(compareMonitors("status", a, b)).toBeGreaterThan(0);
+  expect(compareMonitors("status", b, a)).toBeLessThan(0);
+  expect(compareMonitors("uptime", a, b)).toBeLessThan(0);
+  expect(compareMonitors("latency", a, b)).toBeGreaterThan(0);
+  expect(compareMonitors("name", a, b)).toBeLessThan(0);
+  // Missing latency sorts last instead of crashing the comparator.
+  expect(compareMonitors("latency", { ...a, avgLatency24h: undefined }, b)).toBeGreaterThan(0);
+});
+
+test("toggleValue adds or removes exactly one entry", () => {
+  expect(toggleValue(["a"], "b")).toEqual(["a", "b"]);
+  expect(toggleValue(["a", "b"], "a")).toEqual(["b"]);
+  expect(toggleValue([], 1)).toEqual([1]);
+});

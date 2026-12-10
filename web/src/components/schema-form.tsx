@@ -2,7 +2,7 @@ import { Plus, X } from "lucide-react";
 import type { FieldError, FormField, FormValues } from "@/lib/schema-form";
 import type { TranslationKey } from "@/lib/i18n";
 import { useI18n } from "@/lib/use-i18n";
-import { Field, FieldDescription, FieldError as FieldErrorMessage, FieldLabel } from "./ui/field";
+import { Field, FieldContent, FieldDescription, FieldError as FieldErrorMessage, FieldLabel } from "./ui/field";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
@@ -42,13 +42,30 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
   const id = `${idPrefix}-${field.path.replace(/\./g, "-")}`;
   const value = values[field.path];
   const error = errors[field.path] ? t(ERROR_KEYS[errors[field.path]]) : undefined;
-  const label = field.required ? `${field.title} *` : field.title;
-  const description = field.secret ? t("form.secretHint") : field.description;
+  // A stored secret may be left blank to keep it, so it must not wear the
+  // required marker that would claim the opposite.
+  const showRequired = field.required && !(field.secret && field.configured === "set");
+  const label = field.title;
+  // The stored-secret note and the plugin author's own description say
+  // different things; show both instead of letting one replace the other.
+  const description = field.secret
+    ? [t("form.secretHint"), field.description].filter(Boolean).join(" ")
+    : field.description;
+  // A blank secret keeps the stored one, null drops it, and a value replaces it.
+  const secretKept = field.secret && field.configured === "set" && (value === undefined || value === "");
+  const secretCleared = field.secret && value === null;
 
   if (field.type === "object") {
     return (
       <fieldset className="flex flex-col gap-3 rounded-md border border-border p-3">
-        <legend className="px-1 text-xs font-medium">{field.title}</legend>
+        <legend className="px-1 text-xs font-medium">
+          {field.title}
+          {showRequired ? (
+            <span aria-hidden className="text-destructive">
+              *
+            </span>
+          ) : null}
+        </legend>
         {(field.fields ?? []).map((child) => (
           <FieldControl
             key={child.path}
@@ -67,7 +84,9 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
     const items = arrayItems(value);
     return (
       <Field>
-        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        <FieldLabel htmlFor={id} required={showRequired}>
+          {label}
+        </FieldLabel>
         <div className="flex flex-col gap-1.5">
           {items.map((item, index) => (
             <div key={index} className="flex items-center gap-1.5">
@@ -86,6 +105,7 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
                   id={index === 0 ? id : undefined}
                   type={field.itemType === "number" || field.itemType === "integer" ? "number" : "text"}
                   placeholder={field.itemPlaceholder}
+                  aria-label={`${field.title} ${index + 1}`}
                   value={item === undefined || item === null ? "" : String(item)}
                   aria-invalid={Boolean(error)}
                   onChange={(event) =>
@@ -138,7 +158,9 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
     const selected = field.enum.find((option) => String(option) === String(value ?? ""));
     return (
       <Field>
-        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        <FieldLabel htmlFor={id} required={showRequired}>
+          {label}
+        </FieldLabel>
         <Select
           value={selected === undefined ? "" : String(selected)}
           onValueChange={(raw) => onChange(field.path, field.enum?.find((option) => String(option) === raw) ?? raw)}
@@ -166,23 +188,36 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
 
   if (field.type === "boolean") {
     return (
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <span className="text-xs font-medium">{label}</span>
-          {description ? <span className="text-xs text-muted-foreground">{description}</span> : null}
-          {error ? <span className="text-xs text-down">{error}</span> : null}
-        </div>
-        <Switch id={id} checked={Boolean(value)} onCheckedChange={(checked) => onChange(field.path, checked)} />
-      </div>
+      <Field orientation="horizontal">
+        <FieldContent>
+          <FieldLabel htmlFor={id} required={showRequired}>
+            {label}
+          </FieldLabel>
+          {error ? (
+            <FieldErrorMessage>{error}</FieldErrorMessage>
+          ) : description ? (
+            <FieldDescription>{description}</FieldDescription>
+          ) : null}
+        </FieldContent>
+        <Switch
+          id={id}
+          aria-label={field.title}
+          checked={Boolean(value)}
+          onCheckedChange={(checked) => onChange(field.path, checked)}
+        />
+      </Field>
     );
   }
 
   if (field.type === "json") {
     return (
       <Field>
-        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        <FieldLabel htmlFor={id} required={showRequired}>
+          {label}
+        </FieldLabel>
         <Textarea
           id={id}
+          placeholder={field.placeholder ?? t("form.jsonPlaceholder")}
           value={typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value, null, 2)}
           aria-invalid={Boolean(error)}
           spellCheck={false}
@@ -199,9 +234,6 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
   }
 
   const numeric = field.type === "number" || field.type === "integer";
-  // A blank secret keeps the stored one, null drops it, and a value replaces it.
-  const secretKept = field.secret && field.configured === "set" && (value === undefined || value === "");
-  const secretCleared = field.secret && value === null;
   const secretDescription = secretCleared
     ? t("form.secretCleared")
     : field.secret && field.configured === "unreadable"
@@ -210,7 +242,9 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
 
   return (
     <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <FieldLabel htmlFor={id} required={showRequired}>
+        {label}
+      </FieldLabel>
       <div className="flex items-center gap-1.5">
         <Input
           id={id}
@@ -224,6 +258,11 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
         {secretKept ? (
           <Button type="button" variant="ghost" size="sm" onClick={() => onChange(field.path, null)}>
             {t("form.secretClear")}
+          </Button>
+        ) : null}
+        {secretCleared ? (
+          <Button type="button" variant="ghost" size="sm" onClick={() => onChange(field.path, undefined)}>
+            {t("form.secretRestore")}
           </Button>
         ) : null}
       </div>

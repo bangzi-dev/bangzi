@@ -1,5 +1,10 @@
 export { cn } from "cn";
 
+/** Toggle a value in a list, returning a new list (checkbox-group state). */
+export function toggleValue<T>(list: readonly T[], value: T): T[] {
+  return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
+}
+
 export function parseTags(input: string): string[] {
   return input
     .split(",")

@@ -29,9 +29,9 @@ export function PageHeader({
 export function RefreshButton({ onRefresh, busy }: { onRefresh: () => void; busy?: boolean }) {
   const { t } = useI18n();
   return (
-    <Button variant="outline" size="sm" onClick={onRefresh} aria-busy={busy}>
+    <Button variant="outline" size="sm" onClick={onRefresh} disabled={busy} aria-busy={busy}>
       <RefreshCw className={cn(busy && "animate-spin")} />
-      {t("action.refresh")}
+      {busy ? t("action.refreshing") : t("action.refresh")}
     </Button>
   );
 }
@@ -41,13 +41,44 @@ export function RefreshButton({ onRefresh, busy }: { onRefresh: () => void; busy
 // whole panel flashing skeleton bars for a frame or two.
 const SKELETON_DELAY_MS = 200;
 
-export function LoadingBlock({ rows = 3, className }: { rows?: number; className?: string }) {
+export function LoadingBlock({
+  rows = 3,
+  variant = "list",
+  className,
+}: {
+  rows?: number;
+  variant?: "list" | "table" | "cards";
+  className?: string;
+}) {
   const [show, setShow] = useState(false);
   useEffect(() => {
     const timer = window.setTimeout(() => setShow(true), SKELETON_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, []);
   if (!show) return null;
+  if (variant === "cards") {
+    return (
+      <div className={cn("grid gap-3 sm:grid-cols-3", className)} aria-busy>
+        {Array.from({ length: rows }, (_, index) => (
+          <Skeleton key={index} className="h-24 w-full rounded-2xl" />
+        ))}
+      </div>
+    );
+  }
+  if (variant === "table") {
+    return (
+      <div className={cn("panel-shadow space-y-3 rounded-2xl bg-card p-5 ring-1 ring-border/60", className)} aria-busy>
+        <Skeleton className="h-4 w-1/3 rounded-md" />
+        {Array.from({ length: rows }, (_, index) => (
+          <div key={index} className="flex gap-3">
+            <Skeleton className="h-9 flex-1 rounded-lg" />
+            <Skeleton className="h-9 w-24 rounded-lg" />
+            <Skeleton className="h-9 w-16 rounded-lg" />
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className={cn("panel-shadow space-y-3 rounded-2xl bg-card p-5 ring-1 ring-border/60", className)} aria-busy>
       {Array.from({ length: rows }, (_, index) => (
@@ -88,7 +119,15 @@ export function ErrorBlock({
   );
 }
 
-export function EmptyBlock({ message, className }: { message: string; className?: string }) {
+export function EmptyBlock({
+  message,
+  action,
+  className,
+}: {
+  message: string;
+  action?: ReactNode;
+  className?: string;
+}) {
   return (
     <div
       className={cn(
@@ -100,6 +139,7 @@ export function EmptyBlock({ message, className }: { message: string; className?
         <Inbox className="size-4" />
       </span>
       {message}
+      {action}
     </div>
   );
 }

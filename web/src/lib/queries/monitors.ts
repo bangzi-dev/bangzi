@@ -7,6 +7,9 @@ import { invalidateDashboardQueries } from "./dashboard";
 // Canonical window sizes for the time-range tabs. The detail page owns the
 // labels; the seconds live here because the results query computes its
 // window from them.
+/** Shared polling cadence for monitor lists and detail views. */
+export const MONITOR_POLL_MS = 20_000;
+
 export const MONITOR_RANGE_SECONDS: Record<TimeRange, number> = {
   "1h": 3600,
   "24h": 86400,
