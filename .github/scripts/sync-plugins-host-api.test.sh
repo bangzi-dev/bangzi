@@ -126,6 +126,7 @@ run() { # run <bangzi-ref> <prev-ref> [token]; output in $work/out
       PLUGINS_REPO=bangzi-dev/plugins \
       PLUGINS_WORK_DIR="$work/clone" \
       PLUGINS_SYNC_TOKEN="${3:-}" \
+      SYNC_REF="${SYNC_REF:-}" \
       STUB_PR_EXISTING="${STUB_PR_EXISTING:-0}" \
       bash "$bangzi/.github/scripts/sync-plugins-host-api.sh" "$2" "$1"
   ) >"$work/out" 2>&1
@@ -162,6 +163,22 @@ check_lacks "the token value is not written into .git/config" "password=token" "
 git -C "$work/plugins.git" log -1 --format=%s "host-api-1.3.0" >"$work/subject"
 check_contains "the commit names the new version" "devkit: declare host API 1.3.0" "$work/subject"
 check_contains "a pull request is opened" "pr create" "$work/gh.log"
+
+# The ref the PR names comes from SYNC_REF when no current ref is given on the
+# command line, which is how CI passes github.sha. A full sha becomes a link.
+sha=$(git -C "$bangzi" rev-parse HEAD)
+: >"$work/gh.log"
+(
+  cd "$bangzi" || exit 99
+  env PATH="$work/bin:$PATH" PLUGINS_REPO=bangzi-dev/plugins \
+    PLUGINS_WORK_DIR="$work/clone-sha" PLUGINS_SYNC_TOKEN=token SYNC_REF="$sha" \
+    STUB_PR_EXISTING=0 bash "$bangzi/.github/scripts/sync-plugins-host-api.sh" v0.1.0
+) >"$work/out" 2>&1
+check "SYNC_REF stands in for the current ref" 0 "$?"
+check_contains "the PR links the commit CI passed" "commit/$sha" "$work/gh.log"
+check_contains "the link is a short sha" "[$(echo "$sha" | cut -c1-7)]" "$work/gh.log"
+# shellcheck disable=SC2016 # the backticks are markdown, not substitution
+check_contains "the PR says which versions moved" 'current: `2.0.0`' "$work/gh.log"
 
 # --- re-running keeps one pull request ------------------------------------
 STUB_PR_EXISTING=1

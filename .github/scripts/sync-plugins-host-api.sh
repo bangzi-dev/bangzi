@@ -19,6 +19,9 @@
 #                       message rather than failing.
 #   PLUGINS_REPO        owner/name to sync (default bangzi-dev/plugins)
 #   PLUGINS_WORK_DIR    where to clone (default: a fresh temp directory)
+#   SYNC_REF            the commit being synced, used when no current ref is
+#                       given on the command line. CI passes github.sha so the
+#                       pull request names a commit instead of "HEAD".
 # Usage: sync-plugins-host-api.sh [previous-ref [current-ref]]
 set -euo pipefail
 
@@ -30,7 +33,7 @@ manifest_path=internal/plugin/manifest/manifest.go
 repo=${PLUGINS_REPO:-bangzi-dev/plugins}
 base_branch=${PLUGINS_BASE_BRANCH:-main}
 
-current_ref=${2:-HEAD}
+current_ref=${2:-${SYNC_REF:-HEAD}}
 previous_ref=${1:-$(git describe --tags --abbrev=0 "${current_ref}^" 2>/dev/null || true)}
 if [ -z "$previous_ref" ]; then
   echo "sync-plugins-host-api: no previous tag; nothing to compare against"
@@ -191,8 +194,16 @@ fi
 # the same pull request rather than opening another one beside it.
 git push -q --force origin "HEAD:refs/heads/$branch"
 
+# A full sha is worth linking: it is the commit a reader would otherwise have to
+# paste somewhere. Anything else (a tag, a branch, "HEAD") stays plain text.
+if [[ "$current_ref" =~ ^[0-9a-f]{40}$ ]]; then
+  ref_text="[${current_ref:0:7}](https://github.com/bangzi-dev/bangzi/commit/$current_ref)"
+else
+  ref_text="\`$current_ref\`"
+fi
+
 # shellcheck disable=SC2016 # the backticks are markdown, not command substitution
-body=$(printf 'Mirrors the host API version declared by `internal/plugin/manifest/manifest.go` in bangzi.\n\n- previous: `%s`\n- current: `%s`\n- bangzi ref: `%s`\n\nThe devkit is the machine-readable half of the plugin contract; this pull request keeps it describing the contract the host actually implements.\n' "$previous" "$current" "$current_ref")
+body=$(printf 'Mirrors the host API version declared by `internal/plugin/manifest/manifest.go` in bangzi.\n\n- previous: `%s`\n- current: `%s`\n- bangzi commit: %s\n\nThe devkit is the machine-readable half of the plugin contract; this pull request keeps it describing the contract the host actually implements.\n' "$previous" "$current" "$ref_text")
 
 existing=$(GH_TOKEN=$PLUGINS_SYNC_TOKEN gh pr list --repo "$repo" --head "$branch" --state open --json number --jq 'length')
 if [ "$existing" -gt 0 ]; then

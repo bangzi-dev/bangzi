@@ -48,4 +48,8 @@ jobs:
       - name: Open or update the devkit pull request
         env:
           PLUGINS_SYNC_TOKEN: ${{ secrets.PLUGINS_SYNC_TOKEN }}
+          # The commit being synced, so the pull request links to it. Without
+          # this the script would say "HEAD", which names nothing a reader can
+          # click and means something different on the next run.
+          SYNC_REF: ${{ github.sha }}
         run: bash .github/scripts/sync-plugins-host-api.sh
