@@ -64,6 +64,38 @@ test("maps JSON Schema properties to form fields", () => {
   expect(auth?.fields?.[1]?.secret).toBe(true);
 });
 
+test("takes the placeholder from the first string or number example", () => {
+  const fields = fieldsFromSchema({
+    type: "object",
+    properties: {
+      host: { type: "string", examples: ["smtp.example.com"] },
+      port: { type: "integer", examples: [587] },
+      ratio: { type: "number", examples: [true, 1.5] },
+      hosts: { type: "array", items: { type: "string", examples: ["a.example.com"] } },
+      token: { type: "string", format: "password", examples: ["hunter2"] },
+      plain: { type: "string" },
+      flag: { type: "boolean", examples: [true] },
+    },
+  });
+  const byPath = new Map(fields.map((field) => [field.path, field]));
+  expect(byPath.get("host")?.placeholder).toBe("smtp.example.com");
+  expect(byPath.get("port")?.placeholder).toBe("587");
+  // Non-string/number examples are skipped, not stringified into the field.
+  expect(byPath.get("ratio")?.placeholder).toBe("1.5");
+  expect(byPath.get("hosts")?.itemPlaceholder).toBe("a.example.com");
+  // A secret never gets an example for a placeholder, and there is no
+  // placeholder when the schema declares no usable example.
+  expect(byPath.get("token")?.placeholder).toBeUndefined();
+  expect(byPath.get("plain")?.placeholder).toBeUndefined();
+  expect(byPath.get("flag")?.placeholder).toBeUndefined();
+  // A placeholder is display-only: it must not seed a value (the boolean
+  // and array defaults below come from their types, not their examples).
+  const defaults = defaultValues(fields);
+  expect(defaults).toEqual({ flag: false, hosts: [] });
+  expect(defaults.host).toBeUndefined();
+  expect(defaults.port).toBeUndefined();
+});
+
 test("derives a title when the schema omits one", () => {
   const fields = fieldsFromSchema({ type: "object", properties: { retryIntervalSec: { type: "integer" } } });
   expect(fields[0]?.title).toBe("Retry Interval Sec");

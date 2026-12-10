@@ -34,7 +34,9 @@ func TestValidateAcceptsNotifierEndpointFields(t *testing.T) {
 	m := notifier()
 	m.Permissions.Network = nil
 	m.Permissions.EndpointFields = &EndpointFields{Host: "host", Port: "port"}
-	m.ConfigSchema = json.RawMessage(`{"type":"object","properties":{"host":{"type":"string"},"port":{"type":"integer"}}}`)
+	// The console renders the first schema example as a field placeholder,
+	// so an accepted manifest may carry examples alongside the types.
+	m.ConfigSchema = json.RawMessage(`{"type":"object","properties":{"host":{"type":"string","examples":["smtp.example.com"]},"port":{"type":"integer","examples":[587]}}}`)
 	if err := m.Validate(); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
