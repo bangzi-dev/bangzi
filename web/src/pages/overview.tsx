@@ -8,7 +8,7 @@ import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from 
 import { StatusDot, StatusMeter } from "@/components/status-badge";
 import { api } from "@/lib/api";
 import { EMPTY, formatDuration, formatInterval, formatLatency, formatPercent, formatRelativeTime, formatUptimeDuration } from "@/lib/format";
-import { routeHref } from "@/lib/router";
+import { RouteLink } from "@/components/route-link";
 import { aggregateStatus, isOngoing, statusRank, type Status } from "@/lib/status";
 import type { TranslationKey } from "@/lib/i18n";
 import type { Incident, MonitorCard } from "@/lib/types";
@@ -161,12 +161,12 @@ function AttentionRow({ card, status, downForSec }: { card: MonitorCard; status:
     <div className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40">
       <StatusDot status={status} paused={paused} />
       <div className="min-w-0 flex-1">
-        <a
-          href={routeHref({ name: "monitor", id: card.id })}
+        <RouteLink
+          route={{ name: "monitor", id: card.id }}
           className="block truncate font-medium after:absolute after:inset-0 hover:underline"
         >
           {card.name}
-        </a>
+        </RouteLink>
         <p className="truncate text-xs text-muted-foreground">
           <span className={cn(paused && "text-degraded")}>{statusLabel}</span>
           {downForSec === undefined ? null : <span className="num"> · {formatUptimeDuration(downForSec)}</span>}
@@ -193,12 +193,12 @@ function MonitorRow({ card, status }: { card: MonitorCard; status: Status }) {
     <div className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40">
       <StatusDot status={status} paused={paused} />
       <div className="min-w-0 flex-1">
-        <a
-          href={routeHref({ name: "monitor", id: card.id })}
+        <RouteLink
+          route={{ name: "monitor", id: card.id }}
           className="block truncate font-medium after:absolute after:inset-0 hover:underline"
         >
           {card.name}
-        </a>
+        </RouteLink>
         <p className="truncate font-mono text-xs text-muted-foreground">{card.target}</p>
       </div>
       <div className="hidden w-24 sm:block">
@@ -221,12 +221,12 @@ function IncidentRow({ incident, name }: { incident: Incident; name: string }) {
     <div className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40">
       <StatusDot status={ongoing ? "down" : "up"} />
       <div className="min-w-0 flex-1">
-        <a
-          href={routeHref({ name: "monitor", id: incident.monitorId })}
+        <RouteLink
+          route={{ name: "monitor", id: incident.monitorId }}
           className="block truncate font-medium after:absolute after:inset-0 hover:underline"
         >
           {name}
-        </a>
+        </RouteLink>
         <p className="truncate text-xs text-muted-foreground">
           <span className="font-mono">{incident.probeId}</span>
           {ongoing ? (incident.lastError ? ` · ${incident.lastError}` : "") : ` · ${t("overview.recovered")}`}
@@ -240,7 +240,7 @@ function IncidentRow({ incident, name }: { incident: Incident; name: string }) {
 
 export function OverviewPage() {
   const { t } = useI18n();
-  const { data, error, loading, reloading, reload } = useAsync(() => api.dashboard(), [], { pollMs: POLL_MS });
+  const { data, error, loading, reloading, reload } = useAsync(() => api.dashboard(), [], { pollMs: POLL_MS, cacheKey: "dashboard" });
   const [filter, setFilter] = useState<Filter>(null);
   const [sort, setSort] = useState<Sort>("status");
   const [incidentView, setIncidentView] = useState<"ongoing" | "resolved">("ongoing");
@@ -328,13 +328,13 @@ export function OverviewPage() {
                   <StatusDot status="up" />
                   {t("overview.hero.operational")}
                 </span>
-                <a
-                  href={routeHref({ name: "monitors" })}
+                <RouteLink
+                  route={{ name: "monitors" }}
                   className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
                 >
                   {t("overview.viewAll")}
                   <ArrowRight className="size-3" />
-                </a>
+                </RouteLink>
               </Panel>
             ) : (
               <Panel className="divide-y divide-border/60 py-0">
@@ -408,13 +408,13 @@ export function OverviewPage() {
                     <SelectItem value="name">{t("monitors.name")}</SelectItem>
                   </SelectContent>
                 </Select>
-                <a
-                  href={routeHref({ name: "monitors" })}
+                <RouteLink
+                  route={{ name: "monitors" }}
                   className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
                 >
                   {t("overview.viewAll")}
                   <ArrowRight className="size-3" />
-                </a>
+                </RouteLink>
               </div>
             </div>
             {visibleTiles.length === 0 ? (

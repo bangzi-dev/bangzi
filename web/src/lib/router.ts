@@ -48,5 +48,12 @@ export function routeHref(route: Route): string {
 }
 
 export function navigate(route: Route): void {
-  window.location.hash = routePath(route);
+  const href = routeHref(route);
+  if (window.location.hash === href) return;
+  // pushState changes the hash without firing hashchange and — unlike an
+  // anchor click or a location.hash assignment — without the browser
+  // scrolling the current page to the (nonexistent) fragment target first.
+  // Scrolling to the top is left to the router once the new page has painted.
+  window.history.pushState(null, "", href);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
 }

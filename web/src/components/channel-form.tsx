@@ -63,11 +63,12 @@ export function ChannelForm({
   const [submitting, setSubmitting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
-  const plugins = useAsync(() => api.plugins(), []);
+  const plugins = useAsync(() => api.plugins(), [], { cacheKey: "plugins" });
   const notifiers = (plugins.data ?? []).filter((plugin) => plugin.kind === "notifier" && plugin.enabled);
   const pluginDetail = useAsync(
     () => (type === "plugin" && pluginId !== NO_PLUGIN ? api.plugin(pluginId) : Promise.resolve(undefined)),
     [type, pluginId],
+    { cacheKey: type === "plugin" && pluginId !== NO_PLUGIN ? `plugin:${pluginId}` : undefined },
   );
 
   const schema = type === "plugin" ? (pluginDetail.data?.configSchema ?? pluginDetail.data?.manifest.configSchema) : undefined;

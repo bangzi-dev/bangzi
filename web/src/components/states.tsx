@@ -1,5 +1,5 @@
 import { CircleAlert, Inbox, RefreshCw } from "lucide-react";
-import type * as React from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { errorMessage } from "@/lib/utils";
 import { useI18n } from "@/lib/use-i18n";
@@ -13,7 +13,7 @@ export function PageHeader({
 }: {
   title: string;
   description?: string;
-  actions?: React.ReactNode;
+  actions?: ReactNode;
 }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
@@ -36,7 +36,19 @@ export function RefreshButton({ onRefresh, busy }: { onRefresh: () => void; busy
   );
 }
 
-export function LoadingBlock({ rows = 3, className }: { rows?: number; className?: string }) {  return (
+// A load that finishes within this window never paints the skeleton at
+// all: on a fast connection the content simply appears, instead of the
+// whole panel flashing skeleton bars for a frame or two.
+const SKELETON_DELAY_MS = 200;
+
+export function LoadingBlock({ rows = 3, className }: { rows?: number; className?: string }) {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShow(true), SKELETON_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (!show) return null;
+  return (
     <div className={cn("panel-shadow space-y-3 rounded-2xl bg-card p-5 ring-1 ring-border/60", className)} aria-busy>
       {Array.from({ length: rows }, (_, index) => (
         <Skeleton key={index} className="h-9 w-full rounded-lg" />

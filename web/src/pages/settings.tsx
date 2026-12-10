@@ -50,10 +50,10 @@ function timeZones(): string[] {
 
 export function SettingsPage() {
   const { t, locale } = useI18n();
-  const settings = useAsync(() => api.settings(), []);
-  const pages = useAsync(() => api.statusPages(), []);
-  const probes = useAsync(() => api.probes(), []);
-  const tokens = useAsync(() => api.tokens(), []);
+  const settings = useAsync(() => api.settings(), [], { cacheKey: "settings" });
+  const pages = useAsync(() => api.statusPages(), [], { cacheKey: "status-pages" });
+  const probes = useAsync(() => api.probes(), [], { cacheKey: "probes" });
+  const tokens = useAsync(() => api.tokens(), [], { cacheKey: "tokens" });
 
   const [form, setForm] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);

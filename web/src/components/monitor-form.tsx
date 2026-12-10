@@ -101,14 +101,14 @@ export function MonitorForm({
   const [error, setError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const lookups = useAsync(
-    () => Promise.all([api.channels(), api.probes(), api.plugins()]),
-    [],
-  );
+  const lookups = useAsync(() => Promise.all([api.channels(), api.probes(), api.plugins()]), [], {
+    cacheKey: "monitor-form-lookups",
+  });
 
   const pluginDetail = useAsync(
     () => (kind === "plugin" && pluginId !== NO_PLUGIN ? api.plugin(pluginId) : Promise.resolve(undefined)),
     [kind, pluginId],
+    { cacheKey: kind === "plugin" && pluginId !== NO_PLUGIN ? `plugin:${pluginId}` : undefined },
   );
 
   const schema = useMemo(() => {

@@ -53,7 +53,7 @@ function emptyAnnouncement(): PageAnnouncementInput {
 /** The announcements of one page: what an operator writes on it by hand. */
 export function AnnouncementsPanel({ pageId }: { pageId: number }) {
   const { t, locale } = useI18n();
-  const items = useAsync(() => api.announcements(pageId), [pageId]);
+  const items = useAsync(() => api.announcements(pageId), [pageId], { cacheKey: `announcements:${pageId}` });
   const [editing, setEditing] = useState<PageAnnouncement | undefined>(undefined);
   const [formOpen, setFormOpen] = useState(false);
   const [deleting, setDeleting] = useState<PageAnnouncement | undefined>(undefined);

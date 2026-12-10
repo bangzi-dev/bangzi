@@ -97,9 +97,9 @@ function fromLocalInput(value: string): string | null {
 
 export function MaintenancePage() {
   const { t } = useI18n();
-  const windows = useAsync(() => api.maintenances(), []);
-  const monitors = useAsync(() => api.monitors(), []);
-  const pages = useAsync(() => api.statusPages(), []);
+  const windows = useAsync(() => api.maintenances(), [], { cacheKey: "maintenances" });
+  const monitors = useAsync(() => api.monitors(), [], { cacheKey: "monitors" });
+  const pages = useAsync(() => api.statusPages(), [], { cacheKey: "status-pages" });
   const [editing, setEditing] = useState<Maintenance | undefined>(undefined);
   const [formOpen, setFormOpen] = useState(false);
   const [deleting, setDeleting] = useState<Maintenance | undefined>(undefined);

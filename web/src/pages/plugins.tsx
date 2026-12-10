@@ -89,7 +89,9 @@ function DetailDialog({
 }) {
   const { t, locale } = useI18n();
   const [busy, setBusy] = useState(false);
-  const detail = useAsync(() => (pluginId ? api.plugin(pluginId) : Promise.resolve(undefined)), [pluginId]);
+  const detail = useAsync(() => (pluginId ? api.plugin(pluginId) : Promise.resolve(undefined)), [pluginId], {
+    cacheKey: pluginId ? `plugin:${pluginId}` : undefined,
+  });
 
   const run = async (action: () => Promise<unknown>, successKey: TranslationKey) => {
     setBusy(true);
@@ -225,8 +227,8 @@ function DetailDialog({
 
 export function PluginsPage() {
   const { t, locale } = useI18n();
-  const installed = useAsync(() => api.plugins(), []);
-  const market = useAsync(() => api.market(), []);
+  const installed = useAsync(() => api.plugins(), [], { cacheKey: "plugins" });
+  const market = useAsync(() => api.market(), [], { cacheKey: "market" });
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState(ALL_KINDS);
   const [detailId, setDetailId] = useState<string | null>(null);

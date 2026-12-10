@@ -24,7 +24,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import { routeHref } from "@/lib/router";
+import { RouteLink } from "@/components/route-link";
 import {
   NONE,
   fromDraftGroups,
@@ -47,10 +47,10 @@ const LOGO_TYPES = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml";
 
 export function StatusPageEditorPage({ id }: { id: number }) {
   const { t } = useI18n();
-  const page = useAsync(() => api.statusPage(id), [id]);
-  const monitors = useAsync(() => api.monitors(), []);
-  const probes = useAsync(() => api.probes(), []);
-  const plugins = useAsync(() => api.plugins(), []);
+  const page = useAsync(() => api.statusPage(id), [id], { cacheKey: `status-page:${id}` });
+  const monitors = useAsync(() => api.monitors(), [], { cacheKey: "monitors" });
+  const probes = useAsync(() => api.probes(), [], { cacheKey: "probes" });
+  const plugins = useAsync(() => api.plugins(), [], { cacheKey: "plugins" });
 
   const [form, setForm] = useState<StatusPageInput | null>(null);
   const [groups, setGroups] = useState<DraftGroup[]>([]);
@@ -158,15 +158,15 @@ export function StatusPageEditorPage({ id }: { id: number }) {
         description={form.title}
         actions={
           <>
-            <a
-              href={routeHref({ name: "status-pages" })}
+            <RouteLink
+              route={{ name: "status-pages" }}
               className="text-sm text-muted-foreground hover:text-foreground"
               onClick={(event) => {
                 if (dirty && !window.confirm(t("statusPageEditor.unsaved"))) event.preventDefault();
               }}
             >
               {t("statusPageEditor.back")}
-            </a>
+            </RouteLink>
             <Button onClick={() => void save()} disabled={saving || !dirty}>
               <Save />
               {t("action.save")}

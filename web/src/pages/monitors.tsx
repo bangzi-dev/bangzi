@@ -28,7 +28,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { formatInterval, formatUptimeDuration } from "@/lib/format";
-import { routeHref } from "@/lib/router";
+import { RouteLink } from "@/components/route-link";
 import { aggregateStatus, statusRank, type Status } from "@/lib/status";
 import { ROW_ACTION } from "@/lib/styles";
 import type { Monitor, MonitorCard, MonitorKind, MonitorState } from "@/lib/types";
@@ -58,6 +58,7 @@ export function MonitorsPage() {
   const { t } = useI18n();
   const { data, error, loading, reload } = useAsync(() => Promise.all([api.monitors(), api.dashboard()]), [], {
     pollMs: POLL_MS,
+    cacheKey: "monitors+dashboard",
   });
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -185,12 +186,12 @@ export function MonitorsPage() {
         <StatusDot status={status} paused={paused} />
 
         <div className="min-w-0 flex-1">
-          <a
-            href={routeHref({ name: "monitor", id: monitor.id })}
+          <RouteLink
+            route={{ name: "monitor", id: monitor.id }}
             className="block truncate font-medium after:absolute after:inset-0 hover:underline"
           >
             {monitor.name}
-          </a>
+          </RouteLink>
           <p className="truncate text-xs text-muted-foreground">
             <span className={cn(paused && "text-degraded")}>{statusLabel}</span>
             {streak ? <span className="num"> · {streak}</span> : null}

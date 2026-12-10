@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { EMPTY, formatDateTime, formatDuration, formatInterval, formatLatency, formatPercent, formatRelativeTime, formatTime } from "@/lib/format";
-import { routeHref } from "@/lib/router";
+import { RouteLink } from "@/components/route-link";
 import { aggregateStatus, type Status } from "@/lib/status";
 import type { AvailabilityRow, CheckPhases, MonitorState, TimeRange } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
@@ -118,12 +118,14 @@ export function MonitorDetailPage({ id }: { id: number }) {
     return { from: from.toISOString(), to: to.toISOString() };
   }, [range, tick]);
 
-  const detail = useAsync(() => Promise.all([api.monitor(id), api.dashboard(), api.probes()]), [id]);
+  const detail = useAsync(() => Promise.all([api.monitor(id), api.dashboard(), api.probes()]), [id], {
+    cacheKey: `monitor-detail:${id}`,
+  });
   const results = useAsync(
     () => api.results(id, { probeId: selectedProbe, from: timeWindow.from, to: timeWindow.to, limit: 500 }),
     [id, probeId, timeWindow.from, timeWindow.to],
   );
-  const incidents = useAsync(() => api.monitorIncidents(id, 50), [id]);
+  const incidents = useAsync(() => api.monitorIncidents(id, 50), [id], { cacheKey: `monitor-incidents:${id}` });
   const availability = useAsync(
     () => api.availability(id, { probeId: selectedProbe, from: appliedRange.from, to: appliedRange.to }),
     [id, probeId, appliedRange.from, appliedRange.to, tick],
@@ -213,9 +215,9 @@ export function MonitorDetailPage({ id }: { id: number }) {
   return (
     <>
       <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <a href={routeHref({ name: "monitors" })} className="transition-colors hover:text-foreground">
+        <RouteLink route={{ name: "monitors" }} className="transition-colors hover:text-foreground">
           {t("monitors.title")}
-        </a>
+        </RouteLink>
         <ChevronRight className="size-3.5" />
         <span className="truncate text-foreground">{monitor?.name ?? t("monitors.details")}</span>
       </nav>

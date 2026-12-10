@@ -29,7 +29,7 @@ import { DANGER_ACTION, ROW_ACTION } from "@/lib/styles";
 
 export function ChannelsPage() {
   const { t } = useI18n();
-  const { data, error, loading, reloading, reload } = useAsync(() => api.channels(), []);
+  const { data, error, loading, reloading, reload } = useAsync(() => api.channels(), [], { cacheKey: "channels" });
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Channel | undefined>(undefined);
   const [deleting, setDeleting] = useState<Channel | undefined>(undefined);

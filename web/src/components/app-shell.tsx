@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import { BrandMark } from "@/components/brand";
 import { BuildBadge } from "@/components/build-badge";
 import { cn } from "@/lib/utils";
-import { routeHref, type Route } from "@/lib/router";
+import { RouteLink } from "@/components/route-link";
+import { type Route } from "@/lib/router";
 import type { TranslationKey } from "@/lib/i18n";
 import type { BuildInfo, User } from "@/lib/types";
 import { useI18n } from "@/lib/use-i18n";
@@ -54,9 +55,9 @@ export function AppShell({
         const Icon = item.icon;
         const active = isActive(route, item.route);
         return (
-          <a
+          <RouteLink
             key={item.route.name}
-            href={routeHref(item.route)}
+            route={item.route}
             aria-current={active ? "page" : undefined}
             className={cn(
               "flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm whitespace-nowrap transition-colors",
@@ -67,7 +68,7 @@ export function AppShell({
           >
             <Icon className={cn("size-4 shrink-0", active && "text-brand")} />
             {t(item.label)}
-          </a>
+          </RouteLink>
         );
       })}
     </nav>
@@ -94,13 +95,13 @@ export function AppShell({
   );
 
   const lockup = (
-    <a href={routeHref({ name: "overview" })} className="flex min-w-0 items-center gap-2.5">
+    <RouteLink route={{ name: "overview" }} className="flex min-w-0 items-center gap-2.5">
       <BrandMark />
       <span className="flex min-w-0 flex-col leading-tight">
         <span className="truncate text-sm font-semibold tracking-tight">{t("app.name")}</span>
         <span className="truncate text-[11px] text-muted-foreground">{t("app.tagline")}</span>
       </span>
-    </a>
+    </RouteLink>
   );
 
   return (

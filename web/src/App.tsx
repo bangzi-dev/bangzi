@@ -2,10 +2,12 @@ import { ThemeProvider } from "next-themes";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "./components/app-shell";
 import { api, UNAUTHORIZED_EVENT } from "./lib/api";
+import { clearAsyncCache } from "./lib/async-cache";
 import { BUILD_REFRESH_EVENT, loadBuild } from "./lib/build-info";
 import type { BuildInfo, Session } from "./lib/types";
 import { I18nProvider } from "./lib/use-i18n";
 import { useRoute } from "./lib/use-route";
+import { routePath } from "./lib/router";
 import { ChannelsPage } from "./pages/channels";
 import { LoginPage } from "./pages/login";
 import { MaintenancePage } from "./pages/maintenance";
@@ -21,6 +23,12 @@ import { Toaster } from "./components/ui/sonner";
 
 function Routes({ session, build, onSession }: { session: Session; build: BuildInfo | null; onSession: () => void }) {
   const route = useRoute();
+  const path = routePath(route);
+  // A new page starts at the top — after it has painted, not before, so the
+  // page being left never visibly jumps when a tab is tapped mid-scroll.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [path]);
 
   if (session.setupRequired || !session.authenticated) {
     return <LoginPage setupRequired={session.setupRequired} build={build} onAuthenticated={onSession} />;
@@ -76,7 +84,10 @@ export function App() {
   const refresh = useCallback(() => {
     void api
       .session()
-      .then(setSession)
+      .then((fresh) => {
+        if (!fresh.authenticated) clearAsyncCache();
+        setSession(fresh);
+      })
       .catch(() => setSession({ authenticated: false, setupRequired: false }));
     // A version lost to a proxy that was restarting comes back with the next
     // session refresh, instead of leaving the tab without one until a reload.
