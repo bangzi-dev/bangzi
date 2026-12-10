@@ -1,6 +1,7 @@
 import type {
   APIToken,
   APITokenCreated,
+  BuildInfo,
   NotificationDelivery,
   Availability,
   Channel,
@@ -132,6 +133,8 @@ export const api = {
     request<User>("auth/login", { method: "POST", ...json({ username, password }) }),
   logout: () => request<void>("auth/logout", { method: "POST" }),
   session: () => request<Session>("auth/session"),
+  // Public and unauthenticated: the login screen shows it too.
+  version: () => request<BuildInfo>("version"),
   setup: (username: string, password: string) =>
     request<User>("auth/setup", { method: "POST", ...json({ username, password }) }),
 

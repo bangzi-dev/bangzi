@@ -1,4 +1,29 @@
+import type { BuildInfo } from "./types";
+
 export const EMPTY = "—";
+
+// A release reports three dot-separated numbers, with an optional pre-release or
+// build suffix; GoReleaser strips the leading v from the tag. Anything else is a
+// hand-rolled build ("2026-01-02-gitabc") and keeps its own spelling rather than
+// borrowing a v it never had.
+const RELEASE_VERSION = /^\d+\.\d+\.\d+(?:[-+].*)?$/;
+
+/**
+ * Labels the build a deployment is running: "v0.0.1" for a release, "dev" for
+ * a source build. The v is added here rather than by the server so the same
+ * string works for a version GoReleaser strips and for one it does not.
+ */
+export function formatBuildVersion(info: BuildInfo | null | undefined): string {
+  if (!info?.version) return "";
+  return RELEASE_VERSION.test(info.version) ? `v${info.version}` : info.version;
+}
+
+/** The tooltip behind the version: it is where the commit hash belongs, since
+ * the footer has room for one short string and a bug report needs the hash. */
+export function formatBuildDetail(info: BuildInfo | null | undefined): string {
+  if (!info?.version) return "";
+  return [formatBuildVersion(info), info.commit, info.date].filter(Boolean).join(" · ");
+}
 
 export function formatDateTime(iso: string | undefined, locale?: string): string {
   if (!iso) return EMPTY;

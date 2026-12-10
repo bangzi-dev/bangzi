@@ -2,7 +2,7 @@ import { ThemeProvider } from "next-themes";
 import { useEffect, useState } from "react";
 import { AppShell } from "./components/app-shell";
 import { api, UNAUTHORIZED_EVENT } from "./lib/api";
-import type { Session } from "./lib/types";
+import type { BuildInfo, Session } from "./lib/types";
 import { I18nProvider } from "./lib/use-i18n";
 import { useRoute } from "./lib/use-route";
 import { ChannelsPage } from "./pages/channels";
@@ -18,11 +18,11 @@ import { StatusPagesPage } from "./pages/status-pages";
 import { LoadingBlock } from "./components/states";
 import { Toaster } from "./components/ui/sonner";
 
-function Routes({ session, onSession }: { session: Session; onSession: () => void }) {
+function Routes({ session, build, onSession }: { session: Session; build: BuildInfo | null; onSession: () => void }) {
   const route = useRoute();
 
   if (session.setupRequired || !session.authenticated) {
-    return <LoginPage setupRequired={session.setupRequired} onAuthenticated={onSession} />;
+    return <LoginPage setupRequired={session.setupRequired} build={build} onAuthenticated={onSession} />;
   }
 
   const logout = () => {
@@ -30,7 +30,7 @@ function Routes({ session, onSession }: { session: Session; onSession: () => voi
   };
 
   return (
-    <AppShell route={route} user={session.user} onLogout={logout}>
+    <AppShell route={route} user={session.user} build={build} onLogout={logout}>
       {route.name === "overview" ? <OverviewPage /> : null}
       {route.name === "monitors" ? <MonitorsPage /> : null}
       {route.name === "monitor" ? <MonitorDetailPage id={route.id} /> : null}
@@ -46,6 +46,9 @@ function Routes({ session, onSession }: { session: Session; onSession: () => voi
 
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
+  // Fetched once and kept for the life of the page: it cannot change without a
+  // restart, and the footer showing it is the point of the endpoint.
+  const [build, setBuild] = useState<BuildInfo | null>(null);
 
   const refresh = () => {
     void api
@@ -55,6 +58,13 @@ export function App() {
   };
 
   useEffect(refresh, []);
+
+  useEffect(() => {
+    void api
+      .version()
+      .then(setBuild)
+      .catch(() => setBuild(null));
+  }, []);
 
   useEffect(() => {
     window.addEventListener(UNAUTHORIZED_EVENT, refresh);
@@ -69,7 +79,7 @@ export function App() {
             <LoadingBlock rows={4} />
           </div>
         ) : (
-          <Routes session={session} onSession={refresh} />
+          <Routes session={session} build={build} onSession={refresh} />
         )}
         <Toaster />
       </I18nProvider>

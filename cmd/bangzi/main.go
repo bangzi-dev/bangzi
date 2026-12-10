@@ -279,6 +279,8 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 		ConfigChanged: probeAgent.NotifyConfigChanged,
 		Logger:        logger,
 		Version:       version,
+		Commit:        commit,
+		Date:          date,
 		ApplyRestore:  h.applyRestore,
 		StatusPage: statuspage.New(st, cfg.ThemesDir(), statuspage.Options{
 			Logger: logger,

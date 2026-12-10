@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { EMPTY, formatDuration, formatInterval, formatLatency, formatPercent, formatRelativeTime, formatUptimeDuration } from "@/lib/format";
+import { EMPTY, formatBuildDetail, formatBuildVersion, formatDuration, formatInterval, formatLatency, formatPercent, formatRelativeTime, formatUptimeDuration } from "@/lib/format";
 
 test("formats latency with a unit that keeps columns narrow", () => {
   expect(formatLatency(0.4)).toBe("<1 ms");
@@ -47,4 +47,24 @@ test("formats a check interval with at most two units", () => {
   expect(formatInterval(90)).toBe("1m 30s");
   expect(formatInterval(86400)).toBe("1d");
   expect(formatInterval(0)).toBe(EMPTY);
+});
+
+test("labels the running build without inventing a v for source builds", () => {
+  expect(formatBuildVersion({ version: "0.0.1" })).toBe("v0.0.1");
+  expect(formatBuildVersion({ version: "0.0.1-rc.1" })).toBe("v0.0.1-rc.1");
+  // A caller that already has the tag form must not come out as "vv0.0.1".
+  expect(formatBuildVersion({ version: "v0.0.1" })).toBe("v0.0.1");
+  expect(formatBuildVersion({ version: "dev" })).toBe("dev");
+  expect(formatBuildVersion({ version: "2026-01-02-gitabc" })).toBe("2026-01-02-gitabc");
+  expect(formatBuildVersion(null)).toBe("");
+  expect(formatBuildVersion({ version: "" })).toBe("");
+});
+
+test("puts the commit hash behind the version rather than beside it", () => {
+  expect(formatBuildDetail({ version: "0.0.1" })).toBe("v0.0.1");
+  expect(formatBuildDetail({ version: "0.0.1", commit: "1a2b3c4" })).toBe("v0.0.1 · 1a2b3c4");
+  expect(formatBuildDetail({ version: "0.0.1", commit: "1a2b3c4", date: "2026-12-10T00:00:00Z" })).toBe(
+    "v0.0.1 · 1a2b3c4 · 2026-12-10T00:00:00Z",
+  );
+  expect(formatBuildDetail(undefined)).toBe("");
 });

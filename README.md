@@ -218,6 +218,21 @@ including plugin secrets in cleartext — as JSON over the same connection it
 uses for results. Terminate TLS in front of the host and keep probe tokens
 scoped to a single probe; payload encryption is deliberately not implemented.
 
+## Version
+
+`GET /api/v1/version` answers without a session, so a deployment can be
+identified before anyone signs in. It is the same build metadata `bangzi
+version` prints, minus the Go toolchain line:
+
+```sh
+curl -s https://monitor.example.com/api/v1/version
+{"version":"0.0.1","commit":"1a2b3c4","date":"2026-12-09T01:35:59Z"}
+```
+
+A source build has no commit or date to report and leaves both fields out. The
+console shows the version under the account name, and hovering it reveals the
+hash.
+
 ## API tokens
 
 The REST API under `/api/v1` accepts a bearer token as well as the console's
@@ -304,6 +319,18 @@ Overridable variables: `ADDR` (`127.0.0.1:8080`), `DATA` (`./data`), `BIN`
 The frontend build output has to be copied into `internal/server/webui/dist`
 before the Go build so the binary can embed it; `make build` keeps that order
 and the Dockerfile follows it too.
+
+## Releasing
+
+A `vX.Y.Z` tag publishes the archives, both containers and the GitHub release
+through GoReleaser. To see what a tag would upload without publishing anything —
+checksums, archive contents, and the version each binary reports:
+
+```sh
+gh workflow run release.yml -f tag=v0.0.1 -f dry_run=true
+```
+
+The report is the run's `release-dry-run` artifact.
 
 ## License
 

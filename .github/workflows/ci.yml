@@ -103,3 +103,36 @@ jobs:
           distribution: goreleaser
           version: "~> v2"
           args: check --config .goreleaser.yaml
+
+  # The dry run only runs when someone remembers to dispatch it, so a typo in its
+  # verification step would otherwise wait for a release, which is the one run
+  # with no way to retry before the tag is out. This executes the same bytes
+  # against a fixture dist, and then proves the check is not vacuous.
+  release-verify:
+    name: Release verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build a release-shaped dist out of stand-in binaries
+        run: bash .github/scripts/release-verify-fixture.sh "$RUNNER_TEMP/release"
+      - name: Copy the verification step out of release.yml
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check pyyaml
+          python3 .github/scripts/extract-release-verify.py "$RUNNER_TEMP/verify-release.sh"
+      - name: It accepts that dist, checksums and all
+        env:
+          RELEASE_TAG: v0.0.1
+        run: |
+          cd "$RUNNER_TEMP/release"
+          bash "$RUNNER_TEMP/verify-release.sh"
+      - name: It rejects a dist with an archive missing
+        env:
+          RELEASE_TAG: v0.0.1
+        run: |
+          cd "$RUNNER_TEMP/release"
+          rm -f dist/bangzi_0.0.1_darwin_arm64.tar.gz
+          if bash "$RUNNER_TEMP/verify-release.sh"; then
+            echo "the verification passed with an archive missing"
+            exit 1
+          fi
+          echo "failed as it should"
