@@ -137,6 +137,17 @@ jobs:
           fi
           echo "failed as it should"
 
+      # The three guards release.yml runs outside this job: the tag guard, the
+      # migration note, and the post-publish verifier. Each has its own test
+      # that stubs git history, docker and gh, so none of them can regress into
+      # only failing on a real tag -- which is the one run with no retry.
+      - name: Test the release scripts
+        run: |
+          set -euo pipefail
+          bash .github/scripts/release-tag-guard.test.sh
+          bash .github/scripts/release-migration-note.test.sh
+          bash .github/scripts/release-verify.test.sh
+
   # The workflows themselves are code: a typo in `needs`, an `inputs` reference
   # on a push event, or a shell slip in a `run:` block otherwise waits for the
   # tag that triggers release.yml. actionlint catches the YAML/expression class
