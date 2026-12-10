@@ -28,11 +28,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { formatInterval, formatUptimeDuration } from "@/lib/format";
-import { routeHref } from "@/lib/router";
+import { RouteLink } from "@/components/route-link";
 import { aggregateStatus, statusRank, type Status } from "@/lib/status";
 import { ROW_ACTION } from "@/lib/styles";
 import type { Monitor, MonitorCard, MonitorKind, MonitorState } from "@/lib/types";
-import { useAsync } from "@/lib/use-async";
+import { useQueryClient } from "@tanstack/react-query";
+import { useDashboardQuery } from "@/lib/queries/dashboard";
+import { invalidateMonitorQueries, useMonitorsQuery } from "@/lib/queries/monitors";
 import { useI18n } from "@/lib/use-i18n";
 import { cn, errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
@@ -56,9 +58,15 @@ function upForSeconds(states: MonitorState[], status: Status, now: number): numb
 
 export function MonitorsPage() {
   const { t } = useI18n();
-  const { data, error, loading, reload } = useAsync(() => Promise.all([api.monitors(), api.dashboard()]), [], {
-    pollMs: POLL_MS,
-  });
+  const queryClient = useQueryClient();
+  const monitors = useMonitorsQuery(POLL_MS);
+  const dashboard = useDashboardQuery(POLL_MS);
+  const monitorList = monitors.data;
+  const error = monitors.error ?? dashboard.error;
+  const reloadBoth = () => {
+    void monitors.refetch();
+    void dashboard.refetch();
+  };
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [kindFilter, setKindFilter] = useState("all");
@@ -84,16 +92,16 @@ export function MonitorsPage() {
   }, []);
 
   const rows = useMemo<Row[]>(() => {
-    const cards = new Map((data?.[1].monitors ?? []).map((card) => [card.id, card]));
+    const cards = new Map((dashboard.data?.monitors ?? []).map((card) => [card.id, card]));
     const now = Date.now();
-    return (data?.[0] ?? [])
+    return (monitors.data ?? [])
       .map((monitor) => {
         const card = cards.get(monitor.id);
         const status = aggregateStatus(card?.states ?? [], card?.uptime24h);
         return { monitor, card, status, upForSec: upForSeconds(card?.states ?? [], status, now) };
       })
       .sort((a, b) => statusRank(a.status) - statusRank(b.status) || a.monitor.name.localeCompare(b.monitor.name));
-  }, [data]);
+  }, [monitors.data, dashboard.data]);
 
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -133,7 +141,7 @@ export function MonitorsPage() {
     setBusyId(monitor.id);
     try {
       await api.setMonitorEnabled(monitor.id, enabled);
-      reload();
+      void invalidateMonitorQueries(queryClient, monitor.id);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
@@ -159,7 +167,7 @@ export function MonitorsPage() {
       await api.deleteMonitor(monitor.id);
       toast(t("monitors.deleted"));
       setDeleting(undefined);
-      reload();
+      void invalidateMonitorQueries(queryClient, monitor.id);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
@@ -185,12 +193,12 @@ export function MonitorsPage() {
         <StatusDot status={status} paused={paused} />
 
         <div className="min-w-0 flex-1">
-          <a
-            href={routeHref({ name: "monitor", id: monitor.id })}
+          <RouteLink
+            route={{ name: "monitor", id: monitor.id }}
             className="block truncate font-medium after:absolute after:inset-0 hover:underline"
           >
             {monitor.name}
-          </a>
+          </RouteLink>
           <p className="truncate text-xs text-muted-foreground">
             <span className={cn(paused && "text-degraded")}>{statusLabel}</span>
             {streak ? <span className="num"> · {streak}</span> : null}
@@ -345,10 +353,10 @@ export function MonitorsPage() {
         </TabsList>
       </Tabs>
 
-      {error ? <ErrorBlock error={error} onRetry={reload} /> : null}
-      {loading && !data ? <LoadingBlock rows={5} /> : null}
+      {error ? <ErrorBlock error={error} onRetry={reloadBoth} /> : null}
+      {monitors.isPending ? <LoadingBlock rows={5} /> : null}
 
-      {data ? (
+      {monitorList ? (
         visible.length === 0 ? (
           <EmptyBlock message={rows.length === 0 ? t("overview.noMonitors") : t("monitors.noMatch")} />
         ) : view === "all" ? (
@@ -378,7 +386,7 @@ export function MonitorsPage() {
       ) : null}
 
       {formOpen ? (
-        <MonitorForm open={formOpen} onOpenChange={setFormOpen} monitor={editing} presetKind={presetKind} onSaved={reload} />
+        <MonitorForm open={formOpen} onOpenChange={setFormOpen} monitor={editing} presetKind={presetKind} onSaved={() => void invalidateMonitorQueries(queryClient, editing?.id)} />
       ) : null}
 
       <AlertDialog open={deleting !== undefined} onOpenChange={(open) => !open && setDeleting(undefined)}>

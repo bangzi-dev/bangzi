@@ -32,7 +32,8 @@ import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { DANGER_ACTION, ROW_ACTION } from "@/lib/styles";
 import type { AnnouncementStyle, PageAnnouncement, PageAnnouncementInput } from "@/lib/types";
-import { useAsync } from "@/lib/use-async";
+import { useQueryClient } from "@tanstack/react-query";
+import { invalidateAnnouncementQueries, useAnnouncementsQuery } from "@/lib/queries/status-pages";
 import { useI18n } from "@/lib/use-i18n";
 import { cn, errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
@@ -53,7 +54,8 @@ function emptyAnnouncement(): PageAnnouncementInput {
 /** The announcements of one page: what an operator writes on it by hand. */
 export function AnnouncementsPanel({ pageId }: { pageId: number }) {
   const { t, locale } = useI18n();
-  const items = useAsync(() => api.announcements(pageId), [pageId]);
+  const queryClient = useQueryClient();
+  const items = useAnnouncementsQuery(pageId);
   const [editing, setEditing] = useState<PageAnnouncement | undefined>(undefined);
   const [formOpen, setFormOpen] = useState(false);
   const [deleting, setDeleting] = useState<PageAnnouncement | undefined>(undefined);
@@ -65,7 +67,7 @@ export function AnnouncementsPanel({ pageId }: { pageId: number }) {
       await api.deleteAnnouncement(pageId, announcement.id);
       toast(t("announcements.deleted"));
       setDeleting(undefined);
-      items.reload();
+      void invalidateAnnouncementQueries(queryClient, pageId);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
@@ -89,8 +91,8 @@ export function AnnouncementsPanel({ pageId }: { pageId: number }) {
         </Button>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {items.error ? <ErrorBlock error={items.error} onRetry={items.reload} /> : null}
-        {items.loading && !items.data ? <LoadingBlock rows={3} /> : null}
+        {items.error ? <ErrorBlock error={items.error} onRetry={() => void items.refetch()} /> : null}
+        {items.isPending ? <LoadingBlock rows={3} /> : null}
         {items.data && items.data.length === 0 ? <EmptyBlock message={t("announcements.empty")} /> : null}
 
         {(items.data ?? []).map((announcement) => (
@@ -141,7 +143,7 @@ export function AnnouncementsPanel({ pageId }: { pageId: number }) {
           announcement={editing}
           onOpenChange={setFormOpen}
           onSaved={() => {
-            items.reload();
+            void invalidateAnnouncementQueries(queryClient, pageId);
             setFormOpen(false);
           }}
         />

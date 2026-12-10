@@ -27,7 +27,8 @@ import type { TranslationKey } from "@/lib/i18n";
 import { classifyMarketError, describeMarketFailure } from "@/lib/market-error";
 import { localizeDocument, pickLocalized } from "@/lib/plugin-i18n";
 import type { MarketEntry, PluginInfo } from "@/lib/types";
-import { useAsync } from "@/lib/use-async";
+import { useQueryClient } from "@tanstack/react-query";
+import { invalidatePluginQueries, useMarketQuery, usePluginQuery, usePluginsQuery } from "@/lib/queries/plugins";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
@@ -89,7 +90,7 @@ function DetailDialog({
 }) {
   const { t, locale } = useI18n();
   const [busy, setBusy] = useState(false);
-  const detail = useAsync(() => (pluginId ? api.plugin(pluginId) : Promise.resolve(undefined)), [pluginId]);
+  const detail = usePluginQuery(pluginId);
 
   const run = async (action: () => Promise<unknown>, successKey: TranslationKey) => {
     setBusy(true);
@@ -97,7 +98,7 @@ function DetailDialog({
       await action();
       toast(t(successKey));
       onChanged();
-      detail.reload();
+      void detail.refetch();
     } catch (cause) {
       reportFailure(t, cause);
     } finally {
@@ -132,7 +133,7 @@ function DetailDialog({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3 overflow-y-auto px-4 py-3 text-xs">
-          {detail.error ? <ErrorBlock error={detail.error} onRetry={detail.reload} /> : null}
+          {detail.error ? <ErrorBlock error={detail.error} onRetry={() => void detail.refetch()} /> : null}
           <div className="grid grid-cols-2 gap-2">
             <span className="text-muted-foreground">{t("plugins.id")}</span>
             <span className="font-mono">{pluginId}</span>
@@ -225,8 +226,9 @@ function DetailDialog({
 
 export function PluginsPage() {
   const { t, locale } = useI18n();
-  const installed = useAsync(() => api.plugins(), []);
-  const market = useAsync(() => api.market(), []);
+  const queryClient = useQueryClient();
+  const installed = usePluginsQuery();
+  const market = useMarketQuery();
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState(ALL_KINDS);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -253,9 +255,9 @@ export function PluginsPage() {
 
   const entryName = (entry: MarketEntry | null) => (entry ? (pickLocalized(entry.i18n, locale).name ?? entry.name) : "");
 
-  const reloadAll = () => {
-    installed.reload();
-    market.reload();
+  const refreshAll = () => {
+    void installed.refetch();
+    void market.refetch();
   };
 
   const install = async (entry: MarketEntry) => {
@@ -268,7 +270,7 @@ export function PluginsPage() {
         }),
       });
       setInstalling(null);
-      reloadAll();
+      void invalidatePluginQueries(queryClient, entry.id);
     } catch (cause) {
       reportFailure(t, cause);
     } finally {
@@ -281,7 +283,7 @@ export function PluginsPage() {
     try {
       await api.upgradePlugin(entry.id);
       toast(t("plugins.upgraded"));
-      reloadAll();
+      void invalidatePluginQueries(queryClient, entry.id);
     } catch (cause) {
       reportFailure(t, cause);
     } finally {
@@ -295,7 +297,7 @@ export function PluginsPage() {
       await api.uninstallPlugin(plugin.id);
       toast(t("plugins.uninstalled"));
       setUninstalling(null);
-      reloadAll();
+      void invalidatePluginQueries(queryClient, plugin.id);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
@@ -307,7 +309,7 @@ export function PluginsPage() {
     setBusy(true);
     try {
       await api.setPluginEnabled(plugin.id, enabled);
-      installed.reload();
+      void invalidatePluginQueries(queryClient, plugin.id);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
@@ -322,7 +324,7 @@ export function PluginsPage() {
       <PageHeader
         title={t("plugins.title")}
         description={t("plugins.subtitle")}
-        actions={<RefreshButton onRefresh={reloadAll} busy={installed.reloading || market.reloading} />}
+        actions={<RefreshButton onRefresh={refreshAll} busy={installed.isFetching || market.isFetching} />}
       />
 
       <Tabs defaultValue="installed">
@@ -332,8 +334,8 @@ export function PluginsPage() {
         </TabsList>
 
         <TabsContent value="installed" className="mt-3 space-y-3">
-          {installed.error ? <ErrorBlock error={installed.error} onRetry={installed.reload} /> : null}
-          {installed.loading && !installed.data ? <LoadingBlock rows={3} /> : null}
+          {installed.error ? <ErrorBlock error={installed.error} onRetry={() => void installed.refetch()} /> : null}
+          {installed.isPending ? <LoadingBlock rows={3} /> : null}
           {installed.data ? (
             plugins.length === 0 ? (
               <EmptyBlock message={t("plugins.noInstalled")} />
@@ -443,8 +445,8 @@ export function PluginsPage() {
             </Select>
           </div>
 
-          {market.error ? <MarketError error={market.error} onRetry={market.reload} /> : null}
-          {market.loading && !market.data ? <LoadingBlock rows={4} /> : null}
+          {market.error ? <MarketError error={market.error} onRetry={() => void market.refetch()} /> : null}
+          {market.isPending ? <LoadingBlock rows={4} /> : null}
           {!market.error && market.data ? (
             entries.length === 0 ? (
               <EmptyBlock message={t("plugins.noMarket")} />
@@ -550,7 +552,7 @@ export function PluginsPage() {
             setDetailId(null);
             setDetailEntry(null);
           }}
-          onChanged={reloadAll}
+          onChanged={() => void invalidatePluginQueries(queryClient)}
         />
       ) : null}
 

@@ -32,18 +32,21 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import { navigate, routeHref } from "@/lib/router";
+import { navigate } from "@/lib/router";
+import { RouteLink } from "@/components/route-link";
 import { emptyStatusPageInput, monitorCount, slugFromName } from "@/lib/status-page";
 import { ROW_ACTION } from "@/lib/styles";
 import type { StatusPage } from "@/lib/types";
-import { useAsync } from "@/lib/use-async";
+import { useQueryClient } from "@tanstack/react-query";
+import { invalidateStatusPagesQueries, useStatusPagesQuery } from "@/lib/queries/status-pages";
 import { useI18n } from "@/lib/use-i18n";
 import { cn, errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
 
 export function StatusPagesPage() {
   const { t } = useI18n();
-  const pages = useAsync(() => api.statusPages(), []);
+  const queryClient = useQueryClient();
+  const pages = useStatusPagesQuery();
   const [createOpen, setCreateOpen] = useState(false);
   const [deleting, setDeleting] = useState<StatusPage | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -54,7 +57,7 @@ export function StatusPagesPage() {
       await api.deleteStatusPage(page.id);
       toast(t("statusPages.deleted"));
       setDeleting(undefined);
-      pages.reload();
+      void invalidateStatusPagesQueries(queryClient);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
@@ -69,7 +72,7 @@ export function StatusPagesPage() {
         description={t("statusPages.subtitle")}
         actions={
           <>
-            <RefreshButton onRefresh={pages.reload} busy={pages.reloading} />
+            <RefreshButton onRefresh={() => void pages.refetch()} busy={pages.isFetching} />
             <Button onClick={() => setCreateOpen(true)}>
               <Plus />
               {t("statusPages.new")}
@@ -78,8 +81,8 @@ export function StatusPagesPage() {
         }
       />
 
-      {pages.error ? <ErrorBlock error={pages.error} onRetry={pages.reload} /> : null}
-      {pages.loading && !pages.data ? <LoadingBlock rows={4} /> : null}
+      {pages.error ? <ErrorBlock error={pages.error} onRetry={() => void pages.refetch()} /> : null}
+      {pages.isPending ? <LoadingBlock rows={4} /> : null}
 
       {pages.data ? (
         pages.data.length === 0 ? (
@@ -89,12 +92,12 @@ export function StatusPagesPage() {
             {pages.data.map((page) => (
               <div key={page.id} className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40">
                 <div className="min-w-0 flex-1">
-                  <a
-                    href={routeHref({ name: "status-page", id: page.id })}
+                  <RouteLink
+                    route={{ name: "status-page", id: page.id }}
                     className="block truncate font-medium after:absolute after:inset-0 hover:underline"
                   >
                     {page.title}
-                  </a>
+                  </RouteLink>
                   <p className="truncate text-xs text-muted-foreground">
                     <span className="font-mono">{page.url}</span>
                     <span className="num">

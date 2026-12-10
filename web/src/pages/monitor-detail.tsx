@@ -14,23 +14,31 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { EMPTY, formatDateTime, formatDuration, formatInterval, formatLatency, formatPercent, formatRelativeTime, formatTime } from "@/lib/format";
-import { routeHref } from "@/lib/router";
+import { RouteLink } from "@/components/route-link";
 import { aggregateStatus, type Status } from "@/lib/status";
 import type { AvailabilityRow, CheckPhases, MonitorState, TimeRange } from "@/lib/types";
-import { useAsync } from "@/lib/use-async";
 import { useI18n } from "@/lib/use-i18n";
-import { useTick } from "@/lib/use-tick";
+import { useQueryClient } from "@tanstack/react-query";
+import { useDashboardQuery } from "@/lib/queries/dashboard";
+import {
+  invalidateMonitorQueries,
+  useMonitorAvailabilityQuery,
+  useMonitorIncidentsQuery,
+  useMonitorQuery,
+  useMonitorResultsQuery,
+} from "@/lib/queries/monitors";
+import { useProbesQuery } from "@/lib/queries/settings";
 import { cn, errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
 
 const POLL_MS = 20000;
 // Radix Select reserves the empty string, so "no filter" needs its own sentinel value.
 const ALL_LOCATIONS = "all";
-const RANGES: Record<TimeRange, { seconds: number; label: "hour" | "day" | "week" | "month" }> = {
-  "1h": { seconds: 3600, label: "hour" },
-  "24h": { seconds: 86400, label: "day" },
-  "7d": { seconds: 604800, label: "week" },
-  "30d": { seconds: 2592000, label: "month" },
+const RANGE_LABELS: Record<TimeRange, "hour" | "day" | "week" | "month"> = {
+  "1h": "hour",
+  "24h": "day",
+  "7d": "week",
+  "30d": "month",
 };
 const RANGE_KEYS: TimeRange[] = ["1h", "24h", "7d", "30d"];
 
@@ -105,33 +113,29 @@ export function MonitorDetailPage({ id }: { id: number }) {
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [appliedRange, setAppliedRange] = useState<{ from?: string; to?: string }>({});
-  const [tick] = useTick(POLL_MS);
   const [formOpen, setFormOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const incidentsRef = useRef<HTMLDivElement>(null);
 
   const selectedProbe = probeId === ALL_LOCATIONS ? undefined : probeId;
 
-  const timeWindow = useMemo(() => {
-    const to = new Date();
-    const from = new Date(to.getTime() - RANGES[range].seconds * 1000);
-    return { from: from.toISOString(), to: to.toISOString() };
-  }, [range, tick]);
+  const queryClient = useQueryClient();
+  const monitorQuery = useMonitorQuery(id);
+  const dashboard = useDashboardQuery();
+  const probesQuery = useProbesQuery();
+  const results = useMonitorResultsQuery(id, selectedProbe, range, POLL_MS);
+  const incidents = useMonitorIncidentsQuery(id);
+  const availability = useMonitorAvailabilityQuery(id, selectedProbe, appliedRange, POLL_MS);
+  const detailError = monitorQuery.error ?? dashboard.error ?? probesQuery.error;
+  const refetchDetail = () => {
+    void monitorQuery.refetch();
+    void dashboard.refetch();
+    void probesQuery.refetch();
+  };
 
-  const detail = useAsync(() => Promise.all([api.monitor(id), api.dashboard(), api.probes()]), [id]);
-  const results = useAsync(
-    () => api.results(id, { probeId: selectedProbe, from: timeWindow.from, to: timeWindow.to, limit: 500 }),
-    [id, probeId, timeWindow.from, timeWindow.to],
-  );
-  const incidents = useAsync(() => api.monitorIncidents(id, 50), [id]);
-  const availability = useAsync(
-    () => api.availability(id, { probeId: selectedProbe, from: appliedRange.from, to: appliedRange.to }),
-    [id, probeId, appliedRange.from, appliedRange.to, tick],
-  );
-
-  const monitor = detail.data?.[0];
-  const card = detail.data?.[1].monitors.find((item) => item.id === id);
-  const probes = detail.data?.[2] ?? [];
+  const monitor = monitorQuery.data;
+  const card = dashboard.data?.monitors.find((item) => item.id === id);
+  const probes = probesQuery.data ?? [];
   const status = aggregateStatus(card?.states ?? [], card?.uptime24h);
   const states = card?.states ?? [];
   const now = Date.now();
@@ -192,7 +196,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
     setBusy(true);
     try {
       await api.setMonitorEnabled(id, enabled);
-      detail.reload();
+      void invalidateMonitorQueries(queryClient, id);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
@@ -213,9 +217,9 @@ export function MonitorDetailPage({ id }: { id: number }) {
   return (
     <>
       <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <a href={routeHref({ name: "monitors" })} className="transition-colors hover:text-foreground">
+        <RouteLink route={{ name: "monitors" }} className="transition-colors hover:text-foreground">
           {t("monitors.title")}
-        </a>
+        </RouteLink>
         <ChevronRight className="size-3.5" />
         <span className="truncate text-foreground">{monitor?.name ?? t("monitors.details")}</span>
       </nav>
@@ -258,8 +262,8 @@ export function MonitorDetailPage({ id }: { id: number }) {
         ) : null}
       </div>
 
-      {detail.error ? <ErrorBlock error={detail.error} onRetry={detail.reload} /> : null}
-      {detail.loading && !detail.data ? <LoadingBlock rows={4} /> : null}
+      {detailError ? <ErrorBlock error={detailError} onRetry={refetchDetail} /> : null}
+      {monitorQuery.isPending ? <LoadingBlock rows={4} /> : null}
 
       {monitor ? (
         <>
@@ -292,14 +296,14 @@ export function MonitorDetailPage({ id }: { id: number }) {
                   <TabsList>
                     {RANGE_KEYS.map((key) => (
                       <TabsTrigger key={key} value={key}>
-                        {t(`monitors.range.${RANGES[key].label}`)}
+                        {t(`monitors.range.${RANGE_LABELS[key]}`)}
                       </TabsTrigger>
                     ))}
                   </TabsList>
                 </Tabs>
               </div>
 
-              {results.error ? <ErrorBlock error={results.error} onRetry={results.reload} /> : null}
+              {results.error ? <ErrorBlock error={results.error} onRetry={() => void results.refetch()} /> : null}
 
               {points.length === 0 ? (
                 <EmptyBlock message={t("monitors.noResults")} />
@@ -342,7 +346,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
             </CardHeader>
             {availability.error ? (
               <CardContent className="py-5">
-                <ErrorBlock error={availability.error} onRetry={availability.reload} />
+                <ErrorBlock error={availability.error} onRetry={() => void availability.refetch()} />
               </CardContent>
             ) : (
               <>
@@ -441,7 +445,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
               </CardHeader>
               {incidents.error ? (
                 <CardContent className="py-5">
-                  <ErrorBlock error={incidents.error} onRetry={incidents.reload} />
+                  <ErrorBlock error={incidents.error} onRetry={() => void incidents.refetch()} />
                 </CardContent>
               ) : (incidents.data ?? []).length === 0 ? (
                 <CardContent className="py-5">
@@ -483,7 +487,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
       ) : null}
 
       {formOpen && monitor ? (
-        <MonitorForm open={formOpen} onOpenChange={setFormOpen} monitor={monitor} onSaved={detail.reload} />
+        <MonitorForm open={formOpen} onOpenChange={setFormOpen} monitor={monitor} onSaved={() => void invalidateMonitorQueries(queryClient, id)} />
       ) : null}
     </>
   );
