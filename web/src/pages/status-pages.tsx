@@ -1,19 +1,12 @@
 import { ExternalLink, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Panel } from "@/components/panel";
+import { Chip } from "@/components/chip";
+import { DiscardChangesDialog, useDirtyClose } from "@/components/dirty-close-dialog";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -29,7 +22,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError as FieldErrorMessage, FieldLabel } from "@/components/ui/field";
+import { isSlug } from "@/lib/form-validation";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { navigate } from "@/lib/router";
@@ -39,6 +33,7 @@ import { ROW_ACTION } from "@/lib/styles";
 import type { StatusPage } from "@/lib/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateStatusPagesQueries, useStatusPagesQuery } from "@/lib/queries/status-pages";
+import { useSettingsQuery } from "@/lib/queries/settings";
 import { useI18n } from "@/lib/use-i18n";
 import { cn, errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
@@ -47,6 +42,8 @@ export function StatusPagesPage() {
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const pages = useStatusPagesQuery();
+  const settings = useSettingsQuery();
+  const entrySlug = settings.data?.entryPageSlug ?? "";
   const [createOpen, setCreateOpen] = useState(false);
   const [deleting, setDeleting] = useState<StatusPage | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -86,7 +83,15 @@ export function StatusPagesPage() {
 
       {pages.data ? (
         pages.data.length === 0 ? (
-          <EmptyBlock message={t("statusPages.empty")} />
+          <EmptyBlock
+            message={t("statusPages.empty")}
+            action={
+              <Button size="sm" onClick={() => setCreateOpen(true)}>
+                <Plus />
+                {t("statusPages.new")}
+              </Button>
+            }
+          />
         ) : (
           <Panel className="divide-y divide-border/60 py-0">
             {pages.data.map((page) => (
@@ -113,6 +118,9 @@ export function StatusPagesPage() {
                   </p>
                 </div>
 
+                {entrySlug && page.slug === entrySlug ? (
+                  <Chip variant="brand">{t("statusPages.entryPage")}</Chip>
+                ) : null}
                 <Badge
                   variant={page.published ? "default" : "outline"}
                   className={cn(!page.published && "text-muted-foreground")}
@@ -165,22 +173,16 @@ export function StatusPagesPage() {
         />
       ) : null}
 
-      <AlertDialog open={deleting !== undefined} onOpenChange={(open) => !open && setDeleting(undefined)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("statusPages.deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("statusPages.deleteConfirm", { name: deleting?.title ?? "" })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={busy} onClick={() => deleting && void remove(deleting)}>
-              {t("action.delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmActionDialog
+        open={deleting !== undefined}
+        onCancel={() => setDeleting(undefined)}
+        title={t("statusPages.deleteTitle")}
+        description={`${t("statusPages.deleteConfirm", { name: deleting?.title ?? "" })}${deleting && entrySlug && deleting.slug === entrySlug ? ` ${t("statusPages.deleteEntryWarning")}` : ""}`}
+        confirmLabel={t("action.delete")}
+        destructive
+        busy={busy}
+        onConfirm={() => deleting && void remove(deleting)}
+      />
     </>
   );
 }
@@ -197,9 +199,14 @@ function CreateStatusPageDialog({
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
   const [busy, setBusy] = useState(false);
+  const dirtyClose = useDirtyClose(name !== "" || slug !== "", () => onOpenChange(false));
+  const requestClose = () => {
+    if (!busy) dirtyClose.requestClose();
+  };
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
+    if (!isSlug(slug.trim())) return;
     setBusy(true);
     try {
       const input = emptyStatusPageInput();
@@ -215,50 +222,72 @@ function CreateStatusPageDialog({
   };
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("statusPages.createTitle")}</DialogTitle>
-          <DialogDescription>{t("statusPages.createDescription")}</DialogDescription>
-        </DialogHeader>
-        <form className="flex flex-col gap-3" onSubmit={create}>
-          <Field>
-            <FieldLabel htmlFor="page-name">{t("statusPages.name")}</FieldLabel>
-            <Input
-              id="page-name"
-              value={name}
-              autoFocus
-              required
-              onChange={(event) => {
-                setName(event.target.value);
-                if (!slugTouched) setSlug(slugFromName(event.target.value));
-              }}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="page-slug">{t("statusPages.slug")}</FieldLabel>
-            <Input
-              id="page-slug"
-              className="font-mono"
-              value={slug}
-              required
-              onChange={(event) => {
-                setSlugTouched(true);
-                setSlug(event.target.value);
-              }}
-            />
-            <FieldDescription>{t("statusPages.slugHint", { slug: slug || "example" })}</FieldDescription>
-          </Field>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              {t("action.cancel")}
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {t("action.create")}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <>
+      <Dialog
+        open
+        onOpenChange={(next) => {
+          if (!next) requestClose();
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("statusPages.createTitle")}</DialogTitle>
+            <DialogDescription>{t("statusPages.createDescription")}</DialogDescription>
+          </DialogHeader>
+          <form className="flex flex-col gap-3" onSubmit={create}>
+            <Field>
+              <FieldLabel htmlFor="page-name" required>
+                {t("statusPages.name")}
+              </FieldLabel>
+              <Input
+                id="page-name"
+                placeholder={t("statusPages.namePlaceholder")}
+                value={name}
+                autoFocus
+                required
+                onChange={(event) => {
+                  setName(event.target.value);
+                  if (!slugTouched) setSlug(slugFromName(event.target.value));
+                }}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="page-slug" required>
+                {t("statusPages.slug")}
+              </FieldLabel>
+              <Input
+                id="page-slug"
+                className="font-mono"
+                aria-invalid={(slug !== "" && !isSlug(slug)) || undefined}
+                value={slug}
+                required
+                onChange={(event) => {
+                  setSlugTouched(true);
+                  setSlug(event.target.value);
+                }}
+              />
+              {slug !== "" && !isSlug(slug) ? (
+                <FieldErrorMessage>{t("statusPages.slugInvalid")}</FieldErrorMessage>
+              ) : (
+                <FieldDescription>{t("statusPages.slugHint", { slug: slug || "example" })}</FieldDescription>
+              )}
+            </Field>
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={busy} onClick={requestClose}>
+                {t("action.cancel")}
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {t("action.create")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <DiscardChangesDialog
+        open={dirtyClose.confirmOpen}
+        onConfirm={dirtyClose.confirmDiscard}
+        onCancel={dirtyClose.cancelDiscard}
+      />
+    </>
   );
 }

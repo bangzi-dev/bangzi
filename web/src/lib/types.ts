@@ -167,6 +167,8 @@ export type MarketEntry = {
   kind: string;
   hostApiVersion: string;
   homepage?: string;
+  /** Network hosts the index declares the manifest will request, when it declares any. */
+  permissions?: string[];
   // The index's table for a plugin nobody has installed yet, so there is no
   // manifest to read it from.
   i18n?: PluginI18n;

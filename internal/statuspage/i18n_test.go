@@ -73,7 +73,7 @@ func TestCatalogCoversEveryTemplateString(t *testing.T) {
 	}
 	// The status words are reached through statusKey, so they are in the
 	// catalog without appearing as literals.
-	for _, key := range []string{"statusUp", "statusDown", "statusPending", "statusMaintenance", "statusPaused"} {
+	for _, key := range []string{"statusUp", "statusDown", "statusDegraded", "statusPending", "statusMaintenance", "statusPaused"} {
 		used[key] = true
 	}
 

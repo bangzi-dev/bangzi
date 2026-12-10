@@ -1,9 +1,11 @@
+import { Check, Eye, EyeOff } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { BrandMark } from "@/components/brand";
 import { BuildBadge } from "@/components/build-badge";
+import { ProjectLinks } from "@/components/project-links";
 import { ErrorBlock } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
+import { Field, FieldLabel, FieldDescription, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import type { BuildInfo } from "@/lib/types";
@@ -24,6 +26,8 @@ export function LoginPage({
   const [password, setPassword] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const passwordLongEnough = password.length >= 8;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -62,30 +66,61 @@ export function LoginPage({
         <form className="mt-6 flex flex-col gap-4" onSubmit={submit}>
           {error ? <ErrorBlock error={errorMessage(error)} /> : null}
           <Field>
-            <FieldLabel htmlFor="username">{t("login.username")}</FieldLabel>
+            <FieldLabel htmlFor="username" required>
+              {t("login.username")}
+            </FieldLabel>
             <Input
               id="username"
               name="username"
               autoComplete="username"
+              placeholder={t("login.usernamePlaceholder")}
               value={username}
               onChange={(event) => setUsername(event.target.value)}
               required
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="password">{t("login.password")}</FieldLabel>
-            <Input
-              id="password"
-              name="password"
-              type="password"
-              autoComplete={setupRequired ? "new-password" : "current-password"}
-              minLength={setupRequired ? 8 : undefined}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-            />
+            <FieldLabel htmlFor="password" required>
+              {t("login.password")}
+            </FieldLabel>
+            <div className="relative">
+              <Input
+                id="password"
+                name="password"
+                className="pr-10"
+                type={showPassword ? "text" : "password"}
+                autoComplete={setupRequired ? "new-password" : "current-password"}
+                minLength={setupRequired ? 8 : undefined}
+                aria-invalid={setupRequired && password !== "" && !passwordLongEnough}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="absolute top-1/2 right-1 -translate-y-1/2"
+                aria-label={showPassword ? t("login.hidePassword") : t("login.showPassword")}
+                onClick={() => setShowPassword((current) => !current)}
+              >
+                {showPassword ? <EyeOff /> : <Eye />}
+              </Button>
+            </div>
 
-            {setupRequired ? <FieldDescription>{t("login.passwordHint")}</FieldDescription> : null}
+            {setupRequired ? (
+              <>
+                <FieldDescription>
+                  <span className={passwordLongEnough ? "text-up" : undefined}>
+                    {passwordLongEnough ? <Check className="mr-1 inline size-3.5" /> : null}
+                    {t("login.passwordRuleLength")}
+                  </span>
+                </FieldDescription>
+                {password !== "" && !passwordLongEnough ? (
+                  <FieldError>{t("login.passwordRuleLength")}</FieldError>
+                ) : null}
+              </>
+            ) : null}
           </Field>
           <Button type="submit" size="lg" className="mt-1 w-full" disabled={submitting}>
             {setupRequired ? t("login.createAdmin") : t("login.submit")}
@@ -94,8 +129,9 @@ export function LoginPage({
 
         {/* Before signing in is exactly when someone asks which version this
             is, and the commit hash has to be reachable from there too. */}
-        <div className="mt-5 flex justify-center text-[11px]">
+        <div className="mt-5 flex flex-col items-center justify-center gap-2 text-[11px]">
           <BuildBadge build={build} />
+          <ProjectLinks />
         </div>
       </div>
     </div>

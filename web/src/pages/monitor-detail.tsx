@@ -1,5 +1,5 @@
-import { ChevronRight, Pause, Pencil, Play, Send, ShieldAlert } from "lucide-react";
-import { Area, AreaChart, CartesianGrid, XAxis } from "recharts";
+import { ChevronRight, MoreHorizontal, Pause, Pencil, Play, Send, ShieldAlert } from "lucide-react";
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { useMemo, useRef, useState } from "react";
 import { MonitorForm } from "@/components/monitor-form";
 import { Panel } from "@/components/panel";
@@ -7,7 +7,16 @@ import { EmptyBlock, ErrorBlock, LoadingBlock } from "@/components/states";
 import { StatusBadge, StatusDot } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
+import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
+import { Chip } from "@/components/chip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { FieldError as FieldErrorMessage } from "@/components/ui/field";
+import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -24,13 +33,16 @@ import {
   formatTime,
 } from "@/lib/format";
 import { RouteLink } from "@/components/route-link";
-import { aggregateStatus, type Status } from "@/lib/status";
-import type { AvailabilityRow, CheckPhases, MonitorState, TimeRange } from "@/lib/types";
+import { aggregateStatus, upForSeconds } from "@/lib/status";
+import { monitorKindLabel } from "@/lib/kind-label";
+import { KindIcon } from "@/components/kind-icon";
+import type { AvailabilityRow, CheckPhases, TimeRange } from "@/lib/types";
 import { useI18n } from "@/lib/use-i18n";
 import { useQueryClient } from "@tanstack/react-query";
 import { useDashboardQuery } from "@/lib/queries/dashboard";
 import {
   invalidateMonitorQueries,
+  MONITOR_POLL_MS,
   useMonitorAvailabilityQuery,
   useMonitorIncidentsQuery,
   useMonitorQuery,
@@ -40,7 +52,6 @@ import { useProbesQuery } from "@/lib/queries/settings";
 import { cn, errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
 
-const POLL_MS = 20000;
 // Radix Select reserves the empty string, so "no filter" needs its own sentinel value.
 const ALL_LOCATIONS = "all";
 const RANGE_LABELS: Record<TimeRange, "hour" | "day" | "week" | "month"> = {
@@ -97,24 +108,15 @@ function ResponseTooltip({
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, numeric = false }: { label: string; value: string; numeric?: boolean }) {
   return (
     <Panel className="gap-2 p-5">
       <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="num text-2xl font-semibold tracking-tight">{value}</span>
+      <span className={numeric ? "stat-num text-2xl font-semibold" : "num text-2xl font-semibold tracking-tight"}>
+        {value}
+      </span>
     </Panel>
   );
-}
-
-// The streak is only meaningful while every location is up, and it is as long
-// as the location that came back last.
-function upForSeconds(states: MonitorState[], status: Status, now: number): number | undefined {
-  if (status !== "up" || states.length === 0) return undefined;
-  const since = states.map((state) => state.upSince);
-  if (since.some((value) => value === undefined)) return undefined;
-  const latest = Math.max(...since.map((value) => Date.parse(value as string)));
-  if (Number.isNaN(latest)) return undefined;
-  return (now - latest) / 1000;
 }
 
 function dayStart(value: string, addDay: boolean): string | undefined {
@@ -133,7 +135,11 @@ export function MonitorDetailPage({ id }: { id: number }) {
   const [customTo, setCustomTo] = useState("");
   const [appliedRange, setAppliedRange] = useState<{ from?: string; to?: string }>({});
   const [formOpen, setFormOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [testBusy, setTestBusy] = useState(false);
+  const [toggleBusy, setToggleBusy] = useState(false);
+  const [rangeError, setRangeError] = useState(false);
+  const [onlyOpen, setOnlyOpen] = useState(false);
+  const [incidentLimit, setIncidentLimit] = useState(20);
   const incidentsRef = useRef<HTMLDivElement>(null);
 
   const selectedProbe = probeId === ALL_LOCATIONS ? undefined : probeId;
@@ -142,9 +148,9 @@ export function MonitorDetailPage({ id }: { id: number }) {
   const monitorQuery = useMonitorQuery(id);
   const dashboard = useDashboardQuery();
   const probesQuery = useProbesQuery();
-  const results = useMonitorResultsQuery(id, selectedProbe, range, POLL_MS);
+  const results = useMonitorResultsQuery(id, selectedProbe, range, MONITOR_POLL_MS);
   const incidents = useMonitorIncidentsQuery(id);
-  const availability = useMonitorAvailabilityQuery(id, selectedProbe, appliedRange, POLL_MS);
+  const availability = useMonitorAvailabilityQuery(id, selectedProbe, appliedRange, MONITOR_POLL_MS);
   const detailError = monitorQuery.error ?? dashboard.error ?? probesQuery.error;
   const refetchDetail = () => {
     void monitorQuery.refetch();
@@ -199,7 +205,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
   const allTime = rows.find((row) => row.key === "all");
 
   const sendTestAlert = async () => {
-    setBusy(true);
+    setTestBusy(true);
     try {
       const result = await api.testMonitorAlert(id);
       if (result.ok) toast(result.message);
@@ -207,19 +213,20 @@ export function MonitorDetailPage({ id }: { id: number }) {
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
-      setBusy(false);
+      setTestBusy(false);
     }
   };
 
   const toggleEnabled = async (enabled: boolean) => {
-    setBusy(true);
+    setToggleBusy(true);
     try {
       await api.setMonitorEnabled(id, enabled);
+      toast(enabled ? t("monitors.resumedToast") : t("monitors.pausedToast"));
       void invalidateMonitorQueries(queryClient, id);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
-      setBusy(false);
+      setToggleBusy(false);
     }
   };
 
@@ -227,11 +234,18 @@ export function MonitorDetailPage({ id }: { id: number }) {
     const from = dayStart(customFrom, false);
     const to = dayStart(customTo, true);
     if (!from || !to || from >= to) {
-      toast.error(t("monitors.invalidRange"));
+      setRangeError(true);
       return;
     }
+    setRangeError(false);
     setAppliedRange({ from, to });
   };
+
+  const allIncidents = incidents.data ?? [];
+  const visibleIncidents = (onlyOpen ? allIncidents.filter((incident) => !incident.resolvedAt) : allIncidents).slice(
+    0,
+    incidentLimit,
+  );
 
   return (
     <>
@@ -254,33 +268,62 @@ export function MonitorDetailPage({ id }: { id: number }) {
                   {monitor.enabled ? t(`status.${status}`) : t("monitors.paused")}
                 </span>
                 <span> · {t("monitors.checkedEvery", { interval: formatInterval(monitor.intervalSec) })}</span>
+                <span>
+                  {" "}
+                  · <KindIcon kind={monitor.kind} className="mb-0.5 inline" /> {monitorKindLabel(t, monitor.kind)}
+                </span>
+              </p>
+            ) : null}
+            {monitor?.target ? (
+              <p className="truncate font-mono text-xs text-muted-foreground" title={monitor.target}>
+                {monitor.target}
+              </p>
+            ) : null}
+            {monitor && monitor.tags.length > 0 ? (
+              <p className="flex flex-wrap gap-1">
+                {monitor.tags.map((tag) => (
+                  <Chip key={tag}>{tag}</Chip>
+                ))}
               </p>
             ) : null}
           </div>
         </div>
 
         {monitor ? (
-          <div className="flex flex-wrap items-center gap-1">
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void sendTestAlert()}>
-              <Send />
-              {t("monitors.sendTestAlert")}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button size="sm" onClick={() => setFormOpen(true)}>
+              <Pencil />
+              {t("monitors.configure")}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={toggleBusy}
+              onClick={() => void toggleEnabled(!monitor.enabled)}
+            >
+              {monitor.enabled ? <Pause /> : <Play />}
+              {monitor.enabled ? t("monitors.pause") : t("monitors.resume")}
             </Button>
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => incidentsRef.current?.scrollIntoView({ behavior: "smooth" })}
+              onClick={() => incidentsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
             >
               <ShieldAlert />
               {t("monitors.incidents")}
             </Button>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void toggleEnabled(!monitor.enabled)}>
-              {monitor.enabled ? <Pause /> : <Play />}
-              {monitor.enabled ? t("monitors.pause") : t("monitors.resume")}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setFormOpen(true)}>
-              <Pencil />
-              {t("monitors.configure")}
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="ghost" size="sm" aria-label={t("monitors.moreActions")} />}>
+                <MoreHorizontal />
+                {t("monitors.moreActions")}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem disabled={testBusy} onSelect={() => void sendTestAlert()}>
+                  <Send />
+                  {t("monitors.sendTestAlert")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         ) : null}
       </div>
@@ -296,7 +339,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
               value={upForSec === undefined ? EMPTY : formatDuration(upForSec, locale)}
             />
             <Stat label={t("monitors.lastCheckedAt")} value={formatRelativeTime(lastCheckAt, now, locale)} />
-            <Stat label={t("monitors.incidents")} value={allTime ? String(allTime.incidents) : EMPTY} />
+            <Stat label={t("monitors.incidents")} value={allTime ? String(allTime.incidents) : EMPTY} numeric />
           </div>
 
           <Panel>
@@ -305,19 +348,24 @@ export function MonitorDetailPage({ id }: { id: number }) {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <Select value={probeId} onValueChange={(value) => value && setProbeId(value)}>
-                  <SelectTrigger className="w-48" aria-label={t("monitors.location")}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL_LOCATIONS}>{t("monitors.allLocations")}</SelectItem>
-                    {probeOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="flex items-center gap-2">
+                  <label htmlFor="detail-probe" className="text-xs text-muted-foreground">
+                    {t("monitors.location")}
+                  </label>
+                  <Select value={probeId} onValueChange={(value) => value && setProbeId(value)}>
+                    <SelectTrigger id="detail-probe" className="w-48" aria-label={t("monitors.location")}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL_LOCATIONS}>{t("monitors.allLocations")}</SelectItem>
+                      {probeOptions.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
                 <Tabs value={range} onValueChange={(value) => setRange(value as TimeRange)}>
                   <TabsList>
                     {RANGE_KEYS.map((key) => (
@@ -331,8 +379,12 @@ export function MonitorDetailPage({ id }: { id: number }) {
 
               {results.error ? <ErrorBlock error={results.error} onRetry={() => void results.refetch()} /> : null}
 
-              {points.length === 0 ? (
-                <EmptyBlock message={t("monitors.noResults")} />
+              {results.isPending ? (
+                <LoadingBlock rows={2} />
+              ) : points.length === 0 ? (
+                <EmptyBlock
+                  message={(results.data ?? []).length > 0 ? t("monitors.noLatencyData") : t("monitors.noResults")}
+                />
               ) : (
                 <ChartContainer config={chartConfig} className="aspect-auto h-[250px] w-full">
                   <AreaChart data={points} margin={{ left: 12, right: 12 }}>
@@ -349,7 +401,18 @@ export function MonitorDetailPage({ id }: { id: number }) {
                       axisLine={false}
                       tickMargin={8}
                       minTickGap={32}
-                      tickFormatter={(value: number) => formatTime(new Date(value).toISOString(), locale)}
+                      tickFormatter={(value: number) =>
+                        range === "7d" || range === "30d"
+                          ? new Date(value).toLocaleDateString(locale, { month: "short", day: "numeric" })
+                          : formatTime(new Date(value).toISOString(), locale)
+                      }
+                    />
+                    <YAxis
+                      width={44}
+                      tickLine={false}
+                      axisLine={false}
+                      tickMargin={4}
+                      tickFormatter={(value: number) => formatLatency(value)}
                     />
                     <ChartTooltip cursor={false} content={<ResponseTooltip />} />
                     <Area
@@ -359,7 +422,6 @@ export function MonitorDetailPage({ id }: { id: number }) {
                       stroke="var(--color-latencyMs)"
                       isAnimationActive={false}
                     />
-                    <ChartLegend content={<ChartLegendContent />} />
                   </AreaChart>
                 </ChartContainer>
               )}
@@ -374,6 +436,10 @@ export function MonitorDetailPage({ id }: { id: number }) {
               <CardContent className="py-5">
                 <ErrorBlock error={availability.error} onRetry={() => void availability.refetch()} />
               </CardContent>
+            ) : availability.isPending ? (
+              <div className="p-5">
+                <LoadingBlock rows={4} variant="table" />
+              </div>
             ) : (
               <>
                 <Table>
@@ -391,7 +457,11 @@ export function MonitorDetailPage({ id }: { id: number }) {
                     {rows.map((row) => (
                       <TableRow key={row.key}>
                         <TableCell>
-                          {row.key === "custom" ? `${customFrom} – ${customTo}` : t(`monitors.period.${row.key}`)}
+                          {row.key === "custom"
+                            ? appliedRange.from && appliedRange.to
+                              ? `${formatDateTime(appliedRange.from, locale)} – ${formatDateTime(appliedRange.to, locale)}`
+                              : `${customFrom} – ${customTo}`
+                            : t(`monitors.period.${row.key}`)}
                         </TableCell>
                         <TableCell className="num">
                           {row.total === 0 ? EMPTY : formatPercent(row.availability, 4, locale)}
@@ -415,20 +485,26 @@ export function MonitorDetailPage({ id }: { id: number }) {
                   </TableBody>
                 </Table>
                 <CardFooter className="flex-wrap gap-2">
-                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <label htmlFor="custom-from" className="flex items-center gap-2 text-xs text-muted-foreground">
                     {t("monitors.from")}
                     <Input
+                      id="custom-from"
                       type="date"
                       className="w-40"
+                      max={customTo || undefined}
+                      aria-invalid={rangeError || undefined}
                       value={customFrom}
                       onChange={(event) => setCustomFrom(event.target.value)}
                     />
                   </label>
-                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <label htmlFor="custom-to" className="flex items-center gap-2 text-xs text-muted-foreground">
                     {t("monitors.to")}
                     <Input
+                      id="custom-to"
                       type="date"
                       className="w-40"
+                      min={customFrom || undefined}
+                      aria-invalid={rangeError || undefined}
                       value={customTo}
                       onChange={(event) => setCustomTo(event.target.value)}
                     />
@@ -436,6 +512,20 @@ export function MonitorDetailPage({ id }: { id: number }) {
                   <Button variant="outline" size="sm" onClick={calculate}>
                     {t("monitors.calculate")}
                   </Button>
+                  {appliedRange.from ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setAppliedRange({});
+                        setCustomFrom("");
+                        setCustomTo("");
+                      }}
+                    >
+                      {t("monitors.customClear")}
+                    </Button>
+                  ) : null}
+                  {rangeError ? <FieldErrorMessage>{t("monitors.invalidRange")}</FieldErrorMessage> : null}
                 </CardFooter>
               </>
             )}
@@ -461,15 +551,16 @@ export function MonitorDetailPage({ id }: { id: number }) {
                     <TableRow key={`${state.monitorId}-${state.probeId}`}>
                       <TableCell className="font-mono text-xs">{state.probeId}</TableCell>
                       <TableCell>
-                        <StatusBadge
-                          status={state.status === "down" ? "down" : state.status === "up" ? "up" : "pending"}
-                        />
+                        <StatusBadge status={state.status} />
                       </TableCell>
                       <TableCell className="num text-right text-xs">{formatLatency(state.lastLatencyMs)}</TableCell>
                       <TableCell className="num text-xs text-muted-foreground">
                         {formatRelativeTime(state.lastCheckAt, now, locale)}
                       </TableCell>
-                      <TableCell className="max-w-80 truncate text-xs text-muted-foreground">
+                      <TableCell
+                        className="max-w-80 truncate text-xs text-muted-foreground"
+                        title={state.lastMessage ?? undefined}
+                      >
                         {state.lastMessage ?? ""}
                       </TableCell>
                     </TableRow>
@@ -481,53 +572,81 @@ export function MonitorDetailPage({ id }: { id: number }) {
 
           <div ref={incidentsRef}>
             <Panel className="gap-0 py-0">
-              <CardHeader className="border-b py-4">
+              <CardHeader className="flex-row items-center justify-between border-b py-4">
                 <CardTitle>{t("monitors.incidents")}</CardTitle>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">{t("monitors.onlyOpen")}</span>
+                  <Switch
+                    checked={onlyOpen}
+                    aria-label={t("monitors.onlyOpen")}
+                    onCheckedChange={(checked) => {
+                      setOnlyOpen(checked);
+                      setIncidentLimit(20);
+                    }}
+                  />
+                </div>
               </CardHeader>
               {incidents.error ? (
                 <CardContent className="py-5">
                   <ErrorBlock error={incidents.error} onRetry={() => void incidents.refetch()} />
                 </CardContent>
-              ) : (incidents.data ?? []).length === 0 ? (
+              ) : incidents.isPending ? (
+                <div className="p-5">
+                  <LoadingBlock rows={3} variant="table" />
+                </div>
+              ) : visibleIncidents.length === 0 ? (
                 <CardContent className="py-5">
                   <EmptyBlock message={t("monitors.noIncidents")} />
                 </CardContent>
               ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("monitors.startedAt")}</TableHead>
-                      <TableHead>{t("monitors.resolvedAt")}</TableHead>
-                      <TableHead className="text-right">{t("monitors.duration")}</TableHead>
-                      <TableHead>{t("monitors.probe")}</TableHead>
-                      <TableHead className="text-right">{t("monitors.failures")}</TableHead>
-                      <TableHead>{t("monitors.lastError")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(incidents.data ?? []).map((incident) => (
-                      <TableRow key={incident.id}>
-                        <TableCell className="num text-xs">{formatDateTime(incident.startedAt, locale)}</TableCell>
-                        <TableCell className="num text-xs">
-                          {incident.resolvedAt ? formatDateTime(incident.resolvedAt, locale) : t("overview.ongoing")}
-                        </TableCell>
-                        <TableCell className="num text-right text-xs">
-                          {formatDuration(
-                            ((incident.resolvedAt ? Date.parse(incident.resolvedAt) : now) -
-                              Date.parse(incident.startedAt)) /
-                              1000,
-                            locale,
-                          )}
-                        </TableCell>
-                        <TableCell className="font-mono text-xs">{incident.probeId}</TableCell>
-                        <TableCell className="num text-right text-xs">{incident.consecutiveFailures}</TableCell>
-                        <TableCell className="max-w-64 truncate text-xs text-muted-foreground">
-                          {incident.lastError ?? ""}
-                        </TableCell>
+                <>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t("monitors.startedAt")}</TableHead>
+                        <TableHead>{t("monitors.resolvedAt")}</TableHead>
+                        <TableHead className="text-right">{t("monitors.duration")}</TableHead>
+                        <TableHead>{t("monitors.probe")}</TableHead>
+                        <TableHead className="text-right">{t("monitors.failures")}</TableHead>
+                        <TableHead>{t("monitors.lastError")}</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {visibleIncidents.map((incident) => (
+                        <TableRow key={incident.id}>
+                          <TableCell className="num text-xs">{formatDateTime(incident.startedAt, locale)}</TableCell>
+                          <TableCell className="num text-xs">
+                            {incident.resolvedAt ? formatDateTime(incident.resolvedAt, locale) : t("overview.ongoing")}
+                          </TableCell>
+                          <TableCell className="num text-right text-xs">
+                            {formatDuration(
+                              ((incident.resolvedAt ? Date.parse(incident.resolvedAt) : now) -
+                                Date.parse(incident.startedAt)) /
+                                1000,
+                              locale,
+                            )}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs">{incident.probeId}</TableCell>
+                          <TableCell className="num text-right text-xs">{incident.consecutiveFailures}</TableCell>
+                          <TableCell
+                            className="max-w-64 truncate text-xs text-muted-foreground"
+                            title={incident.lastError ?? undefined}
+                          >
+                            {incident.lastError ?? ""}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  {(onlyOpen ? allIncidents.filter((incident) => !incident.resolvedAt).length : allIncidents.length) >
+                  incidentLimit ? (
+                    <div className="flex justify-center border-t border-border/60 py-3">
+                      <Button variant="outline" size="sm" onClick={() => setIncidentLimit((limit) => limit + 20)}>
+                        {t("monitors.showMore")}
+                      </Button>
+                    </div>
+                  ) : null}
+                </>
               )}
             </Panel>
           </div>
