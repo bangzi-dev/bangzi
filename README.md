@@ -51,7 +51,7 @@ JavaScript → [Quick start](#docker-compose-recommended)
 | **Checks** | HTTP(S) assertions, TLS expiry, TCP, ping, DNS, push heartbeats · 10 s minimum, faster when down |
 | **Alerting** | Retry threshold, incident tracking, recovery alerts, storm throttling |
 | **Notifications** | Built-in templated webhook; signed or multi-step channels as plugins |
-| **Plugins** | npm-installed from the web UI · sha512-verified · trial-run before enabling · rollback |
+| **Plugins** | npm-installed from the web UI · extend with custom checks, notification channels and status-page themes · sha512-verified · trial-run · rollback |
 | **Sandbox** | Own worker per plugin · no `require`, no filesystem · egress to declared hosts only |
 | **Status pages** | Unlimited, own domains · server-rendered, works with JavaScript off · passwords, maintenance, RSS, badge |
 | **Locations** | Local + your own probes · per-location availability · offline probe ≠ outage |
