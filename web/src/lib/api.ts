@@ -177,7 +177,8 @@ export const api = {
   market: () => request<Market>("market"),
   installPlugin: (id: string, version?: string) =>
     request<InstallResult>("market/install", { method: "POST", ...json({ id, version }) }),
-  upgradePlugin: (id: string) => request<{ plugin: PluginInfo }>("market/upgrade", { method: "POST", ...json({ id }) }),
+  upgradePlugin: (id: string) =>
+    request<{ plugin: PluginInfo; permissions?: string[] }>("market/upgrade", { method: "POST", ...json({ id }) }),
   rollbackPlugin: (id: string) =>
     request<{ plugin: PluginInfo }>("market/rollback", { method: "POST", ...json({ id }) }),
 

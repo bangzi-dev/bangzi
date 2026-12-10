@@ -75,7 +75,16 @@ body {
 }
 .status-banner.up { border-left-color: var(--bangzi-up, var(--fallback-up)); }
 .status-banner.down { border-left-color: var(--bangzi-down, var(--fallback-down)); }
-.status-banner.pending, .status-banner.empty { border-left-color: var(--bangzi-degraded, var(--fallback-degraded)); }
+.status-banner.pending { border-left-color: var(--bangzi-degraded, var(--fallback-degraded)); }
+.status-banner.empty { border-left-color: var(--bangzi-none, var(--fallback-none)); }
+.skip-link { position: absolute; left: -9999px; top: 0; background: var(--bangzi-card, var(--fallback-card)); color: var(--bangzi-fg, var(--fallback-fg)); padding: .5rem 1rem; z-index: 10; }
+.skip-link:focus { left: 1rem; top: 1rem; }
+.uptime-legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin: -.5rem 0 1.25rem; color: var(--bangzi-muted, var(--fallback-muted)); font-size: .75rem; }
+.legend-item { display: inline-flex; align-items: center; gap: .35rem; }
+.legend-swatch { width: .65rem; height: .65rem; border-radius: 2px; background: var(--bangzi-none, var(--fallback-none)); }
+.legend-swatch.up { background: var(--bangzi-up, var(--fallback-up)); }
+.legend-swatch.degraded { background: var(--bangzi-degraded, var(--fallback-degraded)); }
+.legend-swatch.down { background: var(--bangzi-down, var(--fallback-down)); }
 .group { margin-bottom: 1.5rem; }
 .group-name { font-size: .8rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bangzi-muted, var(--fallback-muted)); margin: 0 0 .5rem; }
 .monitor {
@@ -85,8 +94,10 @@ body {
   padding: .9rem 1rem 1rem;
   margin-bottom: .75rem;
 }
+.monitor-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+.monitor-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .monitor-status {
-  float: right;
+  flex: none;
   border: 1px solid currentColor;
   border-radius: 999px;
   font-size: .7rem;
@@ -157,9 +168,10 @@ body {
 {{if .Analytics}}{{.Analytics}}{{end}}
 </head>
 <body>
-<main class="bangzi-status">
+<a class="skip-link" href="#content">{{$.Text "skipToContent"}}</a>
+<main class="bangzi-status" id="content">
   <header class="status-header">
-    {{if .LogoURL}}<img class="status-logo" src="{{.LogoURL}}" alt="">{{end}}
+    {{if .LogoURL}}<img class="status-logo" src="{{.LogoURL}}" alt="{{.Title}}">{{end}}
     <h1>{{.Title}}</h1>
     {{if .Description}}<div class="status-description">{{.Description}}</div>{{end}}
     <p class="status-updated">{{$.Text "updated"}} {{stamp .Timezone .GeneratedAt}}</p>
@@ -172,6 +184,15 @@ body {
     {{else if eq .Overall "empty"}}{{$.Text "bannerEmpty"}}
     {{else}}{{$.Text "bannerUp"}}{{end}}
   </p>
+
+  {{if .Groups}}
+  <p class="uptime-legend">
+    <span class="legend-item"><span class="legend-swatch up"></span>{{$.Text "statusUp"}}</span>
+    <span class="legend-item"><span class="legend-swatch degraded"></span>{{$.Text "statusDegraded"}}</span>
+    <span class="legend-item"><span class="legend-swatch down"></span>{{$.Text "statusDown"}}</span>
+    <span class="legend-item"><span class="legend-swatch"></span>{{$.Text "noData"}}</span>
+  </p>
+  {{end}}
 
   {{if .Announcements}}
   <section class="announcements">
@@ -203,10 +224,12 @@ body {
     {{if .Name}}<h2 class="group-name">{{.Name}}</h2>{{end}}
     {{range .Monitors}}
     <article class="monitor">
-      <span class="monitor-status {{.Status}}">{{$.Text (statusKey .Status)}}</span>
-      <h3 class="monitor-name">
-        {{if .LinkURL}}<a href="{{.LinkURL}}" rel="noopener noreferrer" target="_blank">{{.Name}}</a>{{else}}{{.Name}}{{end}}
-      </h3>
+      <div class="monitor-head">
+        <h3 class="monitor-name">
+          {{if .LinkURL}}<a href="{{.LinkURL}}" rel="noopener noreferrer" target="_blank">{{.Name}}</a>{{else}}{{.Name}}{{end}}
+        </h3>
+        <span class="monitor-status {{.Status}}">{{$.Text (statusKey .Status)}}</span>
+      </div>
       <p class="monitor-target">{{.Target}}</p>
       {{if and $.ShowTags .Tags}}<p class="monitor-tags">{{range .Tags}}<span class="tag">{{.}}</span>{{end}}</p>{{end}}
       {{if .Beats}}

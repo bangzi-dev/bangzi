@@ -1,4 +1,4 @@
-import { Download, ExternalLink, RotateCcw, Search, Trash2 } from "lucide-react";
+import { Download, ExternalLink, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Chip } from "@/components/chip";
 import { MarketError } from "@/components/market-error";
@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -38,6 +39,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { invalidatePluginQueries, useMarketQuery, usePluginQuery, usePluginsQuery } from "@/lib/queries/plugins";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
+import { pluginKindLabel } from "@/lib/kind-label";
 import { toast } from "sonner";
 import { DANGER_ACTION } from "@/lib/styles";
 
@@ -57,10 +59,6 @@ function reportFailure(t: Translate, cause: unknown) {
     return;
   }
   toast.error(t("plugins.marketError.title"), { description: describeMarketFailure(t, failure) });
-}
-
-function kindLabel(t: (key: TranslationKey) => string, kind: string): string {
-  return (KINDS as readonly string[]).includes(kind) ? t(`plugins.kind.${kind}` as TranslationKey) : kind;
 }
 
 function SourceBadge({ source }: { source: string }) {
@@ -84,19 +82,39 @@ function PermissionList({ permissions }: { permissions: string[] }) {
   );
 }
 
+// What the index itself declares this entry will ask for. The manifest stays
+// authoritative, so when the index declares nothing the dialog says so
+// instead of presenting an empty list as "no permissions".
+function EntryPermissions({ entry }: { entry: MarketEntry }) {
+  const { t } = useI18n();
+  return (
+    <div className="space-y-1.5">
+      <h4 className="text-xs font-medium">{t("plugins.permissionsTitle")}</h4>
+      {entry.permissions && entry.permissions.length > 0 ? (
+        <PermissionList permissions={entry.permissions} />
+      ) : (
+        <p className="text-xs text-muted-foreground">{t("plugins.permissionsUnknown")}</p>
+      )}
+    </div>
+  );
+}
+
 function DetailDialog({
   pluginId,
   entry,
   onClose,
   onChanged,
+  onInstall,
 }: {
   pluginId: string | null;
   entry: MarketEntry | null;
   onClose: () => void;
   onChanged: () => void;
+  onInstall: (entry: MarketEntry) => void;
 }) {
   const { t, locale } = useI18n();
   const [busy, setBusy] = useState(false);
+  const [confirmRollback, setConfirmRollback] = useState(false);
   const detail = usePluginQuery(pluginId);
 
   const run = async (action: () => Promise<unknown>, successKey: TranslationKey) => {
@@ -128,114 +146,146 @@ function DetailDialog({
   const description = localized?.description;
 
   return (
-    // The parent only mounts this dialog once something is selected, and a
-    // market entry that is not installed yet has no pluginId to compare against.
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <div className="flex items-center gap-3">
-            <PluginIcon kind={detail.data?.kind ?? entry?.kind ?? ""} src={iconSrc} size="lg" />
-            <DialogTitle>{name}</DialogTitle>
-          </div>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-col gap-3 overflow-y-auto px-4 py-3 text-xs">
-          {detail.error ? <ErrorBlock error={detail.error} onRetry={() => void detail.refetch()} /> : null}
-          <div className="grid grid-cols-2 gap-2">
-            <span className="text-muted-foreground">{t("plugins.id")}</span>
-            <span className="font-mono">{pluginId}</span>
-            <span className="text-muted-foreground">{t("plugins.version")}</span>
-            <span className="num font-mono">{detail.data?.version ?? entry?.version}</span>
-            <span className="text-muted-foreground">{t("plugins.kind")}</span>
-            <span>{kindLabel(t, detail.data?.kind ?? entry?.kind ?? "")}</span>
-            <span className="text-muted-foreground">{t("plugins.author")}</span>
-            <span>{manifest?.author ?? entry?.author ?? t("state.unknown")}</span>
-            <span className="text-muted-foreground">{t("plugins.source")}</span>
-            <span>
-              <SourceBadge source={detail.data?.source ?? entry?.source ?? "community"} />
-            </span>
-            <span className="text-muted-foreground">{t("plugins.hostApiVersion")}</span>
-            <span className="font-mono">{manifest?.hostApiVersion ?? entry?.hostApiVersion}</span>
-            {entry ? (
-              <>
-                <span className="text-muted-foreground">{t("plugins.npmPackage")}</span>
-                <span className="font-mono">{entry.npmPackage}</span>
-              </>
-            ) : null}
-            {detail.data?.lastError ? (
-              <>
-                <span className="text-muted-foreground">{t("plugins.lastError")}</span>
-                <span className="text-down">{detail.data.lastError}</span>
-              </>
-            ) : null}
-          </div>
-
-          {(manifest?.homepage ?? entry?.homepage) ? (
-            <a
-              className="inline-flex items-center gap-1 text-primary hover:underline"
-              href={manifest?.homepage ?? entry?.homepage}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {t("plugins.homepage")}
-              <ExternalLink className="size-3" />
-            </a>
-          ) : null}
-
-          {detail.data ? (
-            <div className="space-y-1.5">
-              <h4 className="font-medium">{t("plugins.permissions")}</h4>
-              {permissions.length > 0 || !endpointFields ? <PermissionList permissions={permissions} /> : null}
-              {endpointFields ? (
-                <p className="text-xs text-muted-foreground">
-                  {t("plugins.tcpEndpointFromConfig")} <code>{endpointFields.host}</code>:
-                  <code>{endpointFields.port}</code>
-                </p>
+    <>
+      {/* The parent only mounts this dialog once something is selected, and a market entry that is not installed yet has no pluginId to compare against. */}
+      <Dialog open onOpenChange={(open) => !open && onClose()}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <div className="flex items-center gap-3">
+              <PluginIcon kind={detail.data?.kind ?? entry?.kind ?? ""} src={iconSrc} size="lg" />
+              <DialogTitle>{name}</DialogTitle>
+            </div>
+            <DialogDescription>{description}</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3 overflow-y-auto px-4 py-3 text-xs">
+            {detail.error ? <ErrorBlock error={detail.error} onRetry={() => void detail.refetch()} /> : null}
+            <div className="grid grid-cols-2 gap-2">
+              <span className="text-muted-foreground">{t("plugins.id")}</span>
+              <span className="font-mono">{pluginId}</span>
+              <span className="text-muted-foreground">{t("plugins.version")}</span>
+              <span className="num font-mono">{detail.data?.version ?? entry?.version}</span>
+              <span className="text-muted-foreground">{t("plugins.kind")}</span>
+              <span>{pluginKindLabel(t, detail.data?.kind ?? entry?.kind ?? "")}</span>
+              <span className="text-muted-foreground">{t("plugins.author")}</span>
+              <span>{manifest?.author ?? entry?.author ?? t("state.unknown")}</span>
+              <span className="text-muted-foreground">{t("plugins.source")}</span>
+              <span>
+                <SourceBadge source={detail.data?.source ?? entry?.source ?? "community"} />
+              </span>
+              <span className="text-muted-foreground">{t("plugins.hostApiVersion")}</span>
+              <span className="font-mono">{manifest?.hostApiVersion ?? entry?.hostApiVersion}</span>
+              {entry ? (
+                <>
+                  <span className="text-muted-foreground">{t("plugins.npmPackage")}</span>
+                  <span className="font-mono">{entry.npmPackage}</span>
+                </>
+              ) : null}
+              {detail.data?.lastError ? (
+                <>
+                  <span className="text-muted-foreground">{t("plugins.lastError")}</span>
+                  <span className="text-down">{detail.data.lastError}</span>
+                </>
               ) : null}
             </div>
-          ) : null}
 
-          {versions.length > 0 ? (
-            <div className="space-y-1.5">
-              <h4 className="font-medium">{t("plugins.versions")}</h4>
-              <p className="num font-mono text-muted-foreground">{versions.join(", ")}</p>
-            </div>
-          ) : null}
-        </div>
-        <DialogFooter>
-          {detail.data ? (
-            <>
-              <Button
-                variant="ghost"
-                className="mr-auto"
-                disabled={busy || versions.length < 2}
-                title={t("plugins.rollbackHint")}
-                onClick={() => void run(() => api.rollbackPlugin(pluginId ?? ""), "plugins.rolledBack")}
+            {(manifest?.homepage ?? entry?.homepage) ? (
+              <a
+                className="inline-flex items-center gap-1 text-primary hover:underline"
+                href={manifest?.homepage ?? entry?.homepage}
+                target="_blank"
+                rel="noreferrer"
               >
-                <RotateCcw />
-                {t("action.rollback")}
-              </Button>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground">{t("plugins.enable")}</span>
-                <Switch
-                  checked={detail.data.enabled}
-                  disabled={busy}
-                  onCheckedChange={(checked) =>
-                    void run(
-                      () => api.setPluginEnabled(pluginId ?? "", checked),
-                      checked ? "plugins.enabled" : "plugins.disabled",
-                    )
-                  }
-                />
+                {t("plugins.homepage")}
+                <ExternalLink className="size-3" />
+              </a>
+            ) : null}
+
+            {entry && !detail.data ? <EntryPermissions entry={entry} /> : null}
+
+            {detail.data ? (
+              <div className="space-y-1.5">
+                <h4 className="font-medium">{t("plugins.permissions")}</h4>
+                {permissions.length > 0 || !endpointFields ? <PermissionList permissions={permissions} /> : null}
+                {endpointFields ? (
+                  <p className="text-xs text-muted-foreground">
+                    {t("plugins.tcpEndpointFromConfig")} <code>{endpointFields.host}</code>:
+                    <code>{endpointFields.port}</code>
+                  </p>
+                ) : null}
               </div>
-            </>
-          ) : null}
-          <Button variant="outline" onClick={onClose}>
-            {t("action.close")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            ) : null}
+
+            {versions.length > 0 ? (
+              <div className="space-y-1.5">
+                <h4 className="font-medium">{t("plugins.versions")}</h4>
+                <p className="num font-mono text-muted-foreground">{versions.join(", ")}</p>
+              </div>
+            ) : null}
+          </div>
+          <DialogFooter>
+            {detail.data ? (
+              <>
+                <div className="mr-auto flex flex-col gap-1">
+                  <Button
+                    variant="ghost"
+                    disabled={busy || versions.length < 2}
+                    onClick={() => setConfirmRollback(true)}
+                  >
+                    <RotateCcw />
+                    {t("action.rollback")}
+                  </Button>
+                  {versions.length < 2 ? (
+                    <span className="text-[11px] text-muted-foreground">{t("plugins.rollbackUnavailable")}</span>
+                  ) : null}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">{t("plugins.enable")}</span>
+                  <Switch
+                    checked={detail.data.enabled}
+                    disabled={busy}
+                    onCheckedChange={(checked) =>
+                      void run(
+                        () => api.setPluginEnabled(pluginId ?? "", checked),
+                        checked ? "plugins.enabled" : "plugins.disabled",
+                      )
+                    }
+                  />
+                </div>
+              </>
+            ) : null}
+            {!detail.data && entry && !entry.installedVersion ? (
+              <Button onClick={() => onInstall(entry)}>
+                <Download />
+                {t("action.install")}
+              </Button>
+            ) : null}
+            <Button variant="outline" onClick={onClose}>
+              {t("action.close")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <AlertDialog open={confirmRollback} onOpenChange={(open) => !open && setConfirmRollback(false)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("action.rollback")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("plugins.rollbackQuestion")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={busy}
+              onClick={() => {
+                setConfirmRollback(false);
+                void run(() => api.rollbackPlugin(pluginId ?? ""), "plugins.rolledBack");
+              }}
+            >
+              {t("action.rollback")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
@@ -250,7 +300,9 @@ export function PluginsPage() {
   const [detailEntry, setDetailEntry] = useState<MarketEntry | null>(null);
   const [installing, setInstalling] = useState<MarketEntry | null>(null);
   const [uninstalling, setUninstalling] = useState<PluginInfo | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [upgrading, setUpgrading] = useState<MarketEntry | null>(null);
+  const [tab, setTab] = useState("installed");
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
   // A row shows the reader's language and stays findable under the English the
   // index was written in.
@@ -277,7 +329,7 @@ export function PluginsPage() {
   };
 
   const install = async (entry: MarketEntry) => {
-    setBusy(true);
+    setBusyKey(`install:${entry.id}`);
     try {
       const result = await api.installPlugin(entry.id);
       toast(t("plugins.installedDone"), {
@@ -290,25 +342,31 @@ export function PluginsPage() {
     } catch (cause) {
       reportFailure(t, cause);
     } finally {
-      setBusy(false);
+      setBusyKey(null);
     }
   };
 
   const upgrade = async (entry: MarketEntry) => {
-    setBusy(true);
+    setBusyKey(`upgrade:${entry.id}`);
     try {
-      await api.upgradePlugin(entry.id);
-      toast(t("plugins.upgraded"));
+      const result = await api.upgradePlugin(entry.id);
+      setUpgrading(null);
+      toast(t("plugins.upgraded"), {
+        description:
+          result.permissions && result.permissions.length > 0
+            ? t("plugins.upgradedPermissions", { permissions: result.permissions.join(", ") })
+            : undefined,
+      });
       void invalidatePluginQueries(queryClient, entry.id);
     } catch (cause) {
       reportFailure(t, cause);
     } finally {
-      setBusy(false);
+      setBusyKey(null);
     }
   };
 
   const uninstall = async (plugin: PluginInfo) => {
-    setBusy(true);
+    setBusyKey(`uninstall:${plugin.id}`);
     try {
       await api.uninstallPlugin(plugin.id);
       toast(t("plugins.uninstalled"));
@@ -317,19 +375,20 @@ export function PluginsPage() {
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
-      setBusy(false);
+      setBusyKey(null);
     }
   };
 
   const toggleEnabled = async (plugin: PluginInfo, enabled: boolean) => {
-    setBusy(true);
+    setBusyKey(`toggle:${plugin.id}`);
     try {
       await api.setPluginEnabled(plugin.id, enabled);
+      toast(enabled ? t("plugins.enabled") : t("plugins.disabled"));
       void invalidatePluginQueries(queryClient, plugin.id);
     } catch (cause) {
       toast.error(errorMessage(cause));
     } finally {
-      setBusy(false);
+      setBusyKey(null);
     }
   };
 
@@ -343,7 +402,7 @@ export function PluginsPage() {
         actions={<RefreshButton onRefresh={refreshAll} busy={installed.isFetching || market.isFetching} />}
       />
 
-      <Tabs defaultValue="installed">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="installed">{t("plugins.installed")}</TabsTrigger>
           <TabsTrigger value="market">{t("plugins.market")}</TabsTrigger>
@@ -354,7 +413,15 @@ export function PluginsPage() {
           {installed.isPending ? <LoadingBlock rows={3} /> : null}
           {installed.data ? (
             plugins.length === 0 ? (
-              <EmptyBlock message={t("plugins.noInstalled")} />
+              <EmptyBlock
+                message={t("plugins.noInstalled")}
+                action={
+                  <Button size="sm" variant="outline" onClick={() => setTab("market")}>
+                    <Download />
+                    {t("plugins.gotoMarket")}
+                  </Button>
+                }
+              />
             ) : (
               <Panel className="py-0">
                 <Table>
@@ -394,7 +461,7 @@ export function PluginsPage() {
                             <span className="block max-w-64 truncate text-xs text-down">{plugin.lastError}</span>
                           ) : null}
                         </TableCell>
-                        <TableCell className="text-xs">{kindLabel(t, plugin.kind)}</TableCell>
+                        <TableCell className="text-xs">{pluginKindLabel(t, plugin.kind)}</TableCell>
                         <TableCell className="num font-mono text-xs">{plugin.version}</TableCell>
                         <TableCell>
                           <SourceBadge source={plugin.source} />
@@ -403,8 +470,8 @@ export function PluginsPage() {
                         <TableCell>
                           <Switch
                             checked={plugin.enabled}
-                            disabled={busy}
-                            aria-label={t("plugins.enable")}
+                            disabled={busyKey !== null}
+                            aria-label={`${t("plugins.enable")}: ${plugin.id}`}
                             onCheckedChange={(checked) => void toggleEnabled(plugin, checked)}
                           />
                         </TableCell>
@@ -447,30 +514,60 @@ export function PluginsPage() {
               <Input
                 className="pl-8"
                 placeholder={t("plugins.searchPlaceholder")}
+                aria-label={t("plugins.marketSearchLabel")}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
+              {search ? (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  aria-label={t("plugins.clearSearch")}
+                  className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              ) : null}
             </div>
-            <Select value={kind} onValueChange={(value) => value && setKind(value)}>
-              <SelectTrigger className="w-40" aria-label={t("plugins.allKinds")}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL_KINDS}>{t("plugins.allKinds")}</SelectItem>
-                {KINDS.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {kindLabel(t, option)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Field className="w-48">
+              <FieldLabel htmlFor="plugin-kind-filter">{t("plugins.kindFilterLabel")}</FieldLabel>
+              <Select value={kind} onValueChange={(value) => value && setKind(value)}>
+                <SelectTrigger id="plugin-kind-filter" className="w-40" aria-label={t("plugins.allKinds")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_KINDS}>{t("plugins.allKinds")}</SelectItem>
+                  {KINDS.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {pluginKindLabel(t, option)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
           </div>
 
           {market.error ? <MarketError error={market.error} onRetry={() => void market.refetch()} /> : null}
           {market.isPending ? <LoadingBlock rows={4} /> : null}
           {!market.error && market.data ? (
             entries.length === 0 ? (
-              <EmptyBlock message={t("plugins.noMarket")} />
+              <EmptyBlock
+                message={t("plugins.noMarket")}
+                action={
+                  search || kind !== ALL_KINDS ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setSearch("");
+                        setKind(ALL_KINDS);
+                      }}
+                    >
+                      {t("plugins.clearSearch")}
+                    </Button>
+                  ) : undefined
+                }
+              />
             ) : (
               <Panel className="py-0">
                 <Table>
@@ -502,7 +599,7 @@ export function PluginsPage() {
                           </div>
                           <span className="block truncate text-xs text-muted-foreground">{description}</span>
                         </TableCell>
-                        <TableCell className="text-xs">{kindLabel(t, entry.kind)}</TableCell>
+                        <TableCell className="text-xs">{pluginKindLabel(t, entry.kind)}</TableCell>
                         <TableCell className="text-xs">
                           <div className="flex items-center gap-1.5">
                             <SourceBadge source={entry.source} />
@@ -543,12 +640,17 @@ export function PluginsPage() {
                               {t("action.details")}
                             </Button>
                             {entry.updateAvailable ? (
-                              <Button variant="outline" size="sm" disabled={busy} onClick={() => void upgrade(entry)}>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={busyKey !== null}
+                                onClick={() => setUpgrading(entry)}
+                              >
                                 <Download />
                                 {t("action.upgrade")}
                               </Button>
                             ) : entry.installedVersion ? null : (
-                              <Button size="sm" disabled={busy} onClick={() => setInstalling(entry)}>
+                              <Button size="sm" disabled={busyKey !== null} onClick={() => setInstalling(entry)}>
                                 <Download />
                                 {t("action.install")}
                               </Button>
@@ -574,6 +676,11 @@ export function PluginsPage() {
             setDetailEntry(null);
           }}
           onChanged={() => void invalidatePluginQueries(queryClient)}
+          onInstall={(entry) => {
+            setDetailId(null);
+            setDetailEntry(null);
+            setInstalling(entry);
+          }}
         />
       ) : null}
 
@@ -585,10 +692,29 @@ export function PluginsPage() {
               {t("plugins.installConfirm", { name: entryName(installing), version: installing?.version ?? "" })}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {installing ? <EntryPermissions entry={installing} /> : null}
           <AlertDialogFooter>
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
-            <AlertDialogAction disabled={busy} onClick={() => installing && void install(installing)}>
+            <AlertDialogAction disabled={busyKey !== null} onClick={() => installing && void install(installing)}>
               {t("action.install")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={upgrading !== null} onOpenChange={(open) => !open && setUpgrading(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("action.upgrade")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("plugins.upgradeConfirm", { name: entryName(upgrading), version: upgrading?.version ?? "" })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {upgrading ? <EntryPermissions entry={upgrading} /> : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
+            <AlertDialogAction disabled={busyKey !== null} onClick={() => upgrading && void upgrade(upgrading)}>
+              {t("action.upgrade")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -606,7 +732,7 @@ export function PluginsPage() {
             <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              disabled={busy}
+              disabled={busyKey !== null}
               onClick={() => uninstalling && void uninstall(uninstalling)}
             >
               {t("action.uninstall")}

@@ -23,7 +23,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError as FieldErrorMessage,
+  FieldLabel,
+} from "@/components/ui/field";
+import { DiscardChangesDialog, useDirtyClose } from "@/components/dirty-close-dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -93,7 +100,23 @@ export function AnnouncementsPanel({ pageId }: { pageId: number }) {
       <CardContent className="flex flex-col gap-3">
         {items.error ? <ErrorBlock error={items.error} onRetry={() => void items.refetch()} /> : null}
         {items.isPending ? <LoadingBlock rows={3} /> : null}
-        {items.data && items.data.length === 0 ? <EmptyBlock message={t("announcements.empty")} /> : null}
+        {items.data && items.data.length === 0 ? (
+          <EmptyBlock
+            message={t("announcements.empty")}
+            action={
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditing(undefined);
+                  setFormOpen(true);
+                }}
+              >
+                <Plus />
+                {t("announcements.new")}
+              </Button>
+            }
+          />
+        ) : null}
 
         {(items.data ?? []).map((announcement) => (
           <div key={announcement.id} className="flex items-start gap-3 rounded-xl px-3 py-2.5 ring-1 ring-border/60">
@@ -195,8 +218,20 @@ function AnnouncementDialog({
       : emptyAnnouncement(),
   );
   const [busy, setBusy] = useState(false);
+  const [titleError, setTitleError] = useState(false);
+  const [initialForm] = useState(() => JSON.stringify(form));
+  const dirty = JSON.stringify(form) !== initialForm;
+  const dirtyClose = useDirtyClose(dirty, () => onOpenChange(false));
+  const requestClose = () => {
+    if (!busy) dirtyClose.requestClose();
+  };
 
   const save = async () => {
+    if (form.title.trim() === "") {
+      setTitleError(true);
+      return;
+    }
+    setTitleError(false);
     setBusy(true);
     try {
       if (announcement) await api.updateAnnouncement(pageId, announcement.id, form);
@@ -211,67 +246,105 @@ function AnnouncementDialog({
   };
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{announcement ? t("action.edit") : t("announcements.new")}</DialogTitle>
-          <DialogDescription>{t("announcements.description")}</DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-col gap-3">
-          <Field>
-            <FieldLabel htmlFor="announcement-title">{t("announcements.name")}</FieldLabel>
-            <Input
-              id="announcement-title"
-              value={form.title}
-              onChange={(event) => setForm({ ...form, title: event.target.value })}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="announcement-content">{t("announcements.content")}</FieldLabel>
-            <Textarea
-              id="announcement-content"
-              rows={4}
-              value={form.content}
-              onChange={(event) => setForm({ ...form, content: event.target.value })}
-            />
-            <FieldDescription>{t("announcements.markdownHint")}</FieldDescription>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="announcement-style">{t("announcements.style")}</FieldLabel>
-            <Select
-              value={form.style}
-              onValueChange={(value) => setForm({ ...form, style: value as AnnouncementStyle })}
-            >
-              <SelectTrigger id="announcement-style">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {STYLES.map((style) => (
-                  <SelectItem key={style} value={style}>
-                    {t(`announcements.style.${style}`)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-medium">{t("announcements.pinned")}</span>
-            <Switch checked={form.pinned} onCheckedChange={(checked) => setForm({ ...form, pinned: checked })} />
+    <>
+      <Dialog
+        open
+        onOpenChange={(next) => {
+          if (!next) requestClose();
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{announcement ? t("action.edit") : t("announcements.new")}</DialogTitle>
+            <DialogDescription>{t("announcements.description")}</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3">
+            <Field>
+              <FieldLabel htmlFor="announcement-title" required>
+                {t("announcements.name")}
+              </FieldLabel>
+              <Input
+                id="announcement-title"
+                placeholder={t("announcements.titlePlaceholder")}
+                aria-invalid={titleError || undefined}
+                value={form.title}
+                onChange={(event) => setForm({ ...form, title: event.target.value })}
+              />
+              {titleError ? <FieldErrorMessage>{t("announcements.titleRequired")}</FieldErrorMessage> : null}
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="announcement-content">{t("announcements.content")}</FieldLabel>
+              <Textarea
+                id="announcement-content"
+                rows={4}
+                placeholder={t("announcements.contentPlaceholder")}
+                value={form.content}
+                onChange={(event) => setForm({ ...form, content: event.target.value })}
+              />
+              <FieldDescription>{t("announcements.markdownHint")}</FieldDescription>
+              {form.content.trim() !== "" ? (
+                <div className="rounded-xl px-3.5 py-2.5 ring-1 ring-border/60">
+                  <p className="mb-1 text-[11px] font-medium text-muted-foreground">{t("form.preview")}</p>
+                  <p className="whitespace-pre-wrap text-sm">{form.content}</p>
+                </div>
+              ) : null}
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="announcement-style">{t("announcements.style")}</FieldLabel>
+              <Select
+                value={form.style}
+                onValueChange={(value) => setForm({ ...form, style: value as AnnouncementStyle })}
+              >
+                <SelectTrigger id="announcement-style">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {STYLES.map((style) => (
+                    <SelectItem key={style} value={style}>
+                      {t(`announcements.style.${style}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldLabel htmlFor="announcement-pinned">{t("announcements.pinned")}</FieldLabel>
+              </FieldContent>
+              <Switch
+                id="announcement-pinned"
+                aria-label={t("announcements.pinned")}
+                checked={form.pinned}
+                onCheckedChange={(checked) => setForm({ ...form, pinned: checked })}
+              />
+            </Field>
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldLabel htmlFor="announcement-active">{t("announcements.active")}</FieldLabel>
+              </FieldContent>
+              <Switch
+                id="announcement-active"
+                aria-label={t("announcements.active")}
+                checked={form.active}
+                onCheckedChange={(checked) => setForm({ ...form, active: checked })}
+              />
+            </Field>
           </div>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-medium">{t("announcements.active")}</span>
-            <Switch checked={form.active} onCheckedChange={(checked) => setForm({ ...form, active: checked })} />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            {t("action.cancel")}
-          </Button>
-          <Button disabled={busy} onClick={() => void save()}>
-            {t("action.save")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <DialogFooter>
+            <Button variant="outline" disabled={busy} onClick={requestClose}>
+              {t("action.cancel")}
+            </Button>
+            <Button disabled={busy} onClick={() => void save()}>
+              {t("action.save")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <DiscardChangesDialog
+        open={dirtyClose.confirmOpen}
+        onConfirm={dirtyClose.confirmDiscard}
+        onCancel={dirtyClose.cancelDiscard}
+      />
+    </>
   );
 }

@@ -20,19 +20,35 @@ export function monitorConfigSchema(kind: MonitorKind, t: Translate): JsonSchema
           expectedStatus: {
             type: "string",
             default: "200",
+            examples: ["200"],
             title: t("monitors.expectedStatus"),
             description: t("monitors.expectedStatusHint"),
           },
           followRedirects: { type: "boolean", default: true, title: t("monitors.followRedirects") },
           insecureSkipVerify: { type: "boolean", default: false, title: t("monitors.insecureSkipVerify") },
-          certExpiryDays: { type: "integer", title: t("monitors.certExpiryDays") },
-          domainExpiryDays: { type: "integer", title: t("monitors.domainExpiryDays") },
-          headers: { type: "object", title: t("channels.headers") },
-          body: { type: "string", title: t("monitors.body"), description: t("monitors.bodyHint") },
-          keyword: { type: "string", title: t("monitors.keyword"), description: t("monitors.keywordHint") },
-          keywordAbsent: { type: "string", title: t("monitors.keywordAbsent") },
-          jsonPath: { type: "string", title: t("monitors.jsonPath"), description: t("monitors.jsonPathHint") },
-          jsonPathExpected: { type: "string", title: t("monitors.jsonPathExpected") },
+          certExpiryDays: { type: "integer", examples: [30], title: t("monitors.certExpiryDays") },
+          domainExpiryDays: { type: "integer", examples: [30], title: t("monitors.domainExpiryDays") },
+          headers: { type: "object", examples: [{ Accept: "application/json" }], title: t("channels.headers") },
+          body: {
+            type: "string",
+            examples: ['{"ping": 1}'],
+            title: t("monitors.body"),
+            description: t("monitors.bodyHint"),
+          },
+          keyword: {
+            type: "string",
+            examples: ["OK"],
+            title: t("monitors.keyword"),
+            description: t("monitors.keywordHint"),
+          },
+          keywordAbsent: { type: "string", examples: ["error"], title: t("monitors.keywordAbsent") },
+          jsonPath: {
+            type: "string",
+            examples: ["$.status"],
+            title: t("monitors.jsonPath"),
+            description: t("monitors.jsonPathHint"),
+          },
+          jsonPathExpected: { type: "string", examples: ["ok"], title: t("monitors.jsonPathExpected") },
         },
       };
     case "tcp":
@@ -41,7 +57,7 @@ export function monitorConfigSchema(kind: MonitorKind, t: Translate): JsonSchema
       return {
         type: "object",
         properties: {
-          packetSize: { type: "integer", default: 56, title: t("monitors.packetSize") },
+          packetSize: { type: "integer", default: 56, examples: [56], title: t("monitors.packetSize") },
         },
       };
     case "dns":
@@ -54,15 +70,20 @@ export function monitorConfigSchema(kind: MonitorKind, t: Translate): JsonSchema
             default: "A",
             title: t("monitors.recordType"),
           },
-          resolver: { type: "string", title: t("monitors.resolver"), description: t("monitors.resolverHint") },
-          expectedValue: { type: "string", title: t("monitors.expectedValue") },
+          resolver: {
+            type: "string",
+            examples: ["1.1.1.1"],
+            title: t("monitors.resolver"),
+            description: t("monitors.resolverHint"),
+          },
+          expectedValue: { type: "string", examples: ["93.184.216.34"], title: t("monitors.expectedValue") },
         },
       };
     case "push":
       return {
         type: "object",
         properties: {
-          graceSec: { type: "integer", default: 300, title: t("monitors.graceSec") },
+          graceSec: { type: "integer", default: 300, examples: [300], title: t("monitors.graceSec") },
         },
       };
     case "plugin":

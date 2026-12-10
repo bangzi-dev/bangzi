@@ -1,6 +1,9 @@
-import { ArrowRight } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ArrowRight, Search } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Chip } from "@/components/chip";
+import { ActiveFilterBar, type ActiveFilter } from "@/components/filter-bar";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/panel";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -81,7 +84,11 @@ function StatCard({
 }) {
   return (
     <Panel
-      className={cn("relative gap-2 p-5 transition-colors", onSelect && "hover:ring-border", active && "ring-brand")}
+      className={cn(
+        "relative gap-2 p-5 transition",
+        onSelect && "cursor-pointer hover:-translate-y-0.5 hover:ring-brand/40",
+        active && "bg-brand-soft ring-brand",
+      )}
     >
       <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
         {status ? <StatusDot status={status} className="size-4" /> : null}
@@ -185,11 +192,17 @@ function StatusSummary({
         <StatCard
           label={t("monitors.paused")}
           value={paused}
-          status="degraded"
+          status="pending"
           active={filter === "paused"}
           onSelect={() => toggle("paused")}
         />
-        <StatCard label={t("overview.openIncidents")} value={openIncidents} />
+        <StatCard
+          label={t("overview.openIncidents")}
+          value={openIncidents}
+          onSelect={() =>
+            document.getElementById("overview-incidents")?.scrollIntoView({ behavior: "smooth", block: "start" })
+          }
+        />
       </div>
 
       <StatusBar counts={counts} total={total} label={t("overview.byStatus")} />
@@ -277,7 +290,7 @@ function IncidentRow({ incident, name }: { incident: Incident; name: string }) {
         >
           {name}
         </RouteLink>
-        <p className="truncate text-xs text-muted-foreground">
+        <p className="truncate text-xs text-muted-foreground" title={incident.lastError ?? undefined}>
           <span className="font-mono">{incident.probeId}</span>
           {ongoing ? (incident.lastError ? ` · ${incident.lastError}` : "") : ` · ${t("overview.recovered")}`}
         </p>
@@ -293,11 +306,34 @@ function IncidentRow({ incident, name }: { incident: Incident; name: string }) {
 }
 
 export function OverviewPage() {
-  const { t } = useI18n();
-  const { data, error, isPending, isFetching, refetch } = useDashboardQuery(POLL_MS);
+  const { t, locale } = useI18n();
+  const { data, error, isPending, isFetching, dataUpdatedAt, refetch } = useDashboardQuery(POLL_MS);
   const [filter, setFilter] = useState<Filter>(null);
   const [sort, setSort] = useState<Sort>("status");
   const [incidentView, setIncidentView] = useState<"ongoing" | "resolved">("ongoing");
+  const [search, setSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  // "/" focuses the search box from anywhere on the page, unless the user is
+  // already typing in a field (the same convention as the monitors page).
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      )
+        return;
+      event.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
 
   const tiles = useMemo(() => {
     return (data?.monitors ?? [])
@@ -341,26 +377,63 @@ export function OverviewPage() {
   const attention = tiles.filter((tile) => !tile.card.enabled || ATTENTION.includes(tile.status));
 
   const visibleTiles = useMemo(() => {
-    const filtered =
+    const needle = search.trim().toLowerCase();
+    const filtered = (
       filter === null
         ? tiles
         : filter === "paused"
           ? tiles.filter((tile) => !tile.card.enabled)
-          : tiles.filter((tile) => tile.status === filter);
+          : tiles.filter((tile) => tile.status === filter)
+    ).filter(
+      (tile) =>
+        needle === "" ||
+        `${tile.card.name} ${tile.card.target} ${(tile.card.tags ?? []).join(" ")}`.toLowerCase().includes(needle),
+    );
     if (sort === "status") return filtered;
     return [...filtered].sort((a, b) => {
       if (sort === "uptime") return a.card.uptime24h - b.card.uptime24h || a.card.name.localeCompare(b.card.name);
       if (sort === "latency") return (a.card.avgLatency24h ?? Infinity) - (b.card.avgLatency24h ?? Infinity);
       return a.card.name.localeCompare(b.card.name);
     });
-  }, [tiles, filter, sort]);
+  }, [tiles, filter, sort, search]);
+
+  const activeFilters: ActiveFilter[] = [
+    ...(filter === null
+      ? []
+      : [
+          {
+            key: "status",
+            label:
+              filter === "paused"
+                ? t("monitors.paused")
+                : `${t("filter.status")}: ${t(`status.${filter}` as TranslationKey)}`,
+            onRemove: () => setFilter(null),
+          },
+        ]),
+    ...(search.trim() === ""
+      ? []
+      : [{ key: "search", label: `${t("filter.search")}: ${search.trim()}`, onRemove: () => setSearch("") }]),
+  ];
+  const clearFilters = () => {
+    setFilter(null);
+    setSearch("");
+  };
 
   return (
     <>
       <PageHeader
         title={t("overview.title")}
         description={t("overview.subtitle")}
-        actions={<RefreshButton onRefresh={() => void refetch()} busy={isFetching} />}
+        actions={
+          <div className="flex flex-col items-end gap-1">
+            <RefreshButton onRefresh={() => void refetch()} busy={isFetching} />
+            {dataUpdatedAt > 0 ? (
+              <span className="num text-[11px] text-muted-foreground">
+                {t("overview.lastUpdated", { time: new Date(dataUpdatedAt).toLocaleTimeString(locale) })}
+              </span>
+            ) : null}
+          </div>
+        }
       />
 
       {error ? <ErrorBlock error={error} onRetry={() => void refetch()} /> : null}
@@ -415,7 +488,7 @@ export function OverviewPage() {
             )}
           </section>
 
-          <section className="space-y-3">
+          <section id="overview-incidents" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="flex items-center gap-2 text-sm font-semibold">
                 {t("overview.incidents")}
@@ -444,32 +517,42 @@ export function OverviewPage() {
           </section>
 
           <section className="space-y-3">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="flex items-center gap-2 text-sm font-semibold">
                 {t("overview.monitors")}
                 <Chip className="num">{visibleTiles.length}</Chip>
-                {filter ? (
-                  <button
-                    type="button"
-                    onClick={() => setFilter(null)}
-                    className="text-xs font-normal text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
-                  >
-                    {t("overview.clearFilter")}
-                  </button>
-                ) : null}
               </h2>
-              <div className="flex items-center gap-3">
-                <Select value={sort} onValueChange={(value) => setSort(value as Sort)}>
-                  <SelectTrigger size="sm" className="w-36" aria-label={t("overview.sortBy")}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="status">{t("monitors.filterStatus")}</SelectItem>
-                    <SelectItem value="uptime">{t("monitors.uptime")}</SelectItem>
-                    <SelectItem value="latency">{t("monitors.latency")}</SelectItem>
-                    <SelectItem value="name">{t("monitors.name")}</SelectItem>
-                  </SelectContent>
-                </Select>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    ref={searchRef}
+                    className="h-8 w-52 pl-8"
+                    placeholder={t("monitors.searchPlaceholder")}
+                    aria-label={t("action.search")}
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                  <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border border-border px-1 text-[10px] text-muted-foreground">
+                    /
+                  </kbd>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label htmlFor="overview-sort" className="text-xs text-muted-foreground">
+                    {t("overview.sortBy")}
+                  </label>
+                  <Select value={sort} onValueChange={(value) => setSort(value as Sort)}>
+                    <SelectTrigger id="overview-sort" size="sm" className="w-36" aria-label={t("overview.sortBy")}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="status">{t("monitors.filterStatus")}</SelectItem>
+                      <SelectItem value="uptime">{t("monitors.uptime")}</SelectItem>
+                      <SelectItem value="latency">{t("monitors.latency")}</SelectItem>
+                      <SelectItem value="name">{t("monitors.name")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
                 <RouteLink
                   route={{ name: "monitors" }}
                   className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
@@ -479,10 +562,37 @@ export function OverviewPage() {
                 </RouteLink>
               </div>
             </div>
+            <ActiveFilterBar filters={activeFilters} onClearAll={clearFilters} />
             {visibleTiles.length === 0 ? (
-              <EmptyBlock message={rowsEmpty(tiles.length, filter, t)} />
+              <EmptyBlock
+                message={rowsEmpty(tiles.length, filter, t)}
+                action={
+                  tiles.length === 0 ? (
+                    <Button size="sm" render={<RouteLink route={{ name: "monitors" }} />}>
+                      {t("monitors.new")}
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="outline" onClick={clearFilters}>
+                      {t("filter.clearAll")}
+                    </Button>
+                  )
+                }
+              />
             ) : (
               <Panel className="divide-y divide-border/60 py-0">
+                <div
+                  className="flex items-center gap-3 px-4 py-2 text-[11px] font-medium text-muted-foreground"
+                  aria-hidden
+                >
+                  <span className="w-7 shrink-0" />
+                  <span className="min-w-0 flex-1">
+                    {t("monitors.name")} · {t("overview.colTarget")}
+                  </span>
+                  <span className="hidden w-24 sm:block">{t("overview.colUptime")}</span>
+                  <span className="num w-16 text-right">{t("overview.colUptime")}</span>
+                  <span className="num hidden w-20 text-right md:inline">{t("overview.colLatency")}</span>
+                  <span className="num hidden w-24 text-right lg:inline">{t("overview.colLastCheck")}</span>
+                </div>
                 {visibleTiles.map((tile) => (
                   <MonitorRow key={tile.card.id} card={tile.card} status={tile.status} />
                 ))}

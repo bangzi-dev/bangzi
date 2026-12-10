@@ -1,8 +1,16 @@
 import { Plus, Send, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
+import {
+  Field,
+  FieldLabel,
+  FieldDescription,
+  FieldContent,
+  FieldError as FieldErrorMessage,
+} from "@/components/ui/field";
+import { DiscardChangesDialog, useDirtyClose } from "@/components/dirty-close-dialog";
+import { RouteLink } from "@/components/route-link";
 import { SchemaForm } from "@/components/schema-form";
-import { ErrorBlock } from "@/components/states";
+import { ErrorBlock, LoadingBlock } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,6 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { validateHeaderRows } from "@/lib/form-validation";
 import {
   buildConfig,
   fieldsFromSchema,
@@ -69,6 +78,11 @@ export function ChannelForm({
   const [error, setError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [pluginRequiredError, setPluginRequiredError] = useState(false);
+  const [pluginBaseline, setPluginBaseline] = useState<string | null>(null);
+  const [mainBaseline] = useState(() =>
+    JSON.stringify({ name, type, pluginId, enabled, url, method, headers, bodyTemplate }),
+  );
 
   const plugins = usePluginsQuery();
   const notifiers = (plugins.data ?? []).filter((plugin) => plugin.kind === "notifier" && plugin.enabled);
@@ -84,12 +98,29 @@ export function ChannelForm({
   );
 
   useEffect(() => {
-    setPluginValues(valuesFromConfig(fields, channel?.config));
+    const values = valuesFromConfig(fields, channel?.config);
+    setPluginValues(values);
+    setPluginBaseline(JSON.stringify(values));
     setPluginErrors({});
   }, [fields, channel]);
 
+  const headerValidation = useMemo(() => validateHeaderRows(headers), [headers]);
+  const currentMain = JSON.stringify({ name, type, pluginId, enabled, url, method, headers, bodyTemplate });
+  const dirty =
+    currentMain !== mainBaseline || (pluginBaseline !== null && JSON.stringify(pluginValues) !== pluginBaseline);
+  const dirtyClose = useDirtyClose(dirty, () => onOpenChange(false));
+  const requestClose = () => {
+    if (!submitting) dirtyClose.requestClose();
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (type === "plugin" && pluginId === NO_PLUGIN) {
+      setPluginRequiredError(true);
+      return;
+    }
+    setPluginRequiredError(false);
+    if (type === "webhook" && !headerValidation.isValid) return;
     const errors = type === "plugin" ? validateFields(fields, pluginValues) : {};
     setPluginErrors(errors);
     if (Object.keys(errors).length > 0) return;
@@ -143,203 +174,271 @@ export function ChannelForm({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>{channel ? t("channels.edit") : t("channels.new")}</DialogTitle>
-          <DialogDescription>{t("channels.subtitle")}</DialogDescription>
-        </DialogHeader>
-        <form className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]" onSubmit={submit}>
-          <div className="flex flex-col gap-3 overflow-y-auto px-4 py-3">
-            {error ? <ErrorBlock error={errorMessage(error)} /> : null}
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) requestClose();
+        }}
+      >
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>{channel ? t("channels.edit") : t("channels.new")}</DialogTitle>
+            <DialogDescription>{t("channels.subtitle")}</DialogDescription>
+          </DialogHeader>
+          <form className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]" onSubmit={submit}>
+            <div className="flex flex-col gap-3 px-4 py-3">
+              {error ? <ErrorBlock error={errorMessage(error)} /> : null}
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="channel-name">{t("channels.name")}</FieldLabel>
-                <Input id="channel-name" value={name} onChange={(event) => setName(event.target.value)} required />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="channel-type">{t("channels.type")}</FieldLabel>
-                <Select value={type} onValueChange={(value) => setType(value as ChannelType)}>
-                  <SelectTrigger id="channel-type">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="webhook">{t("channels.typeWebhook")}</SelectItem>
-                    <SelectItem value="plugin">{t("channels.typePlugin")}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-            </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="channel-name" required>
+                    {t("channels.name")}
+                  </FieldLabel>
+                  <Input
+                    id="channel-name"
+                    placeholder={t("channels.namePlaceholder")}
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    required
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="channel-type">{t("channels.type")}</FieldLabel>
+                  <Select value={type} onValueChange={(value) => setType(value as ChannelType)}>
+                    <SelectTrigger id="channel-type">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="webhook">{t("channels.typeWebhook")}</SelectItem>
+                      <SelectItem value="plugin">{t("channels.typePlugin")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </div>
 
-            {type === "webhook" ? (
-              <div className="flex flex-col gap-3">
-                <h4 className="text-xs font-medium">{t("channels.webhookConfig")}</h4>
-                <div className="grid gap-3 sm:grid-cols-[1fr_8rem]">
+              {type === "webhook" ? (
+                <div className="flex flex-col gap-3">
+                  <h4 className="text-xs font-medium">{t("channels.webhookConfig")}</h4>
+                  <div className="grid gap-3 sm:grid-cols-[1fr_8rem]">
+                    <Field>
+                      <FieldLabel htmlFor="channel-url" required>
+                        {t("channels.url")}
+                      </FieldLabel>
+                      <Input
+                        id="channel-url"
+                        type="url"
+                        inputMode="url"
+                        className="font-mono"
+                        placeholder={t("channels.urlPlaceholder")}
+                        value={url}
+                        onChange={(event) => setUrl(event.target.value)}
+                        required
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="channel-method">{t("channels.method")}</FieldLabel>
+                      <Select value={method} onValueChange={(value) => value && setMethod(value)}>
+                        <SelectTrigger id="channel-method">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {METHODS.map((option) => (
+                            <SelectItem key={option} value={option}>
+                              {option}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  </div>
+
                   <Field>
-                    <FieldLabel htmlFor="channel-url">{t("channels.url")}</FieldLabel>
-                    <Input
-                      id="channel-url"
-                      className="font-mono"
-                      value={url}
-                      onChange={(event) => setUrl(event.target.value)}
-                      required
-                    />
+                    <FieldLabel>{t("channels.headers")}</FieldLabel>
+                    <div className="flex flex-col gap-1.5">
+                      {headers.map((row, index) => (
+                        <div key={index} className="flex flex-col gap-1">
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              placeholder={t("channels.headerName")}
+                              aria-label={t("channels.headerNameLabel")}
+                              aria-invalid={headerValidation.errors[index] !== undefined || undefined}
+                              value={row.key}
+                              onChange={(event) =>
+                                setHeaders((current) =>
+                                  current.map((item, position) =>
+                                    position === index ? { ...item, key: event.target.value } : item,
+                                  ),
+                                )
+                              }
+                            />
+                            <Input
+                              placeholder={t("channels.headerValue")}
+                              aria-label={t("channels.headerValueLabel")}
+                              aria-invalid={headerValidation.errors[index] !== undefined || undefined}
+                              value={row.value}
+                              onChange={(event) =>
+                                setHeaders((current) =>
+                                  current.map((item, position) =>
+                                    position === index ? { ...item, value: event.target.value } : item,
+                                  ),
+                                )
+                              }
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              className={DANGER_ACTION}
+                              aria-label={t("form.removeItem")}
+                              onClick={() =>
+                                setHeaders((current) => current.filter((_, position) => position !== index))
+                              }
+                            >
+                              <X />
+                            </Button>
+                          </div>
+                          {headerValidation.errors[index] ? (
+                            <FieldErrorMessage>
+                              {headerValidation.errors[index] === "duplicate"
+                                ? t("channels.headerDuplicate")
+                                : t("channels.headerIncomplete")}
+                            </FieldErrorMessage>
+                          ) : null}
+                        </div>
+                      ))}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="self-start"
+                        onClick={() => setHeaders((current) => [...current, { key: "", value: "" }])}
+                      >
+                        <Plus />
+                        {t("action.add")}
+                      </Button>
+                    </div>
                   </Field>
+
                   <Field>
-                    <FieldLabel htmlFor="channel-method">{t("channels.method")}</FieldLabel>
-                    <Select value={method} onValueChange={(value) => value && setMethod(value)}>
-                      <SelectTrigger id="channel-method">
-                        <SelectValue />
+                    <FieldLabel htmlFor="channel-body">{t("channels.bodyTemplate")}</FieldLabel>
+                    <Textarea
+                      id="channel-body"
+                      className="font-mono"
+                      placeholder={t("channels.bodyPlaceholder")}
+                      value={bodyTemplate}
+                      onChange={(event) => setBodyTemplate(event.target.value)}
+                    />
+
+                    <FieldDescription>{t("channels.bodyTemplateHint")}</FieldDescription>
+                  </Field>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  <Field>
+                    <FieldLabel htmlFor="channel-plugin" required>
+                      {t("channels.plugin")}
+                    </FieldLabel>
+                    <Select value={pluginId} onValueChange={(value) => value && setPluginId(value)}>
+                      <SelectTrigger id="channel-plugin" aria-invalid={pluginRequiredError || undefined}>
+                        {pluginId === NO_PLUGIN ? (
+                          <span className="text-muted-foreground">{t("channels.selectPlugin")}</span>
+                        ) : (
+                          pluginId
+                        )}
                       </SelectTrigger>
                       <SelectContent>
-                        {METHODS.map((option) => (
-                          <SelectItem key={option} value={option}>
-                            {option}
+                        {notifiers.map((plugin) => (
+                          <SelectItem key={plugin.id} value={plugin.id}>
+                            {plugin.id}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
+
+                    {pluginRequiredError ? <FieldErrorMessage>{t("channels.pluginRequired")}</FieldErrorMessage> : null}
+                    {!plugins.isPending && notifiers.length === 0 ? (
+                      <FieldDescription>
+                        {t("channels.noNotifierPlugins")}{" "}
+                        <RouteLink route={{ name: "plugins" }} className="underline underline-offset-2">
+                          {t("monitors.goPlugins")}
+                        </RouteLink>
+                      </FieldDescription>
+                    ) : null}
                   </Field>
-                </div>
-
-                <Field>
-                  <FieldLabel>{t("channels.headers")}</FieldLabel>
-                  <div className="flex flex-col gap-1.5">
-                    {headers.map((row, index) => (
-                      <div key={index} className="flex items-center gap-1.5">
-                        <Input
-                          placeholder={t("channels.headerName")}
-                          value={row.key}
-                          onChange={(event) =>
-                            setHeaders((current) =>
-                              current.map((item, position) =>
-                                position === index ? { ...item, key: event.target.value } : item,
-                              ),
-                            )
-                          }
+                  {pluginId !== NO_PLUGIN ? (
+                    <>
+                      <h4 className="text-xs font-medium">{t("channels.pluginConfig")}</h4>
+                      {pluginDetail.isPending ? (
+                        <LoadingBlock rows={2} />
+                      ) : pluginDetail.error ? (
+                        <ErrorBlock error={pluginDetail.error} onRetry={() => void pluginDetail.refetch()} />
+                      ) : (
+                        <SchemaForm
+                          fields={fields}
+                          values={pluginValues}
+                          errors={pluginErrors}
+                          idPrefix="channel-config"
+                          onChange={(path, value) => setPluginValues((current) => ({ ...current, [path]: value }))}
                         />
-                        <Input
-                          placeholder={t("channels.headerValue")}
-                          value={row.value}
-                          onChange={(event) =>
-                            setHeaders((current) =>
-                              current.map((item, position) =>
-                                position === index ? { ...item, value: event.target.value } : item,
-                              ),
-                            )
-                          }
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          className={DANGER_ACTION}
-                          aria-label={t("form.removeItem")}
-                          onClick={() => setHeaders((current) => current.filter((_, position) => position !== index))}
-                        >
-                          <X />
-                        </Button>
-                      </div>
-                    ))}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="self-start"
-                      onClick={() => setHeaders((current) => [...current, { key: "", value: "" }])}
-                    >
-                      <Plus />
-                      {t("action.add")}
-                    </Button>
-                  </div>
-                </Field>
-
-                <Field>
-                  <FieldLabel htmlFor="channel-body">{t("channels.bodyTemplate")}</FieldLabel>
-                  <Textarea
-                    id="channel-body"
-                    value={bodyTemplate}
-                    onChange={(event) => setBodyTemplate(event.target.value)}
-                  />
-
-                  <FieldDescription>{t("channels.bodyTemplateHint")}</FieldDescription>
-                </Field>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3">
-                <Field>
-                  <FieldLabel htmlFor="channel-plugin">{t("channels.plugin")}</FieldLabel>
-                  <Select value={pluginId} onValueChange={(value) => value && setPluginId(value)}>
-                    <SelectTrigger id="channel-plugin">
-                      <SelectValue placeholder={t("channels.selectPlugin")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {notifiers.map((plugin) => (
-                        <SelectItem key={plugin.id} value={plugin.id}>
-                          {plugin.id}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-
-                  {notifiers.length === 0 ? (
-                    <FieldDescription>{t("channels.noNotifierPlugins")}</FieldDescription>
+                      )}
+                    </>
                   ) : null}
-                </Field>
-                {pluginId !== NO_PLUGIN ? (
-                  <>
-                    <h4 className="text-xs font-medium">{t("channels.pluginConfig")}</h4>
-                    <SchemaForm
-                      fields={fields}
-                      values={pluginValues}
-                      errors={pluginErrors}
-                      idPrefix="channel-config"
-                      onChange={(path, value) => setPluginValues((current) => ({ ...current, [path]: value }))}
-                    />
-                  </>
-                ) : null}
-              </div>
-            )}
+                </div>
+              )}
 
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-xs font-medium">{t("monitors.enabled")}</span>
-              <Switch checked={enabled} onCheckedChange={setEnabled} />
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldLabel htmlFor="channel-enabled">{t("monitors.enabled")}</FieldLabel>
+                  {channel ? <FieldDescription>{t("channels.testSavedHint")}</FieldDescription> : null}
+                </FieldContent>
+                <Switch
+                  id="channel-enabled"
+                  aria-label={t("monitors.enabled")}
+                  checked={enabled}
+                  onCheckedChange={setEnabled}
+                />
+              </Field>
+
+              {testResult ? (
+                <p
+                  className={cn(
+                    "rounded-md border px-3 py-2 text-xs",
+                    testResult.ok ? "border-up/30 bg-up-soft text-up" : "border-down/30 bg-down-soft text-down",
+                  )}
+                >
+                  {testResult.ok ? t("channels.testOk") : t("channels.testFailed")} — {testResult.message}
+                </p>
+              ) : null}
             </div>
-
-            {testResult ? (
-              <p
-                className={cn(
-                  "rounded-md border px-3 py-2 text-xs",
-                  testResult.ok ? "border-up/30 bg-up-soft text-up" : "border-down/30 bg-down-soft text-down",
-                )}
-              >
-                {testResult.ok ? t("channels.testOk") : t("channels.testFailed")} — {testResult.message}
-              </p>
-            ) : null}
-          </div>
-          <DialogFooter>
-            {channel ? (
-              <Button
-                type="button"
-                variant="ghost"
-                className="mr-auto"
-                disabled={submitting}
-                onClick={() => void sendTest()}
-              >
-                <Send />
-                {t("action.test")}
+            <DialogFooter>
+              {channel ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="mr-auto"
+                  disabled={submitting}
+                  onClick={() => void sendTest()}
+                >
+                  <Send />
+                  {t("action.test")}
+                </Button>
+              ) : null}
+              <Button type="button" variant="outline" disabled={submitting} onClick={requestClose}>
+                {t("action.cancel")}
               </Button>
-            ) : null}
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              {t("action.cancel")}
-            </Button>
-            <Button type="submit" disabled={submitting}>
-              {t("action.save")}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+              <Button type="submit" disabled={submitting}>
+                {t("action.save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <DiscardChangesDialog
+        open={dirtyClose.confirmOpen}
+        onConfirm={dirtyClose.confirmDiscard}
+        onCancel={dirtyClose.cancelDiscard}
+      />
+    </>
   );
 }

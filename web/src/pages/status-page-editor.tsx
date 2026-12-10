@@ -23,7 +23,17 @@ import { ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError as FieldErrorMessage,
+  FieldLabel,
+} from "@/components/ui/field";
+import { Chip } from "@/components/chip";
+import { DiscardChangesDialog } from "@/components/dirty-close-dialog";
+import { isSlug, parseBoundedInteger } from "@/lib/form-validation";
+import { navigate } from "@/lib/router";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -70,6 +80,11 @@ export function StatusPageEditorPage({ id }: { id: number }) {
   const [logoVersion, setLogoVersion] = useState<string | undefined>(undefined);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState("general");
+  const [passwordMode, setPasswordMode] = useState<"keep" | "set" | "clear">("keep");
+  const [passwordConfirm, setPasswordConfirm] = useState("");
+  const [saveErrors, setSaveErrors] = useState<Record<string, boolean>>({});
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
 
   // Background refetches must not clobber an in-progress edit: the form
   // resyncs from server data only while the draft is clean. Save/upload
@@ -86,6 +101,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
     setGroups(toDraftGroups(page.data));
     setHasLogo(page.data.hasLogo);
     setHasPassword(page.data.hasPassword);
+    setPasswordMode(page.data.hasPassword ? "keep" : "set");
     setLogoVersion(page.data.updatedAt);
     setDirty(false);
   }, [page.data]);
@@ -114,15 +130,35 @@ export function StatusPageEditorPage({ id }: { id: number }) {
 
   const save = async () => {
     if (!form) return;
+    const errors: Record<string, boolean> = {};
+    if (form.title.trim() === "") errors.title = true;
+    if (!isSlug(form.slug.trim())) errors.slug = true;
+    if (parseBoundedInteger(String(form.autoRefreshSec), 0) === null) errors.refresh = true;
+    if (form.barMode === "daily" && parseBoundedInteger(String(form.barDays), 1, 365) === null) errors.barDays = true;
+    if (passwordMode === "set" && hasPassword === false && form.password !== "" && form.password !== passwordConfirm)
+      errors.passwordConfirm = true;
+    if (passwordMode === "set" && form.password !== "" && passwordConfirm !== "" && form.password !== passwordConfirm)
+      errors.passwordConfirm = true;
+    setSaveErrors(errors);
+    if (Object.keys(errors).length > 0) return;
     setSaving(true);
     try {
-      const saved = await api.updateStatusPage(id, { ...form, groups: fromDraftGroups(groups) });
+      const payload: StatusPageInput = {
+        ...form,
+        groups: fromDraftGroups(groups),
+        password: passwordMode === "set" ? form.password : "",
+        clearPassword: passwordMode === "clear",
+      };
+      const saved = await api.updateStatusPage(id, payload);
       cacheStatusPage(queryClient, saved);
       setForm(toStatusPageInput(saved));
       setGroups(toDraftGroups(saved));
       setHasLogo(saved.hasLogo);
       setHasPassword(saved.hasPassword);
       setLogoVersion(saved.updatedAt);
+      setPasswordMode(saved.hasPassword ? "keep" : "set");
+      setPasswordConfirm("");
+      setSaveErrors({});
       setDirty(false);
       toast(t("state.saved"));
     } catch (cause) {
@@ -177,14 +213,17 @@ export function StatusPageEditorPage({ id }: { id: number }) {
     <>
       <PageHeader
         title={t("statusPageEditor.title")}
-        description={form.title}
+        description={dirty ? `${form.title} · ${t("statusPageEditor.unsavedBadge")}` : form.title}
         actions={
           <>
             <RouteLink
               route={{ name: "status-pages" }}
               className="text-sm text-muted-foreground hover:text-foreground"
               onClick={(event) => {
-                if (dirty && !window.confirm(t("statusPageEditor.unsaved"))) event.preventDefault();
+                if (dirty) {
+                  event.preventDefault();
+                  setLeaveConfirmOpen(true);
+                }
               }}
             >
               {t("statusPageEditor.back")}
@@ -192,23 +231,33 @@ export function StatusPageEditorPage({ id }: { id: number }) {
             <Button onClick={() => void save()} disabled={saving || !dirty}>
               <Save />
               {t("action.save")}
+              {dirty ? <span className="size-1.5 rounded-full bg-current" aria-hidden /> : null}
             </Button>
           </>
         }
       />
+      <DiscardChangesDialog
+        open={leaveConfirmOpen}
+        onConfirm={() => navigate({ name: "status-pages" })}
+        onCancel={() => setLeaveConfirmOpen(false)}
+      />
 
-      <Tabs defaultValue="general" className="gap-4">
+      <Tabs value={tab} onValueChange={setTab} className="gap-4">
         <TabsList
           variant="line"
           className="w-full justify-start overflow-x-auto border-b border-border/60 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {(
             ["general", "access", "appearance", "monitors", "incidents", "domains", "analytics", "preview"] as const
-          ).map((tab) => (
-            <TabsTrigger key={tab} value={tab} className="flex-none">
-              {t(`statusPageEditor.tab.${tab}`)}
+          ).map((tabName) => (
+            <TabsTrigger key={tabName} value={tabName} className="flex-none">
+              {t(`statusPageEditor.tab.${tabName}`)}
             </TabsTrigger>
           ))}
+          <Button variant="ghost" size="sm" className="ml-auto flex-none" onClick={() => setTab("preview")}>
+            <ExternalLink className="size-3.5" />
+            {t("statusPageEditor.tab.preview")}
+          </Button>
         </TabsList>
 
         <TabsContent value="general">
@@ -218,24 +267,44 @@ export function StatusPageEditorPage({ id }: { id: number }) {
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <Field>
-                <FieldLabel htmlFor="page-title">{t("statusPageEditor.pageTitle")}</FieldLabel>
-                <Input id="page-title" value={form.title} onChange={(event) => update("title", event.target.value)} />
+                <FieldLabel htmlFor="page-title" required>
+                  {t("statusPageEditor.pageTitle")}
+                </FieldLabel>
+                <Input
+                  id="page-title"
+                  placeholder={t("statusPageEditor.titlePlaceholder")}
+                  aria-invalid={saveErrors.title || undefined}
+                  value={form.title}
+                  onChange={(event) => update("title", event.target.value)}
+                />
+                {saveErrors.title ? <FieldErrorMessage>{t("statusPageEditor.titleRequired")}</FieldErrorMessage> : null}
               </Field>
               <Field>
-                <FieldLabel htmlFor="page-slug">{t("statusPageEditor.slug")}</FieldLabel>
+                <FieldLabel htmlFor="page-slug" required>
+                  {t("statusPageEditor.slug")}
+                </FieldLabel>
                 <Input
                   id="page-slug"
                   className="font-mono"
+                  placeholder="service-status"
+                  aria-invalid={saveErrors.slug || (form.slug !== "" && !isSlug(form.slug)) || undefined}
                   value={form.slug}
                   onChange={(event) => update("slug", event.target.value)}
                 />
-                <FieldDescription>{t("statusPages.slugHint", { slug: form.slug || "example" })}</FieldDescription>
+                {form.slug !== "" && !isSlug(form.slug) ? (
+                  <FieldErrorMessage>{t("statusPages.slugInvalid")}</FieldErrorMessage>
+                ) : saveErrors.slug ? (
+                  <FieldErrorMessage>{t("statusPages.slugInvalid")}</FieldErrorMessage>
+                ) : (
+                  <FieldDescription>{t("statusPages.slugHint", { slug: form.slug || "example" })}</FieldDescription>
+                )}
               </Field>
               <Field>
                 <FieldLabel htmlFor="page-description">{t("statusPageEditor.description")}</FieldLabel>
                 <Textarea
                   id="page-description"
                   rows={4}
+                  placeholder={t("statusPageEditor.descriptionPlaceholder")}
                   value={form.description}
                   onChange={(event) => update("description", event.target.value)}
                 />
@@ -246,6 +315,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                 <Textarea
                   id="page-footer"
                   rows={2}
+                  placeholder={t("statusPageEditor.footerPlaceholder")}
                   value={form.footerText}
                   onChange={(event) => update("footerText", event.target.value)}
                 />
@@ -255,6 +325,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                 <FieldLabel htmlFor="page-rss">{t("statusPageEditor.rssTitle")}</FieldLabel>
                 <Input
                   id="page-rss"
+                  placeholder={t("statusPageEditor.rssTitlePlaceholder")}
                   value={form.rssTitle}
                   onChange={(event) => update("rssTitle", event.target.value)}
                 />
@@ -284,42 +355,104 @@ export function StatusPageEditorPage({ id }: { id: number }) {
               <CardTitle>{t("statusPageEditor.tab.access")}</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-medium">{t("statusPageEditor.published")}</p>
-                  <p className="text-xs text-muted-foreground">{t("statusPageEditor.publishedHint")}</p>
-                </div>
-                <Switch checked={form.published} onCheckedChange={(checked) => update("published", checked)} />
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium">{t("statusPageEditor.indexing")}</span>
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldLabel htmlFor="page-published">{t("statusPageEditor.published")}</FieldLabel>
+                  <FieldDescription>{t("statusPageEditor.publishedHint")}</FieldDescription>
+                </FieldContent>
                 <Switch
+                  id="page-published"
+                  aria-label={t("statusPageEditor.published")}
+                  checked={form.published}
+                  onCheckedChange={(checked) => update("published", checked)}
+                />
+              </Field>
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldLabel htmlFor="page-indexing">{t("statusPageEditor.indexing")}</FieldLabel>
+                </FieldContent>
+                <Switch
+                  id="page-indexing"
+                  aria-label={t("statusPageEditor.indexing")}
                   checked={form.searchEngineIndex}
                   onCheckedChange={(checked) => update("searchEngineIndex", checked)}
                 />
-              </div>
-              <Field>
-                <FieldLabel htmlFor="page-password">{t("statusPageEditor.password")}</FieldLabel>
-                <Input
-                  id="page-password"
-                  type="password"
-                  autoComplete="new-password"
-                  value={form.password}
-                  onChange={(event) => update("password", event.target.value)}
-                />
-                <FieldDescription>
-                  {hasPassword ? `${t("statusPageEditor.passwordSet")} ` : ""}
-                  {t("statusPageEditor.passwordHint")}
-                </FieldDescription>
               </Field>
-              {hasPassword ? (
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs font-medium">{t("statusPageEditor.clearPassword")}</span>
-                  <Switch
-                    checked={form.clearPassword}
-                    onCheckedChange={(checked) => update("clearPassword", checked)}
+
+              <fieldset className="flex flex-col gap-2">
+                <legend className="text-sm font-medium">{t("statusPageEditor.password")}</legend>
+                {hasPassword ? (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name="password-mode"
+                      checked={passwordMode === "keep"}
+                      onChange={() => setPasswordMode("keep")}
+                      className="accent-primary"
+                    />
+                    {t("statusPageEditor.passwordModeKeep")}
+                  </label>
+                ) : null}
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="password-mode"
+                    checked={passwordMode === "set"}
+                    onChange={() => setPasswordMode("set")}
+                    className="accent-primary"
                   />
-                </div>
+                  {t("statusPageEditor.passwordModeSet")}
+                </label>
+                {hasPassword ? (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name="password-mode"
+                      checked={passwordMode === "clear"}
+                      onChange={() => setPasswordMode("clear")}
+                      className="accent-primary"
+                    />
+                    {t("statusPageEditor.passwordModeClear")}
+                  </label>
+                ) : null}
+              </fieldset>
+
+              {passwordMode === "set" ? (
+                <>
+                  <Field>
+                    <FieldLabel htmlFor="page-password">{t("statusPageEditor.passwordModeSet")}</FieldLabel>
+                    <Input
+                      id="page-password"
+                      type="password"
+                      autoComplete="new-password"
+                      value={form.password}
+                      onChange={(event) => update("password", event.target.value)}
+                    />
+                    <FieldDescription>{t("statusPageEditor.passwordHint")}</FieldDescription>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="page-password-confirm">{t("statusPageEditor.passwordConfirm")}</FieldLabel>
+                    <Input
+                      id="page-password-confirm"
+                      type="password"
+                      autoComplete="new-password"
+                      value={passwordConfirm}
+                      aria-invalid={
+                        saveErrors.passwordConfirm ||
+                        (form.password !== "" && passwordConfirm !== "" && form.password !== passwordConfirm) ||
+                        undefined
+                      }
+                      onChange={(event) => setPasswordConfirm(event.target.value)}
+                    />
+                    {saveErrors.passwordConfirm ||
+                    (form.password !== "" && passwordConfirm !== "" && form.password !== passwordConfirm) ? (
+                      <FieldErrorMessage>{t("settings.passwordMismatch")}</FieldErrorMessage>
+                    ) : null}
+                  </Field>
+                </>
+              ) : null}
+              {passwordMode === "keep" && hasPassword ? (
+                <p className="text-xs text-muted-foreground">{t("statusPageEditor.passwordSet")}</p>
               ) : null}
             </CardContent>
           </Panel>
@@ -399,7 +532,9 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                     </Button>
                   ) : null}
                 </div>
-                <FieldDescription>{t("statusPageEditor.logoHint")}</FieldDescription>
+                <FieldDescription>
+                  {t("statusPageEditor.logoHint")} <Chip>{t("statusPageEditor.logoInstant")}</Chip>
+                </FieldDescription>
               </Field>
 
               <div className="grid gap-3 sm:grid-cols-3">
@@ -408,11 +543,18 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                   <Input
                     id="page-refresh"
                     type="number"
+                    inputMode="numeric"
                     min={0}
+                    placeholder={t("statusPageEditor.refreshPlaceholder")}
+                    aria-invalid={saveErrors.refresh || undefined}
                     value={form.autoRefreshSec}
                     onChange={(event) => update("autoRefreshSec", Number(event.target.value))}
                   />
-                  <FieldDescription>{t("statusPageEditor.refreshHint")}</FieldDescription>
+                  {saveErrors.refresh ? (
+                    <FieldErrorMessage>{t("monitors.invalidNumber")}</FieldErrorMessage>
+                  ) : (
+                    <FieldDescription>{t("statusPageEditor.refreshHint")}</FieldDescription>
+                  )}
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="page-bar-mode">{t("statusPageEditor.barMode")}</FieldLabel>
@@ -435,107 +577,144 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                     <Input
                       id="page-bar-days"
                       type="number"
+                      inputMode="numeric"
                       min={1}
                       max={365}
+                      placeholder={t("statusPageEditor.barDaysPlaceholder")}
+                      aria-invalid={saveErrors.barDays || undefined}
                       value={form.barDays}
                       onChange={(event) => update("barDays", Number(event.target.value))}
                     />
+                    {saveErrors.barDays ? <FieldErrorMessage>{t("monitors.invalidNumber")}</FieldErrorMessage> : null}
                   </Field>
                 ) : null}
               </div>
 
-              <Field>
-                <FieldLabel htmlFor="page-scope">{t("statusPageEditor.probeScope")}</FieldLabel>
-                <Select
-                  value={selectedProbes.length > 0 ? "selected" : form.probeScope}
-                  onValueChange={(value) =>
-                    update(
-                      "probeScope",
-                      value === "selected" ? (selectedProbes[0] ?? "local") : (value ?? form.probeScope),
-                    )
-                  }
-                >
-                  <SelectTrigger id="page-scope">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="local">{t("statusPageEditor.probeScope.local")}</SelectItem>
-                    <SelectItem value="all">{t("statusPageEditor.probeScope.all")}</SelectItem>
-                    <SelectItem value="selected">{t("statusPageEditor.probeScope.selected")}</SelectItem>
-                  </SelectContent>
-                </Select>
-                {selectedProbes.length > 0 ? (
-                  <div className="mt-2 flex flex-wrap gap-3">
-                    {[{ id: "local", name: t("statusPageEditor.probeScope.local") }, ...(probes.data ?? [])].map(
-                      (probe) => (
-                        <label key={probe.id} className="flex items-center gap-2 text-xs">
-                          <Checkbox
-                            checked={selectedProbes.includes(probe.id)}
-                            onCheckedChange={(checked) => {
-                              const next = checked
-                                ? [...selectedProbes, probe.id]
-                                : selectedProbes.filter((value) => value !== probe.id);
-                              update("probeScope", next.length === 0 ? "local" : next.join(","));
-                            }}
-                          />
-                          {probe.name}
-                        </label>
-                      ),
-                    )}
-                  </div>
-                ) : null}
-              </Field>
-
-              <Field>
-                <FieldLabel htmlFor="page-css">{t("statusPageEditor.customCss")}</FieldLabel>
-                <Textarea
-                  id="page-css"
-                  rows={6}
-                  className="font-mono text-xs"
-                  value={form.customCss}
-                  onChange={(event) => update("customCss", event.target.value)}
-                />
-              </Field>
-
-              {(
-                [
-                  ["showTags", "statusPageEditor.showTags"],
-                  ["showPoweredBy", "statusPageEditor.showPoweredBy"],
-                  ["showCertificateExpiry", "statusPageEditor.showCertExpiry"],
-                  ["showOnlyLastHeartbeat", "statusPageEditor.showLastHeartbeat"],
-                ] as const
-              ).map(([key, label]) => (
-                <div key={key} className="flex items-center justify-between gap-3">
-                  <span className="text-xs font-medium">{t(label)}</span>
-                  <Switch checked={form[key]} onCheckedChange={(checked) => update(key, checked)} />
+              <details className="rounded-xl border border-border/60">
+                <summary className="cursor-pointer px-3.5 py-3 text-xs font-medium">
+                  {t("statusPageEditor.advanced")}
+                </summary>
+                <div className="px-3.5 pb-3.5">
+                  <Field>
+                    <FieldLabel htmlFor="page-css">{t("statusPageEditor.customCss")}</FieldLabel>
+                    <Textarea
+                      id="page-css"
+                      rows={6}
+                      className="font-mono text-xs"
+                      placeholder={t("statusPageEditor.cssPlaceholder")}
+                      spellCheck={false}
+                      value={form.customCss}
+                      onChange={(event) => update("customCss", event.target.value)}
+                    />
+                  </Field>
                 </div>
-              ))}
+              </details>
+
+              <div className="space-y-2">
+                <h4 className="text-xs font-medium text-muted-foreground">{t("statusPageEditor.displayOptions")}</h4>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {(
+                    [
+                      ["showTags", "statusPageEditor.showTags"],
+                      ["showPoweredBy", "statusPageEditor.showPoweredBy"],
+                      ["showCertificateExpiry", "statusPageEditor.showCertExpiry"],
+                      ["showOnlyLastHeartbeat", "statusPageEditor.showLastHeartbeat"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <Field key={key} orientation="horizontal">
+                      <FieldContent>
+                        <FieldLabel htmlFor={`page-${key}`}>{t(label)}</FieldLabel>
+                      </FieldContent>
+                      <Switch
+                        id={`page-${key}`}
+                        aria-label={t(label)}
+                        checked={form[key]}
+                        onCheckedChange={(checked) => update(key, checked)}
+                      />
+                    </Field>
+                  ))}
+                </div>
+              </div>
             </CardContent>
           </Panel>
         </TabsContent>
 
         <TabsContent value="monitors">
           <div className="flex flex-col gap-3">
+            <Panel>
+              <CardHeader>
+                <CardTitle>{t("statusPageEditor.dataScopeTitle")}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {probes.isPending ? <LoadingBlock rows={1} /> : null}
+                {probes.error ? <ErrorBlock error={probes.error} onRetry={() => void probes.refetch()} /> : null}
+                <Field>
+                  <FieldLabel htmlFor="page-scope">{t("statusPageEditor.probeScope")}</FieldLabel>
+                  <Select
+                    value={selectedProbes.length > 0 ? "selected" : form.probeScope}
+                    onValueChange={(value) =>
+                      update(
+                        "probeScope",
+                        value === "selected" ? (selectedProbes[0] ?? "local") : (value ?? form.probeScope),
+                      )
+                    }
+                  >
+                    <SelectTrigger id="page-scope">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="local">{t("statusPageEditor.probeScope.local")}</SelectItem>
+                      <SelectItem value="all">{t("statusPageEditor.probeScope.all")}</SelectItem>
+                      <SelectItem value="selected">{t("statusPageEditor.probeScope.selected")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {selectedProbes.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-3">
+                      {[{ id: "local", name: t("statusPageEditor.probeScope.local") }, ...(probes.data ?? [])].map(
+                        (probe) => (
+                          <label key={probe.id} className="flex items-center gap-2 text-xs">
+                            <Checkbox
+                              checked={selectedProbes.includes(probe.id)}
+                              onCheckedChange={(checked) => {
+                                const next = checked
+                                  ? [...selectedProbes, probe.id]
+                                  : selectedProbes.filter((value) => value !== probe.id);
+                                update("probeScope", next.length === 0 ? "local" : next.join(","));
+                              }}
+                            />
+                            {probe.name}
+                          </label>
+                        ),
+                      )}
+                    </div>
+                  ) : null}
+                </Field>
+              </CardContent>
+            </Panel>
+            {monitors.isPending ? <LoadingBlock rows={2} /> : null}
+            {monitors.error ? <ErrorBlock error={monitors.error} onRetry={() => void monitors.refetch()} /> : null}
+
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onGroupDragEnd}>
               <SortableContext items={groups.map((group) => group.key)} strategy={verticalListSortingStrategy}>
-                {groups.map((group, index) => (
+                {groups.map((group) => (
                   <SortableGroup key={group.key} id={group.key} label={t("statusPageEditor.groupName")}>
                     {(handle) => (
                       <GroupCard
                         group={group}
-                        index={index}
-                        total={groups.length}
                         handle={handle}
                         monitors={monitors.data ?? []}
                         usedMonitorIds={groups.flatMap((entry) => entry.monitors.map((monitor) => monitor.monitorId))}
+                        usedByOtherGroups={groups
+                          .filter((entry) => entry.key !== group.key)
+                          .flatMap((entry) =>
+                            entry.monitors.map((monitor) => ({
+                              monitorId: monitor.monitorId,
+                              groupName: entry.name || t("statusPageEditor.groupName"),
+                            })),
+                          )}
                         onChange={(next) =>
                           changeGroups(groups.map((entry) => (entry.key === group.key ? next : entry)))
                         }
-                        onMove={(delta) => {
-                          const to = index + delta;
-                          if (to < 0 || to >= groups.length) return;
-                          changeGroups(arrayMove(groups, index, to));
-                        }}
                         onRemove={() => changeGroups(groups.filter((entry) => entry.key !== group.key))}
                       />
                     )}
@@ -664,7 +843,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                       <Input
                         id="analytics-script"
                         className="font-mono"
-                        placeholder="https://analytics.example.com/script.js"
+                        placeholder={t("statusPageEditor.analyticsScriptPlaceholder")}
                         value={form.analyticsScriptUrl}
                         onChange={(event) => update("analyticsScriptUrl", event.target.value)}
                       />
@@ -693,11 +872,24 @@ export function StatusPageEditorPage({ id }: { id: number }) {
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <p className="text-xs text-muted-foreground">{t("statusPageEditor.previewHint")}</p>
-              <iframe
-                title={t("statusPageEditor.tab.preview")}
-                src={`/status/${form.slug}`}
-                className="h-[38rem] w-full rounded-xl ring-1 ring-border/60"
-              />
+              {dirty ? (
+                <p className="flex items-center gap-2 rounded-xl bg-degraded-soft px-3.5 py-2.5 text-xs text-degraded ring-1 ring-degraded/25">
+                  {t("statusPageEditor.previewSavedOnly")}
+                </p>
+              ) : null}
+              <div className="relative">
+                <iframe
+                  title={t("statusPageEditor.tab.preview")}
+                  src={`/status/${form.slug}`}
+                  sandbox="allow-scripts"
+                  className="h-[38rem] w-full rounded-xl ring-1 ring-border/60"
+                />
+                {dirty ? (
+                  <span className="absolute top-3 right-3">
+                    <Chip variant="brand">{t("statusPageEditor.unsavedBadge")}</Chip>
+                  </span>
+                ) : null}
+              </div>
             </CardContent>
           </Panel>
         </TabsContent>
@@ -739,23 +931,19 @@ function SortableGroup({
 
 function GroupCard({
   group,
-  index,
-  total,
   handle,
   monitors,
   usedMonitorIds,
+  usedByOtherGroups,
   onChange,
-  onMove,
   onRemove,
 }: {
   group: DraftGroup;
-  index: number;
-  total: number;
   handle: ReactNode;
   monitors: Monitor[];
   usedMonitorIds: number[];
+  usedByOtherGroups: Array<{ monitorId: number; groupName: string }>;
   onChange: (group: DraftGroup) => void;
-  onMove: (delta: number) => void;
   onRemove: () => void;
 }) {
   const { t } = useI18n();
@@ -774,6 +962,7 @@ function GroupCard({
         {handle}
         <Input
           className="max-w-64"
+          aria-label={t("statusPageEditor.groupNameLabel")}
           placeholder={t("statusPageEditor.groupName")}
           value={group.name}
           onChange={(event) => onChange({ ...group, name: event.target.value })}
@@ -786,24 +975,6 @@ function GroupCard({
           {t("statusPageEditor.groupVisible")}
         </label>
         <div className="ml-auto flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            disabled={index === 0}
-            aria-label={t("statusPageEditor.moveUp")}
-            onClick={() => onMove(-1)}
-          >
-            <ArrowUp />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            disabled={index === total - 1}
-            aria-label={t("statusPageEditor.moveDown")}
-            onClick={() => onMove(1)}
-          >
-            <ArrowDown />
-          </Button>
           <Button
             variant="ghost"
             size="icon-sm"
@@ -828,6 +999,7 @@ function GroupCard({
             </span>
             <Input
               className="w-48"
+              aria-label={t("statusPageEditor.monitorNameLabel")}
               placeholder={t("statusPageEditor.monitorName")}
               value={entry.customName}
               onChange={(event) =>
@@ -840,6 +1012,7 @@ function GroupCard({
             />
             <Input
               className="w-56 font-mono text-xs"
+              aria-label={t("statusPageEditor.monitorLinkLabel")}
               placeholder={t("statusPageEditor.monitorLink")}
               value={entry.linkUrl}
               onChange={(event) =>
@@ -903,6 +1076,16 @@ function GroupCard({
             </SelectContent>
           </Select>
         )}
+        {usedByOtherGroups.length > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {usedByOtherGroups
+              .map(
+                (used) =>
+                  `${byId.get(used.monitorId)?.name ?? `#${used.monitorId}`} — ${t("monitors.usedInGroup", { group: used.groupName })}`,
+              )
+              .join("; ")}
+          </p>
+        ) : null}
       </CardContent>
     </Panel>
   );

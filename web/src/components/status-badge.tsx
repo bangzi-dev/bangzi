@@ -40,8 +40,9 @@ const DOT_FILL: Record<Status, string> = {
 export function StatusDot({ status, paused, className }: { status: Status; paused?: boolean; className?: string }) {
   const { t } = useI18n();
   // A paused monitor keeps its last known status, so the dot has to say
-  // "paused" on its own; amber is the colour the console already uses for it.
-  const tone: Status = paused ? "degraded" : status;
+  // "paused" on its own. Neutral grey keeps it distinct from degraded amber
+  // in both colour and monochrome printing.
+  const tone: Status = paused ? "pending" : status;
   return (
     <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-full", DOT_RING[tone], className)}>
       <span className={cn("size-2.5 rounded-full", DOT_FILL[tone])} />
@@ -86,9 +87,11 @@ export function StatusMeter({ ratio, status }: { ratio: number; status: Status }
   return (
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" role="presentation">
       <div
+        aria-hidden
         className={cn("h-full rounded-full transition-[width] duration-500", METER_FILL[status])}
         style={{ width: `${width}%` }}
       />
+      <span className="sr-only">{Math.round(clamped * 100)}%</span>
     </div>
   );
 }
