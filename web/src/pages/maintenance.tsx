@@ -34,6 +34,7 @@ import { Field, FieldDescription, FieldError as FieldErrorMessage, FieldLabel } 
 import { CheckList } from "@/components/check-list";
 import { DiscardChangesDialog, useDirtyClose } from "@/components/dirty-close-dialog";
 import { listTimeZones } from "@/lib/timezones";
+import { MarkdownPreview } from "@/components/markdown-preview";
 import { parseBoundedInteger } from "@/lib/form-validation";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -368,6 +369,7 @@ function MaintenanceDialog({
                 onChange={(event) => setForm({ ...form, description: event.target.value })}
               />
               <FieldDescription>{t("announcements.markdownHint")}</FieldDescription>
+              <MarkdownPreview source={form.description} />
             </Field>
 
             <Field>

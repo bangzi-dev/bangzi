@@ -144,6 +144,52 @@ body {
 .maintenance { border-left-color: var(--bangzi-accent, var(--fallback-accent)); }
 .announcement-title, .maintenance-title { font-weight: 600; margin: 0 0 .2rem; }
 .announcement-body p, .maintenance-body p { margin: 0 0 .3rem; }
+/* Operator Markdown (announcements, maintenance, page description) renders
+   through goldmark; give its elements the same quiet typography as the rest
+   of the skin instead of browser defaults. */
+.announcement-body h1, .announcement-body h2, .announcement-body h3,
+.announcement-body h4, .announcement-body h5, .announcement-body h6,
+.maintenance-body h1, .maintenance-body h2, .maintenance-body h3,
+.maintenance-body h4, .maintenance-body h5, .maintenance-body h6,
+.status-description h1, .status-description h2, .status-description h3,
+.status-description h4, .status-description h5, .status-description h6 {
+  font-size: 1.05em; line-height: 1.3; margin: .55em 0 .3em;
+}
+.announcement-body ul, .announcement-body ol,
+.maintenance-body ul, .maintenance-body ol,
+.status-description ul, .status-description ol { margin: .35em 0; padding-left: 1.3em; }
+.announcement-body li, .maintenance-body li, .status-description li { margin: .15em 0; }
+.announcement-body code, .maintenance-body code, .status-description code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .85em;
+  background: color-mix(in srgb, var(--bangzi-fg, var(--fallback-fg)) 8%, transparent);
+  padding: .1em .35em; border-radius: 4px;
+}
+.announcement-body pre, .maintenance-body pre, .status-description pre {
+  overflow-x: auto; background: color-mix(in srgb, var(--bangzi-fg, var(--fallback-fg)) 8%, transparent);
+  padding: .6em .8em; border-radius: 8px; margin: .5em 0;
+}
+.announcement-body pre code, .maintenance-body pre code, .status-description pre code {
+  background: transparent; padding: 0;
+}
+.announcement-body blockquote, .maintenance-body blockquote, .status-description blockquote {
+  border-left: 3px solid var(--bangzi-border, var(--fallback-border));
+  margin: .5em 0; padding-left: .7em; color: var(--bangzi-muted, var(--fallback-muted));
+}
+.announcement-body table, .maintenance-body table, .status-description table {
+  border-collapse: collapse; margin: .5em 0; font-size: .9em;
+}
+.announcement-body th, .announcement-body td,
+.maintenance-body th, .maintenance-body td,
+.status-description th, .status-description td {
+  border: 1px solid var(--bangzi-border, var(--fallback-border)); padding: .25em .5em; text-align: left;
+}
+.announcement-body hr, .maintenance-body hr, .status-description hr {
+  border: none; border-top: 1px solid var(--bangzi-border, var(--fallback-border)); margin: .8em 0;
+}
+.announcement-body a, .maintenance-body a, .status-description a {
+  color: var(--bangzi-accent, var(--fallback-accent)); text-decoration: underline; text-underline-offset: 2px;
+}
+.announcement-body img, .maintenance-body img, .status-description img { max-width: 100%; height: auto; }
 .announcement-time, .maintenance-time { color: var(--bangzi-muted, var(--fallback-muted)); font-size: .8rem; margin: 0; }
 .history-day { font-size: .8rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bangzi-muted, var(--fallback-muted)); margin: 1.25rem 0 .5rem; }
 .history .incident { border-left-color: var(--bangzi-none, var(--fallback-none)); }

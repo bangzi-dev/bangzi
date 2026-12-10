@@ -31,6 +31,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { DiscardChangesDialog, useDirtyClose } from "@/components/dirty-close-dialog";
+import { MarkdownPreview } from "@/components/markdown-preview";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -282,12 +283,7 @@ function AnnouncementDialog({
                 onChange={(event) => setForm({ ...form, content: event.target.value })}
               />
               <FieldDescription>{t("announcements.markdownHint")}</FieldDescription>
-              {form.content.trim() !== "" ? (
-                <div className="rounded-xl px-3.5 py-2.5 ring-1 ring-border/60">
-                  <p className="mb-1 text-[11px] font-medium text-muted-foreground">{t("form.preview")}</p>
-                  <p className="whitespace-pre-wrap text-sm">{form.content}</p>
-                </div>
-              ) : null}
+              <MarkdownPreview source={form.content} />
             </Field>
             <Field>
               <FieldLabel htmlFor="announcement-style">{t("announcements.style")}</FieldLabel>
