@@ -230,16 +230,18 @@ export function MonitorsPage() {
         </span>
 
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={cn("relative z-10", ROW_ACTION)}
-              aria-label={t("monitors.rowActions")}
-              disabled={busyId === monitor.id}
-            >
-              <MoreHorizontal />
-            </Button>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={cn("relative z-10", ROW_ACTION)}
+                aria-label={t("monitors.rowActions")}
+                disabled={busyId === monitor.id}
+              />
+            }
+          >
+            <MoreHorizontal />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem
@@ -292,13 +294,11 @@ export function MonitorsPage() {
           </div>
 
           <Popover>
-            <PopoverTrigger asChild>
-              <Button variant="outline" size="icon" aria-label={t("monitors.filter")}>
-                <SlidersHorizontal />
-              </Button>
+            <PopoverTrigger render={<Button variant="outline" size="icon" aria-label={t("monitors.filter")} />}>
+              <SlidersHorizontal />
             </PopoverTrigger>
             <PopoverContent className="flex flex-col gap-3">
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <Select value={statusFilter} onValueChange={(value) => value && setStatusFilter(value)}>
                 <SelectTrigger className="w-full" aria-label={t("monitors.filterStatus")}>
                   <SelectValue />
                 </SelectTrigger>
@@ -311,7 +311,7 @@ export function MonitorsPage() {
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={kindFilter} onValueChange={setKindFilter}>
+              <Select value={kindFilter} onValueChange={(value) => value && setKindFilter(value)}>
                 <SelectTrigger className="w-full" aria-label={t("monitors.filterKind")}>
                   <SelectValue />
                 </SelectTrigger>
@@ -333,14 +333,16 @@ export function MonitorsPage() {
               {t("monitors.new")}
             </Button>
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  size="default"
-                  className="rounded-l-none border-l border-primary-foreground/20 px-2"
-                  aria-label={t("monitors.new")}
-                >
-                  <ChevronDown />
-                </Button>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    size="default"
+                    className="rounded-l-none border-l border-primary-foreground/20 px-2"
+                    aria-label={t("monitors.new")}
+                  />
+                }
+              >
+                <ChevronDown />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 {KINDS.map((kind) => (

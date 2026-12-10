@@ -188,7 +188,7 @@ export function ChannelForm({
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="channel-method">{t("channels.method")}</FieldLabel>
-                    <Select value={method} onValueChange={setMethod}>
+                    <Select value={method} onValueChange={(value) => value && setMethod(value)}>
                       <SelectTrigger id="channel-method">
                         <SelectValue />
                       </SelectTrigger>
@@ -270,7 +270,7 @@ export function ChannelForm({
               <div className="flex flex-col gap-3">
                 <Field>
                   <FieldLabel htmlFor="channel-plugin">{t("channels.plugin")}</FieldLabel>
-                  <Select value={pluginId} onValueChange={setPluginId}>
+                  <Select value={pluginId} onValueChange={(value) => value && setPluginId(value)}>
                     <SelectTrigger id="channel-plugin">
                       <SelectValue placeholder={t("channels.selectPlugin")} />
                     </SelectTrigger>

@@ -460,7 +460,7 @@ export function OverviewPage() {
               </h2>
               <div className="flex items-center gap-3">
                 <Select value={sort} onValueChange={(value) => setSort(value as Sort)}>
-                  <SelectTrigger size="sm" className="w-32" aria-label={t("overview.sortBy")}>
+                  <SelectTrigger size="sm" className="w-36" aria-label={t("overview.sortBy")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

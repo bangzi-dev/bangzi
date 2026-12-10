@@ -212,7 +212,7 @@ export function MonitorForm({
             {kind === "plugin" ? (
               <Field>
                 <FieldLabel htmlFor="monitor-plugin">{t("monitors.plugin")}</FieldLabel>
-                <Select value={pluginId} onValueChange={setPluginId}>
+                <Select value={pluginId} onValueChange={(value) => value && setPluginId(value)}>
                   <SelectTrigger id="monitor-plugin">
                     <SelectValue placeholder={t("monitors.selectPlugin")} />
                   </SelectTrigger>
@@ -302,7 +302,7 @@ export function MonitorForm({
               <Field>
                 <FieldLabel htmlFor="monitor-policy">{t("monitors.probePolicy")}</FieldLabel>
                 <div className="flex items-center gap-2">
-                  <Select value={policy} onValueChange={setPolicy}>
+                  <Select value={policy} onValueChange={(value) => value && setPolicy(value)}>
                     <SelectTrigger id="monitor-policy">
                       <SelectValue />
                     </SelectTrigger>

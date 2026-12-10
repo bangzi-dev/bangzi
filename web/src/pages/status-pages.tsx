@@ -121,26 +121,26 @@ export function StatusPagesPage() {
                 </Badge>
 
                 <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className={cn("relative z-10", ROW_ACTION)}
-                      aria-label={t("action.details")}
-                    >
-                      <MoreHorizontal />
-                    </Button>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className={cn("relative z-10", ROW_ACTION)}
+                        aria-label={t("action.details")}
+                      />
+                    }
+                  >
+                    <MoreHorizontal />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem onSelect={() => navigate({ name: "status-page", id: page.id })}>
                       <Pencil />
                       {t("action.edit")}
                     </DropdownMenuItem>
-                    <DropdownMenuItem asChild>
-                      <a href={page.url} target="_blank" rel="noopener noreferrer">
-                        <ExternalLink />
-                        {t("statusPages.open")}
-                      </a>
+                    <DropdownMenuItem render={<a href={page.url} target="_blank" rel="noopener noreferrer" />}>
+                      <ExternalLink />
+                      {t("statusPages.open")}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(page)}>
