@@ -244,6 +244,7 @@ func (s *Server) routes() {
 	m := s.mux
 
 	m.HandleFunc("GET /healthz", s.handleHealth)
+	m.HandleFunc("GET /metrics", s.handleMetrics)
 
 	m.HandleFunc("GET /api/v1/auth/session", s.handleSession)
 	m.HandleFunc("POST /api/v1/auth/setup", s.handleSetup)

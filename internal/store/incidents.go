@@ -217,3 +217,12 @@ func incidentsFromRows(rows []dbgen.Incident) []model.Incident {
 	}
 	return out
 }
+
+// CountOpenIncidents reports how many incidents are still running.
+func (s *Store) CountOpenIncidents(ctx context.Context) (int64, error) {
+	count, err := s.queries.CountOpenIncidents(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("count open incidents: %w", err)
+	}
+	return count, nil
+}
