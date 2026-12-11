@@ -229,7 +229,7 @@ function CreateStatusPageDialog({
           if (!next) requestClose();
         }}
       >
-        <DialogContent>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{t("statusPages.createTitle")}</DialogTitle>
             <DialogDescription>{t("statusPages.createDescription")}</DialogDescription>

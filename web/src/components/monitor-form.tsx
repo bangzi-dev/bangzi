@@ -51,6 +51,7 @@ function NumberField({
   onChange,
   invalid,
   description,
+  className,
 }: {
   id: string;
   label: string;
@@ -59,10 +60,11 @@ function NumberField({
   onChange: (value: string) => void;
   invalid?: boolean;
   description?: string;
+  className?: string;
 }) {
   const { t } = useI18n();
   return (
-    <Field data-invalid={invalid || undefined}>
+    <Field data-invalid={invalid || undefined} className={className}>
       <FieldLabel htmlFor={id} required>
         {label}
       </FieldLabel>
@@ -249,7 +251,7 @@ export function MonitorForm({
             <DialogDescription>{t("monitors.subtitle")}</DialogDescription>
           </DialogHeader>
           <form className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]" onSubmit={submit}>
-            <div className="flex flex-col gap-3 px-4 py-3">
+            <div className="flex flex-col gap-3">
               {error ? <ErrorBlock error={errorMessage(error)} /> : null}
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field>
@@ -317,7 +319,7 @@ export function MonitorForm({
                 <FieldDescription>{t("monitors.targetHint")}</FieldDescription>
               </Field>
 
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <NumberField
                   id="monitor-interval"
                   label={t("monitors.interval")}
@@ -357,9 +359,10 @@ export function MonitorForm({
                   min={0}
                   invalid={numericErrors.remindAfterMin}
                   description={t("monitors.remindAfterHint")}
+                  className="col-span-2 sm:col-span-1"
                   onChange={setRemindAfterMin}
                 />
-                <Field>
+                <Field className="col-span-2 sm:col-span-1">
                   <FieldLabel htmlFor="monitor-policy">{t("monitors.probePolicy")}</FieldLabel>
                   <Select value={policy} onValueChange={(value) => value && setPolicy(value)}>
                     <SelectTrigger id="monitor-policy">

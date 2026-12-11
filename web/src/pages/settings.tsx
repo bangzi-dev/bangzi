@@ -611,9 +611,9 @@ export function SettingsPage() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t("settings.probeName")}</TableHead>
-                        <TableHead>{t("settings.probeLocation")}</TableHead>
+                        <TableHead className="hidden sm:table-cell">{t("settings.probeLocation")}</TableHead>
                         <TableHead>{t("plugins.version")}</TableHead>
-                        <TableHead>{t("settings.protocol")}</TableHead>
+                        <TableHead className="hidden sm:table-cell">{t("settings.protocol")}</TableHead>
                         <TableHead>{t("settings.lastSeen")}</TableHead>
                         <TableHead className="w-12" />
                       </TableRow>
@@ -622,9 +622,13 @@ export function SettingsPage() {
                       {(probes.data ?? []).map((probe) => (
                         <TableRow key={probe.id}>
                           <TableCell className="font-medium">{probe.name}</TableCell>
-                          <TableCell className="text-xs text-muted-foreground">{probe.location}</TableCell>
+                          <TableCell className="hidden text-xs text-muted-foreground sm:table-cell">
+                            {probe.location}
+                          </TableCell>
                           <TableCell className="num font-mono text-xs">{probe.version ?? "—"}</TableCell>
-                          <TableCell className="num font-mono text-xs">{probe.protocolVersion}</TableCell>
+                          <TableCell className="hidden font-mono text-xs sm:table-cell">
+                            {probe.protocolVersion}
+                          </TableCell>
                           <TableCell className="num text-xs text-muted-foreground">
                             {probe.lastSeenAt
                               ? formatRelativeTime(probe.lastSeenAt, Date.now(), locale)
@@ -698,7 +702,7 @@ export function SettingsPage() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t("settings.tokenName")}</TableHead>
-                        <TableHead>{t("settings.tokenCreated")}</TableHead>
+                        <TableHead className="hidden sm:table-cell">{t("settings.tokenCreated")}</TableHead>
                         <TableHead>{t("settings.tokenLastUsed")}</TableHead>
                         <TableHead className="w-12" />
                       </TableRow>
@@ -707,7 +711,7 @@ export function SettingsPage() {
                       {(tokens.data ?? []).map((token) => (
                         <TableRow key={token.id}>
                           <TableCell className="font-medium">{token.name}</TableCell>
-                          <TableCell className="num text-xs text-muted-foreground">
+                          <TableCell className="hidden text-xs text-muted-foreground sm:table-cell">
                             {formatDateTime(token.createdAt, locale)}
                           </TableCell>
                           <TableCell className="num text-xs text-muted-foreground">

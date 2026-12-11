@@ -29,7 +29,7 @@ import type { MarketEntry, PluginInfo } from "@/lib/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidatePluginQueries, useMarketQuery, usePluginQuery, usePluginsQuery } from "@/lib/queries/plugins";
 import { useI18n } from "@/lib/use-i18n";
-import { errorMessage } from "@/lib/utils";
+import { cn, errorMessage } from "@/lib/utils";
 import { PLUGIN_KINDS, pluginKindLabel } from "@/lib/kind-label";
 import { PluginKindIcon } from "@/components/kind-icon";
 import { toast } from "sonner";
@@ -65,7 +65,7 @@ function PermissionList({ permissions }: { permissions: string[] }) {
   return (
     <ul className="flex flex-wrap gap-1">
       {permissions.map((permission) => (
-        <li key={permission} className="rounded-sm border border-border px-1.5 py-0.5 font-mono text-xs">
+        <li key={permission} className="rounded-md bg-muted px-2 py-0.5 font-mono text-[11px] text-foreground/80">
           {permission}
         </li>
       ))}
@@ -93,12 +93,23 @@ function EntryPermissions({ entry }: { entry: MarketEntry }) {
   const { t } = useI18n();
   return (
     <div className="space-y-1.5">
-      <h4 className="text-xs font-medium">{t("plugins.permissionsTitle")}</h4>
+      <h4 className="text-[13px] font-medium">{t("plugins.permissionsTitle")}</h4>
       {entry.permissions && entry.permissions.length > 0 ? (
         <PermissionList permissions={entry.permissions} />
       ) : (
         <p className="text-xs text-muted-foreground">{t("plugins.permissionsUnknown")}</p>
       )}
+    </div>
+  );
+}
+
+// One label/value row of the detail panel: fixed label column so every
+// value starts at the same x, value takes the rest and wraps anywhere.
+function MetaRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-baseline gap-3 px-3 py-2">
+      <dt className="w-[5.25rem] shrink-0 text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{children}</dd>
     </div>
   );
 }
@@ -146,74 +157,80 @@ function DetailDialog({
   // hand: the manifest once the detail arrives, the index entry until then.
   const source = manifest ?? entry;
   const localized = useMemo(() => (source ? localizeDocument(source, locale) : undefined), [source, locale]);
-  const name = localized?.name ?? pluginId;
+  const name = localized?.name ?? pluginId ?? entry?.id;
   const description = localized?.description;
+  // A market entry that is not installed has no pluginId yet, but the index
+  // row knows its id — the panel shows that instead of a blank ID line.
+  const idValue = pluginId ?? entry?.id;
+  const homepage = manifest?.homepage ?? entry?.homepage;
+  const homepageLabel = homepage?.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
   return (
     <>
       {/* The parent only mounts this dialog once something is selected, and a market entry that is not installed yet has no pluginId to compare against. */}
       <Dialog open onOpenChange={(open) => !open && onClose()}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="grid-rows-[auto_minmax(0,1fr)_auto] max-h-[90dvh] [overscroll-behavior:contain] sm:max-w-lg">
           <DialogHeader>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 pr-9">
               <PluginIcon kind={detail.data?.kind ?? entry?.kind ?? ""} src={iconSrc} size="lg" />
-              <DialogTitle>{name}</DialogTitle>
+              <DialogTitle className="min-w-0 [overflow-wrap:anywhere]">{name}</DialogTitle>
             </div>
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-3 overflow-y-auto px-4 py-3 text-xs">
+          <div className="flex min-h-0 flex-col gap-4 overflow-y-auto text-xs [scrollbar-gutter:stable]">
             {detail.error ? <ErrorBlock error={detail.error} onRetry={() => void detail.refetch()} /> : null}
-            <div className="grid grid-cols-2 gap-2">
-              <span className="text-muted-foreground">{t("plugins.id")}</span>
-              <span className="font-mono">{pluginId}</span>
-              <span className="text-muted-foreground">{t("plugins.version")}</span>
-              <span className="num font-mono">{detail.data?.version ?? entry?.version}</span>
-              <span className="text-muted-foreground">{t("plugins.kind")}</span>
-              <span>{pluginKindLabel(t, detail.data?.kind ?? entry?.kind ?? "")}</span>
-              <span className="text-muted-foreground">{t("plugins.author")}</span>
-              <span>{manifest?.author ?? entry?.author ?? t("state.unknown")}</span>
-              <span className="text-muted-foreground">{t("plugins.source")}</span>
-              <span>
+            <dl className="divide-y divide-border/60 rounded-lg border border-border/70 bg-muted/40">
+              <MetaRow label={t("plugins.id")}>
+                <span className="font-mono">{idValue}</span>
+              </MetaRow>
+              <MetaRow label={t("plugins.version")}>
+                <span className="num font-mono">{detail.data?.version ?? entry?.version}</span>
+              </MetaRow>
+              <MetaRow label={t("plugins.kind")}>{pluginKindLabel(t, detail.data?.kind ?? entry?.kind ?? "")}</MetaRow>
+              <MetaRow label={t("plugins.author")}>{manifest?.author ?? entry?.author ?? t("state.unknown")}</MetaRow>
+              <MetaRow label={t("plugins.source")}>
                 <SourceBadge source={detail.data?.source ?? entry?.source ?? "community"} />
-              </span>
-              <span className="text-muted-foreground">{t("plugins.hostApiVersion")}</span>
-              <span className="font-mono">{manifest?.hostApiVersion ?? entry?.hostApiVersion}</span>
+              </MetaRow>
+              <MetaRow label={t("plugins.hostApiVersion")}>
+                <span className="font-mono">{manifest?.hostApiVersion ?? entry?.hostApiVersion}</span>
+              </MetaRow>
               {entry ? (
-                <>
-                  <span className="text-muted-foreground">{t("plugins.npmPackage")}</span>
+                <MetaRow label={t("plugins.npmPackage")}>
                   <span className="font-mono">{entry.npmPackage}</span>
-                </>
+                </MetaRow>
               ) : null}
-              {detail.data?.lastError ? (
-                <>
-                  <span className="text-muted-foreground">{t("plugins.lastError")}</span>
-                  <span className="text-down">{detail.data.lastError}</span>
-                </>
+              {homepage ? (
+                <MetaRow label={t("plugins.homepage")}>
+                  <a
+                    className="inline-flex max-w-full items-start gap-1 font-mono text-[11px] font-normal text-primary hover:underline"
+                    href={homepage}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <span className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]">{homepageLabel}</span>
+                    <ExternalLink className="mt-0.5 size-3 shrink-0" />
+                  </a>
+                </MetaRow>
               ) : null}
-            </div>
+            </dl>
 
-            {(manifest?.homepage ?? entry?.homepage) ? (
-              <a
-                className="inline-flex items-center gap-1 text-primary hover:underline"
-                href={manifest?.homepage ?? entry?.homepage}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {t("plugins.homepage")}
-                <ExternalLink className="size-3" />
-              </a>
+            {detail.data?.lastError ? (
+              <p className="rounded-lg bg-down-soft px-3 py-2 text-down [overflow-wrap:anywhere]">
+                <span className="font-medium">{t("plugins.lastError")}:</span> {detail.data.lastError}
+              </p>
             ) : null}
 
             {entry && !detail.data ? <EntryPermissions entry={entry} /> : null}
 
             {detail.data ? (
               <div className="space-y-1.5">
-                <h4 className="font-medium">{t("plugins.permissions")}</h4>
+                <h4 className="text-[13px] font-medium">{t("plugins.permissions")}</h4>
                 {permissions.length > 0 || !endpointFields ? <PermissionList permissions={permissions} /> : null}
                 {endpointFields ? (
-                  <p className="text-xs text-muted-foreground">
-                    {t("plugins.tcpEndpointFromConfig")} <code>{endpointFields.host}</code>:
-                    <code>{endpointFields.port}</code>
+                  <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                    {t("plugins.tcpEndpointFromConfig")}{" "}
+                    <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">{endpointFields.host}</code>:
+                    <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">{endpointFields.port}</code>
                   </p>
                 ) : null}
               </div>
@@ -221,51 +238,83 @@ function DetailDialog({
 
             {versions.length > 0 ? (
               <div className="space-y-1.5">
-                <h4 className="font-medium">{t("plugins.versions")}</h4>
-                <p className="num font-mono text-muted-foreground">{versions.join(", ")}</p>
+                <h4 className="text-[13px] font-medium">{t("plugins.versions")}</h4>
+                <ul className="flex flex-wrap gap-1">
+                  {versions.map((version) => (
+                    <li
+                      key={version}
+                      className={cn(
+                        "num rounded-md px-2 py-0.5 font-mono text-[11px]",
+                        version === detail.data?.version
+                          ? "bg-primary font-medium text-primary-foreground"
+                          : "bg-muted text-foreground/80",
+                      )}
+                    >
+                      {version}
+                    </li>
+                  ))}
+                </ul>
               </div>
             ) : null}
           </div>
-          <DialogFooter>
+          {/* Mobile: one control row (enable cluster left, rollback right)
+              with the rollback hint as a caption underneath, then the
+              actions. On wide screens both wrappers dissolve (sm:contents)
+              into the footer's single row: rollback left, enable and
+              actions right, hint under the rollback button. */}
+          <DialogFooter className="flex-col gap-3 sm:flex-row sm:items-center">
             {detail.data ? (
-              <>
-                <div className="mr-auto flex flex-col gap-1">
-                  <Button
-                    variant="ghost"
-                    disabled={busy || versions.length < 2}
-                    onClick={() => setConfirmRollback(true)}
-                  >
-                    {busy ? <LoaderCircle className="animate-spin" /> : <RotateCcw />}
-                    {t("action.rollback")}
-                  </Button>
-                  {versions.length < 2 ? (
-                    <span className="text-[11px] text-muted-foreground">{t("plugins.rollbackUnavailable")}</span>
-                  ) : null}
+              <div className="flex flex-col gap-1.5 sm:contents">
+                <div className="flex items-center justify-between gap-2 sm:contents">
+                  <div className="flex items-center gap-2 sm:order-2">
+                    <span className="text-xs text-muted-foreground">{t("plugins.enable")}</span>
+                    <Switch
+                      checked={detail.data.enabled}
+                      disabled={busy}
+                      aria-label={`${t("plugins.enable")}: ${pluginId ?? ""}`}
+                      onCheckedChange={(checked) =>
+                        void run(
+                          () => api.setPluginEnabled(pluginId ?? "", checked),
+                          checked ? "plugins.enabled" : "plugins.disabled",
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="sm:order-1 sm:mr-auto">
+                    <Button
+                      variant="ghost"
+                      className="max-sm:-mr-2"
+                      disabled={busy || versions.length < 2}
+                      onClick={() => setConfirmRollback(true)}
+                    >
+                      {busy ? <LoaderCircle className="animate-spin" /> : <RotateCcw />}
+                      {t("action.rollback")}
+                    </Button>
+                    {versions.length < 2 ? (
+                      <span className="mt-1 hidden text-[11px] text-muted-foreground sm:block">
+                        {t("plugins.rollbackUnavailable")}
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground">{t("plugins.enable")}</span>
-                  <Switch
-                    checked={detail.data.enabled}
-                    disabled={busy}
-                    onCheckedChange={(checked) =>
-                      void run(
-                        () => api.setPluginEnabled(pluginId ?? "", checked),
-                        checked ? "plugins.enabled" : "plugins.disabled",
-                      )
-                    }
-                  />
-                </div>
-              </>
+                {versions.length < 2 ? (
+                  <span className="text-[11px] text-muted-foreground sm:hidden">
+                    {t("plugins.rollbackUnavailable")}
+                  </span>
+                ) : null}
+              </div>
             ) : null}
-            {!detail.data && entry && !entry.installedVersion ? (
-              <Button onClick={() => onInstall(entry)}>
-                <Download />
-                {t("action.install")}
+            <div className="flex gap-2 sm:contents">
+              <Button variant="outline" className="flex-1 sm:order-4 sm:flex-none" onClick={onClose}>
+                {t("action.close")}
               </Button>
-            ) : null}
-            <Button variant="outline" onClick={onClose}>
-              {t("action.close")}
-            </Button>
+              {!detail.data && entry && !entry.installedVersion ? (
+                <Button className="flex-1 sm:order-3 sm:flex-none" onClick={() => onInstall(entry)}>
+                  <Download />
+                  {t("action.install")}
+                </Button>
+              ) : null}
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -419,91 +468,156 @@ export function PluginsPage() {
                 }
               />
             ) : (
-              <Panel className="py-0">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("plugins.id")}</TableHead>
-                      <TableHead>{t("plugins.kind")}</TableHead>
-                      <TableHead>{t("plugins.version")}</TableHead>
-                      <TableHead>{t("plugins.source")}</TableHead>
-                      <TableHead className="text-right">{t("plugins.failureCount")}</TableHead>
-                      <TableHead>{t("plugins.enable")}</TableHead>
-                      <TableHead className="text-right" />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
+              <>
+                <Panel className="py-0 sm:hidden">
+                  <ul className="divide-y divide-border/60">
                     {plugins.map((plugin) => (
-                      <TableRow key={plugin.id}>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            <PluginIcon
-                              size="sm"
-                              kind={plugin.kind}
-                              src={api.pluginIconURL(plugin.id, plugin.version)}
-                            />
-                            <button
-                              type="button"
-                              className="cursor-pointer font-mono text-xs hover:underline"
-                              onClick={() => {
-                                setDetailEntry(null);
-                                setDetailId(plugin.id);
-                              }}
-                            >
-                              {plugin.id}
-                            </button>
-                          </div>
-                          {plugin.lastError ? (
-                            <span className="block max-w-64 truncate text-xs text-down">{plugin.lastError}</span>
-                          ) : null}
-                        </TableCell>
-                        <TableCell className="text-xs">
-                          <span className="inline-flex items-center gap-1.5">
-                            <PluginKindIcon kind={plugin.kind} />
-                            {pluginKindLabel(t, plugin.kind)}
-                          </span>
-                        </TableCell>
-                        <TableCell className="num font-mono text-xs">{plugin.version}</TableCell>
-                        <TableCell>
-                          <SourceBadge source={plugin.source} />
-                        </TableCell>
-                        <TableCell className="num text-right text-xs">{plugin.failureCount}</TableCell>
-                        <TableCell>
+                      <li key={plugin.id} className="flex flex-col gap-1.5 px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <PluginIcon size="sm" kind={plugin.kind} src={api.pluginIconURL(plugin.id, plugin.version)} />
+                          <button
+                            type="button"
+                            className="min-w-0 flex-1 cursor-pointer text-left font-mono text-[13px] hover:underline"
+                            onClick={() => {
+                              setDetailEntry(null);
+                              setDetailId(plugin.id);
+                            }}
+                          >
+                            {plugin.id}
+                          </button>
+                          <span className="num shrink-0 font-mono text-xs text-muted-foreground">{plugin.version}</span>
                           <Switch
                             checked={plugin.enabled}
                             disabled={busyKey !== null}
                             aria-label={`${t("plugins.enable")}: ${plugin.id}`}
                             onCheckedChange={(checked) => void toggleEnabled(plugin, checked)}
                           />
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="inline-flex items-center gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => {
-                                setDetailEntry(null);
-                                setDetailId(plugin.id);
-                              }}
-                            >
-                              {t("action.details")}
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              className={DANGER_ACTION}
-                              aria-label={t("action.uninstall")}
-                              onClick={() => setUninstalling(plugin)}
-                            >
-                              <Trash2 />
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
+                        </div>
+                        <div className="flex items-center gap-2 pl-[2.375rem] text-xs text-muted-foreground">
+                          <span className="inline-flex shrink-0 items-center gap-1.5">
+                            <PluginKindIcon kind={plugin.kind} />
+                            {pluginKindLabel(t, plugin.kind)}
+                          </span>
+                          <SourceBadge source={plugin.source} />
+                          {plugin.failureCount > 0 ? (
+                            <span className="num shrink-0 text-down">
+                              {t("plugins.failureCount")} {plugin.failureCount}
+                            </span>
+                          ) : null}
+                          <span className="flex-1" />
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setDetailEntry(null);
+                              setDetailId(plugin.id);
+                            }}
+                          >
+                            {t("action.details")}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className={DANGER_ACTION}
+                            aria-label={t("action.uninstall")}
+                            onClick={() => setUninstalling(plugin)}
+                          >
+                            <Trash2 />
+                          </Button>
+                        </div>
+                        {plugin.lastError ? (
+                          <span className="truncate pl-[2.375rem] text-xs text-down">{plugin.lastError}</span>
+                        ) : null}
+                      </li>
                     ))}
-                  </TableBody>
-                </Table>
-              </Panel>
+                  </ul>
+                </Panel>
+                <Panel className="hidden py-0 sm:block">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t("plugins.id")}</TableHead>
+                        <TableHead>{t("plugins.kind")}</TableHead>
+                        <TableHead>{t("plugins.version")}</TableHead>
+                        <TableHead>{t("plugins.source")}</TableHead>
+                        <TableHead className="text-right">{t("plugins.failureCount")}</TableHead>
+                        <TableHead>{t("plugins.enable")}</TableHead>
+                        <TableHead className="text-right" />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {plugins.map((plugin) => (
+                        <TableRow key={plugin.id}>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <PluginIcon
+                                size="sm"
+                                kind={plugin.kind}
+                                src={api.pluginIconURL(plugin.id, plugin.version)}
+                              />
+                              <button
+                                type="button"
+                                className="cursor-pointer font-mono text-xs hover:underline"
+                                onClick={() => {
+                                  setDetailEntry(null);
+                                  setDetailId(plugin.id);
+                                }}
+                              >
+                                {plugin.id}
+                              </button>
+                            </div>
+                            {plugin.lastError ? (
+                              <span className="block max-w-64 truncate text-xs text-down">{plugin.lastError}</span>
+                            ) : null}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            <span className="inline-flex items-center gap-1.5">
+                              <PluginKindIcon kind={plugin.kind} />
+                              {pluginKindLabel(t, plugin.kind)}
+                            </span>
+                          </TableCell>
+                          <TableCell className="num font-mono text-xs">{plugin.version}</TableCell>
+                          <TableCell>
+                            <SourceBadge source={plugin.source} />
+                          </TableCell>
+                          <TableCell className="num text-right text-xs">{plugin.failureCount}</TableCell>
+                          <TableCell>
+                            <Switch
+                              checked={plugin.enabled}
+                              disabled={busyKey !== null}
+                              aria-label={`${t("plugins.enable")}: ${plugin.id}`}
+                              onCheckedChange={(checked) => void toggleEnabled(plugin, checked)}
+                            />
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setDetailEntry(null);
+                                  setDetailId(plugin.id);
+                                }}
+                              >
+                                {t("action.details")}
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className={DANGER_ACTION}
+                                aria-label={t("action.uninstall")}
+                                onClick={() => setUninstalling(plugin)}
+                              >
+                                <Trash2 />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Panel>
+              </>
             )
           ) : null}
         </TabsContent>
@@ -576,108 +690,193 @@ export function PluginsPage() {
                 }
               />
             ) : (
-              <Panel className="py-0">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("plugins.id")}</TableHead>
-                      <TableHead>{t("plugins.kind")}</TableHead>
-                      <TableHead>{t("plugins.author")}</TableHead>
-                      <TableHead>{t("plugins.version")}</TableHead>
-                      <TableHead className="text-right" />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
+              <>
+                <Panel className="py-0 sm:hidden">
+                  <ul className="divide-y divide-border/60">
                     {entries.map(({ entry, name, description }) => (
-                      <TableRow key={entry.id}>
-                        <TableCell className="max-w-80">
-                          <div className="flex items-center gap-2">
-                            <PluginIcon size="sm" kind={entry.kind} src={entry.iconUrl} />
-                            <button
-                              type="button"
-                              className="cursor-pointer text-left font-medium hover:underline"
+                      <li key={entry.id} className="flex flex-col gap-1 px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <PluginIcon size="sm" kind={entry.kind} src={entry.iconUrl} />
+                          <button
+                            type="button"
+                            className="min-w-0 flex-1 cursor-pointer truncate text-left font-medium hover:underline"
+                            onClick={() => {
+                              setDetailEntry(entry);
+                              setDetailId(entry.installedVersion ? entry.id : null);
+                            }}
+                          >
+                            {name}
+                          </button>
+                          {entry.updateAvailable ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={busyKey !== null}
+                              onClick={() => setUpgrading(entry)}
+                            >
+                              <BusyLabel busy={busyKey === `upgrade:${entry.id}`} busyText={t("plugins.upgrading")}>
+                                <Download />
+                                {t("action.upgrade")}
+                              </BusyLabel>
+                            </Button>
+                          ) : entry.installedVersion ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
                               onClick={() => {
                                 setDetailEntry(entry);
-                                setDetailId(entry.installedVersion ? entry.id : null);
+                                setDetailId(entry.id);
                               }}
                             >
-                              {name}
-                            </button>
-                          </div>
-                          <span className="block truncate text-xs text-muted-foreground">{description}</span>
-                        </TableCell>
-                        <TableCell className="text-xs">
+                              {t("action.details")}
+                            </Button>
+                          ) : (
+                            <Button size="sm" disabled={busyKey !== null} onClick={() => setInstalling(entry)}>
+                              <BusyLabel busy={busyKey === `install:${entry.id}`} busyText={t("plugins.installing")}>
+                                <Download />
+                                {t("action.install")}
+                              </BusyLabel>
+                            </Button>
+                          )}
+                        </div>
+                        <p className="truncate pl-[2.375rem] text-xs text-muted-foreground">{description}</p>
+                        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-[2.375rem] text-[11px] text-muted-foreground">
                           <span className="inline-flex items-center gap-1.5">
                             <PluginKindIcon kind={entry.kind} />
                             {pluginKindLabel(t, entry.kind)}
                           </span>
-                        </TableCell>
-                        <TableCell className="text-xs">
-                          <div className="flex items-center gap-1.5">
-                            <SourceBadge source={entry.source} />
-                            <span>{entry.author}</span>
-                          </div>
-                        </TableCell>
-                        <TableCell className="num font-mono text-xs">
-                          {entry.version}
+                          <SourceBadge source={entry.source} />
+                          <span>{entry.author}</span>
+                          <span className="num font-mono">{entry.version}</span>
                           {entry.installedVersion ? (
-                            <span className="block text-muted-foreground">
+                            <span>
                               {t("plugins.installedVersion")}: {entry.installedVersion}
                             </span>
                           ) : null}
                           {entry.updateAvailable ? (
-                            <span className="mt-1 inline-flex rounded-full bg-degraded-soft px-2 py-0.5 text-xs font-medium text-degraded ring-1 ring-inset ring-degraded/30">
+                            <span className="inline-flex rounded-full bg-degraded-soft px-2 py-0.5 font-medium text-degraded ring-1 ring-inset ring-degraded/30">
                               {t("plugins.updateAvailable")}
                             </span>
                           ) : null}
                           {entry.unverified ? (
                             <span
                               title={t("plugins.unverifiedHint")}
-                              className="mt-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground ring-1 ring-inset ring-border"
+                              className="inline-flex rounded-full bg-muted px-2 py-0.5 font-medium ring-1 ring-inset ring-border"
                             >
                               {t("plugins.unverified")}
                             </span>
                           ) : null}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="inline-flex items-center gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => {
-                                setDetailEntry(entry);
-                                setDetailId(entry.installedVersion ? entry.id : null);
-                              }}
-                            >
-                              {t("action.details")}
-                            </Button>
-                            {entry.updateAvailable ? (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={busyKey !== null}
-                                onClick={() => setUpgrading(entry)}
-                              >
-                                <BusyLabel busy={busyKey === `upgrade:${entry.id}`} busyText={t("plugins.upgrading")}>
-                                  <Download />
-                                  {t("action.upgrade")}
-                                </BusyLabel>
-                              </Button>
-                            ) : entry.installedVersion ? null : (
-                              <Button size="sm" disabled={busyKey !== null} onClick={() => setInstalling(entry)}>
-                                <BusyLabel busy={busyKey === `install:${entry.id}`} busyText={t("plugins.installing")}>
-                                  <Download />
-                                  {t("action.install")}
-                                </BusyLabel>
-                              </Button>
-                            )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
+                        </p>
+                      </li>
                     ))}
-                  </TableBody>
-                </Table>
-              </Panel>
+                  </ul>
+                </Panel>
+                <Panel className="hidden py-0 sm:block">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t("plugins.id")}</TableHead>
+                        <TableHead>{t("plugins.kind")}</TableHead>
+                        <TableHead>{t("plugins.author")}</TableHead>
+                        <TableHead>{t("plugins.version")}</TableHead>
+                        <TableHead className="text-right" />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {entries.map(({ entry, name, description }) => (
+                        <TableRow key={entry.id}>
+                          <TableCell className="max-w-80">
+                            <div className="flex items-center gap-2">
+                              <PluginIcon size="sm" kind={entry.kind} src={entry.iconUrl} />
+                              <button
+                                type="button"
+                                className="cursor-pointer text-left font-medium hover:underline"
+                                onClick={() => {
+                                  setDetailEntry(entry);
+                                  setDetailId(entry.installedVersion ? entry.id : null);
+                                }}
+                              >
+                                {name}
+                              </button>
+                            </div>
+                            <span className="block truncate text-xs text-muted-foreground">{description}</span>
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            <span className="inline-flex items-center gap-1.5">
+                              <PluginKindIcon kind={entry.kind} />
+                              {pluginKindLabel(t, entry.kind)}
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            <div className="flex items-center gap-1.5">
+                              <SourceBadge source={entry.source} />
+                              <span>{entry.author}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell className="num font-mono text-xs">
+                            {entry.version}
+                            {entry.installedVersion ? (
+                              <span className="block text-muted-foreground">
+                                {t("plugins.installedVersion")}: {entry.installedVersion}
+                              </span>
+                            ) : null}
+                            {entry.updateAvailable ? (
+                              <span className="mt-1 inline-flex rounded-full bg-degraded-soft px-2 py-0.5 text-xs font-medium text-degraded ring-1 ring-inset ring-degraded/30">
+                                {t("plugins.updateAvailable")}
+                              </span>
+                            ) : null}
+                            {entry.unverified ? (
+                              <span
+                                title={t("plugins.unverifiedHint")}
+                                className="mt-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground ring-1 ring-inset ring-border"
+                              >
+                                {t("plugins.unverified")}
+                              </span>
+                            ) : null}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setDetailEntry(entry);
+                                  setDetailId(entry.installedVersion ? entry.id : null);
+                                }}
+                              >
+                                {t("action.details")}
+                              </Button>
+                              {entry.updateAvailable ? (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={busyKey !== null}
+                                  onClick={() => setUpgrading(entry)}
+                                >
+                                  <BusyLabel busy={busyKey === `upgrade:${entry.id}`} busyText={t("plugins.upgrading")}>
+                                    <Download />
+                                    {t("action.upgrade")}
+                                  </BusyLabel>
+                                </Button>
+                              ) : entry.installedVersion ? null : (
+                                <Button size="sm" disabled={busyKey !== null} onClick={() => setInstalling(entry)}>
+                                  <BusyLabel
+                                    busy={busyKey === `install:${entry.id}`}
+                                    busyText={t("plugins.installing")}
+                                  >
+                                    <Download />
+                                    {t("action.install")}
+                                  </BusyLabel>
+                                </Button>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Panel>
+              </>
             )
           ) : null}
         </TabsContent>

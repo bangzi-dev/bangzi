@@ -235,7 +235,7 @@ function AnnouncementDialog({
           if (!next) requestClose();
         }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{announcement ? t("action.edit") : t("announcements.new")}</DialogTitle>
             <DialogDescription>{t("announcements.description")}</DialogDescription>
