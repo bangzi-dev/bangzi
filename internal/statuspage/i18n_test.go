@@ -22,6 +22,10 @@ func TestNegotiateLanguage(t *testing.T) {
 		{"zh-MO", LanguageZHTW},
 		{"zh-Hant-TW", LanguageZHTW},
 		{"zh-SG", LanguageZH},
+		{"ja-JP", LanguageJA},
+		{"ja", LanguageJA},
+		{"ja;q=0.1,en;q=0.9", LanguageEN},
+		{"de;q=0.7,ja;q=0.8", LanguageJA},
 		{"en;q=0.9,zh-TW;q=0.8", LanguageEN},
 		{"en-US,en;q=0.9", LanguageEN},
 		{"fr-FR,fr;q=0.9", LanguageEN},
@@ -54,7 +58,7 @@ func TestResolveLanguage(t *testing.T) {
 }
 
 func TestParseLanguage(t *testing.T) {
-	for _, value := range []string{"auto", "en", "zh", " ZH ", "zh-TW", " ZH-tw "} {
+	for _, value := range []string{"auto", "en", "zh", " ZH ", "zh-TW", " ZH-tw ", "ja", " JA "} {
 		if _, err := ParseLanguage(value); err != nil {
 			t.Errorf("%q should be accepted: %v", value, err)
 		}
@@ -161,5 +165,20 @@ func TestPageLanguageFollowsTheVisitor(t *testing.T) {
 	}
 	if !strings.Contains(body, "監控項目") && !strings.Contains(body, "尚無資料") {
 		t.Errorf("the page should use Taiwan terms: %s", body[:min(len(body), 1200)])
+	}
+
+	// A Japanese visitor must get the Japanese catalog, never a fallback.
+	body, code = fetchWithLanguage(t, f.handler, "/status/auto", "ja-JP,ja;q=0.9,en;q=0.5")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, `lang="ja"`) {
+		t.Errorf("the html element should declare ja: %s", body[:min(len(body), 400)])
+	}
+	if !strings.Contains(body, "すべてのシステムが正常に稼働しています") {
+		t.Errorf("the banner should be Japanese: %s", body[:min(len(body), 1200)])
+	}
+	if strings.Contains(body, "All systems operational") {
+		t.Errorf("no English banner should remain: %s", body[:min(len(body), 1200)])
 	}
 }
