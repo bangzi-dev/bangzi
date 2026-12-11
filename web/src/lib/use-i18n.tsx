@@ -22,7 +22,8 @@ function initialLanguage(): Language {
       stored === "ja" ||
       stored === "pt-BR" ||
       stored === "de" ||
-      stored === "fr"
+      stored === "fr" ||
+      stored === "es"
     )
       return stored;
   } catch {
