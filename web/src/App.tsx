@@ -32,7 +32,7 @@ function Routes({ session, build, onSession }: { session: Session; build: BuildI
   }, [path]);
 
   if (session.setupRequired || !session.authenticated) {
-    return <LoginPage setupRequired={session.setupRequired} build={build} onAuthenticated={onSession} />;
+    return <LoginPage setupRequired={session.setupRequired} onAuthenticated={onSession} />;
   }
 
   const logout = () => {
