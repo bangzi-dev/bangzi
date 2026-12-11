@@ -139,6 +139,13 @@ cd bangzi/web && bun install && cd ..
 make build     # web -> embed -> go build -o bangzi ./cmd/bangzi
 ```
 
+### Behind a reverse proxy
+
+Bangzi has no built-in TLS: terminate HTTPS at a reverse proxy in front of
+it, and set `BANGZI_COOKIE_SECURE=true`. See
+[docs/reverse-proxy.md](docs/reverse-proxy.md) for the requirements any such
+proxy must meet and copy-paste examples for Caddy and nginx.
+
 ### Multiple locations
 
 Every monitor has a `local` result from the host itself. Add a location by
