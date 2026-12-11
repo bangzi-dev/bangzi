@@ -274,7 +274,7 @@ export function MonitorsPage() {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem
-              onSelect={() => {
+              onClick={() => {
                 setEditing(monitor);
                 setPresetKind(undefined);
                 setFormOpen(true);
@@ -283,16 +283,16 @@ export function MonitorsPage() {
               <Pencil />
               {t("action.edit")}
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void toggleEnabled(monitor, !monitor.enabled)}>
+            <DropdownMenuItem onClick={() => void toggleEnabled(monitor, !monitor.enabled)}>
               {monitor.enabled ? <Pause /> : <Play />}
               {monitor.enabled ? t("monitors.pause") : t("monitors.resume")}
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void runCheck(monitor)}>
+            <DropdownMenuItem onClick={() => void runCheck(monitor)}>
               <Zap />
               {t("action.checkNow")}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(monitor)}>
+            <DropdownMenuItem variant="destructive" onClick={() => setDeleting(monitor)}>
               <Trash2 />
               {t("action.delete")}
             </DropdownMenuItem>
@@ -387,7 +387,7 @@ export function MonitorsPage() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 {MONITOR_KINDS.map((kind) => (
-                  <DropdownMenuItem key={kind} onSelect={() => openCreate(kind)}>
+                  <DropdownMenuItem key={kind} onClick={() => openCreate(kind)}>
                     <KindIcon kind={kind} />
                     {t("monitors.createKind", { kind: monitorKindLabel(t, kind) })}
                   </DropdownMenuItem>

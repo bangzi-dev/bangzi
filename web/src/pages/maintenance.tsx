@@ -195,7 +195,7 @@ export function MaintenancePage() {
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem
-                      onSelect={() => {
+                      onClick={() => {
                         setEditing(window);
                         setFormOpen(true);
                       }}
@@ -204,7 +204,7 @@ export function MaintenancePage() {
                       {t("action.edit")}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(window)}>
+                    <DropdownMenuItem variant="destructive" onClick={() => setDeleting(window)}>
                       <Trash2 />
                       {t("action.delete")}
                     </DropdownMenuItem>
