@@ -20,11 +20,12 @@ const (
 	LanguageZH   Language = "zh"
 	LanguageZHTW Language = "zh-TW"
 	LanguageJA   Language = "ja"
+	LanguagePTBR Language = "pt-BR"
 )
 
 // Languages lists the values the console offers for a page, "auto" first.
 func Languages() []Language {
-	return []Language{LanguageAuto, LanguageEN, LanguageZH, LanguageZHTW, LanguageJA}
+	return []Language{LanguageAuto, LanguageEN, LanguageZH, LanguageZHTW, LanguageJA, LanguagePTBR}
 }
 
 // ParseLanguage validates a stored or submitted language setting.
@@ -40,7 +41,7 @@ func ParseLanguage(value string) (Language, error) {
 			return language, nil
 		}
 	}
-	return "", fmt.Errorf("language %q must be auto, en, zh, zh-TW or ja", value)
+	return "", fmt.Errorf("language %q must be auto, en, zh, zh-TW, ja or pt-BR", value)
 }
 
 // resolveLanguage decides what a page renders in: the page's own setting wins,
@@ -79,6 +80,8 @@ func negotiateLanguage(header string) Language {
 			best, bestQ = LanguageZH, q
 		case base == "ja":
 			best, bestQ = LanguageJA, q
+		case base == "pt" && (region == "" || region == "br"):
+			best, bestQ = LanguagePTBR, q
 		case base == "en":
 			best, bestQ = LanguageEN, q
 		}
@@ -237,6 +240,36 @@ var catalog = map[Language]messages{
 		"statusPending":     "確認中",
 		"statusMaintenance": "メンテナンス中",
 		"statusPaused":      "一時停止中",
+	},
+	LanguagePTBR: {
+		"bannerDown":        "Alguns sistemas estão inativos",
+		"bannerMaintenance": "Manutenção em andamento",
+		"bannerPending":     "Verificando sistemas",
+		"bannerEmpty":       "Nenhum monitor nesta página ainda",
+		"bannerUp":          "Todos os sistemas operacionais",
+		"updated":           "Atualizado às",
+		"skipToContent":     "Pular para o conteúdo",
+		"scheduled":         "Manutenção programada",
+		"ongoing":           "Incidentes em andamento",
+		"past":              "Incidentes anteriores",
+		"older":             "Incidentes mais antigos",
+		"downFor":           "Inativo há",
+		"started":           "desde",
+		"lasted":            "durou",
+		"uptime24h":         "%s de disponibilidade nas últimas 24 horas",
+		"noData":            "sem dados ainda",
+		"certificate":       "Certificado",
+		"domain":            "Domínio",
+		"certExpiredDays":   "venceu há %d dias",
+		"certExpiresInDays": "vence em %d dia(s)",
+		"poweredBy":         "Powered by",
+		"refreshedEvery":    "Atualizado a cada %ds",
+		"statusUp":          "ativo",
+		"statusDown":        "inativo",
+		"statusDegraded":    "degradado",
+		"statusPending":     "pendente",
+		"statusMaintenance": "em manutenção",
+		"statusPaused":      "pausado",
 	},
 }
 
