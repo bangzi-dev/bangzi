@@ -4,6 +4,21 @@ import { detectLanguage, translate } from "@/lib/i18n";
 test("looks a key up in the requested language", () => {
   expect(translate("en", "nav.monitors")).toBe("Monitors");
   expect(translate("zh", "nav.monitors")).toBe("监控项");
+  expect(translate("zh-TW", "nav.monitors")).toBe("監控項目");
+});
+
+// Taiwan vocabulary is not just the Traditional characters: a mechanically
+// converted string keeps mainland terms (令牌, 证书, 插件, 卸載) that a
+// Taiwan reader would not write. These are the terms that must survive.
+test("the Traditional dictionary uses Taiwan terms, not converted mainland ones", () => {
+  expect(translate("zh-TW", "settings.apiTokens")).toBe("API 權杖");
+  expect(translate("zh-TW", "monitors.certExpiryDays")).toContain("憑證");
+  expect(translate("zh-TW", "plugins.uninstallTitle")).toBe("解除安裝外掛");
+  expect(translate("zh-TW", "channels.title")).toBe("通知管道");
+  expect(translate("zh-TW", "monitors.packetSize")).toBe("封包大小（位元組）");
+  expect(translate("zh-TW", "action.logout")).toBe("登出");
+  expect(translate("zh-TW", "statusPageEditor.domainInvalid")).toContain("純網域");
+  expect(translate("zh-TW", "statusPageEditor.domainInvalid")).toContain("連接埠");
 });
 
 test("substitutes named parameters and leaves unknown ones alone", () => {
@@ -16,7 +31,7 @@ test("substitutes named parameters and leaves unknown ones alone", () => {
   expect(translate("en", "monitors.deleteConfirm", {})).toContain("{name}");
 });
 
-test("every key resolves to a non-empty string in both languages", () => {
+test("every key resolves to a non-empty string in all three languages", () => {
   const keys = [
     "app.name",
     "action.save",
@@ -38,16 +53,29 @@ test("every key resolves to a non-empty string in both languages", () => {
     "form.secretClear",
     "form.secretCleared",
     "form.secretUnreadable",
+    "statusPageEditor.languageZhTw",
   ] as const;
   for (const key of keys) {
     expect(translate("en", key).length).toBeGreaterThan(0);
     expect(translate("zh", key).length).toBeGreaterThan(0);
+    expect(translate("zh-TW", key).length).toBeGreaterThan(0);
   }
 });
 
 test("detects Chinese from a language list", () => {
   expect(detectLanguage(["zh-CN", "en-US"])).toBe("zh");
-  expect(detectLanguage(["zh-TW"])).toBe("zh");
+  expect(detectLanguage(["zh-SG"])).toBe("zh");
   expect(detectLanguage(["en-GB", "de-DE"])).toBe("en");
   expect(detectLanguage([])).toBe("en");
+});
+
+// Traditional tags must land on the Traditional dictionary, never the
+// Simplified one, and the first supported language in the list wins.
+test("detects Traditional Chinese separately from Simplified", () => {
+  expect(detectLanguage(["zh-TW"])).toBe("zh-TW");
+  expect(detectLanguage(["zh-HK", "zh-CN"])).toBe("zh-TW");
+  expect(detectLanguage(["zh-MO"])).toBe("zh-TW");
+  expect(detectLanguage(["zh-Hant-TW"])).toBe("zh-TW");
+  expect(detectLanguage(["fr-FR", "zh-TW"])).toBe("zh-TW");
+  expect(detectLanguage(["en-US", "zh-TW"])).toBe("en");
 });

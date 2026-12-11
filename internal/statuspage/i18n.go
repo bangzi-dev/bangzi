@@ -18,11 +18,12 @@ const (
 	LanguageAuto Language = "auto"
 	LanguageEN   Language = "en"
 	LanguageZH   Language = "zh"
+	LanguageZHTW Language = "zh-TW"
 )
 
 // Languages lists the values the console offers for a page, "auto" first.
 func Languages() []Language {
-	return []Language{LanguageAuto, LanguageEN, LanguageZH}
+	return []Language{LanguageAuto, LanguageEN, LanguageZH, LanguageZHTW}
 }
 
 // ParseLanguage validates a stored or submitted language setting.
@@ -31,12 +32,14 @@ func ParseLanguage(value string) (Language, error) {
 	if trimmed == "" {
 		return LanguageAuto, nil
 	}
+	// EqualFold, not equality: zh-TW carries its region in capitals, and the
+	// lowercased input must still return the canonical constant.
 	for _, language := range Languages() {
-		if string(language) == trimmed {
+		if strings.EqualFold(string(language), trimmed) {
 			return language, nil
 		}
 	}
-	return "", fmt.Errorf("language %q must be auto, en or zh", value)
+	return "", fmt.Errorf("language %q must be auto, en, zh or zh-TW", value)
 }
 
 // resolveLanguage decides what a page renders in: the page's own setting wins,
@@ -59,10 +62,22 @@ func negotiateLanguage(header string) Language {
 			continue
 		}
 		// A qualified tag gets its chance against the base language of the same
-		// family: zh-CN and zh-TW both land on zh.
-		base := strings.ToLower(strings.SplitN(tag, "-", 2)[0])
-		if base == string(LanguageZH) || base == string(LanguageEN) {
-			best, bestQ = Language(base), q
+		// family: zh-CN lands on zh, while zh-TW, zh-HK and zh-MO land on the
+		// Traditional catalog. The two scripts must never share a fallback.
+		lower := strings.ToLower(tag)
+		parts := strings.Split(lower, "-")
+		base := parts[0]
+		region := ""
+		if len(parts) > 1 {
+			region = parts[1]
+		}
+		switch {
+		case base == "zh" && (region == "tw" || region == "hk" || region == "mo" || strings.Contains(lower, "hant")):
+			best, bestQ = LanguageZHTW, q
+		case base == "zh":
+			best, bestQ = LanguageZH, q
+		case base == "en":
+			best, bestQ = LanguageEN, q
 		}
 	}
 	return best
@@ -159,6 +174,36 @@ var catalog = map[Language]messages{
 		"statusPending":     "待定",
 		"statusMaintenance": "维护中",
 		"statusPaused":      "已暂停",
+	},
+	LanguageZHTW: {
+		"bannerDown":        "部分系統不可用",
+		"bannerMaintenance": "維護進行中",
+		"bannerPending":     "偵測系統中",
+		"bannerEmpty":       "這個頁面還沒有監控項目",
+		"bannerUp":          "所有系統運行正常",
+		"updated":           "更新於",
+		"skipToContent":     "跳到主要內容",
+		"scheduled":         "排定的維護",
+		"ongoing":           "進行中的故障",
+		"past":              "過去的故障",
+		"older":             "更早的故障",
+		"downFor":           "已故障",
+		"started":           "開始於",
+		"lasted":            "持續",
+		"uptime24h":         "過去 24 小時可用率 %s",
+		"noData":            "尚無資料",
+		"certificate":       "憑證",
+		"domain":            "網域",
+		"certExpiredDays":   "已於 %d 天前過期",
+		"certExpiresInDays": "將在 %d 天後到期",
+		"poweredBy":         "由 Bangzi 提供",
+		"refreshedEvery":    "每 %d 秒重新整理",
+		"statusUp":          "正常",
+		"statusDown":        "故障",
+		"statusDegraded":    "降級",
+		"statusPending":     "待偵測",
+		"statusMaintenance": "維護中",
+		"statusPaused":      "已暫停",
 	},
 }
 

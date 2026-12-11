@@ -17,7 +17,12 @@ func TestNegotiateLanguage(t *testing.T) {
 	}{
 		{"", LanguageEN},
 		{"zh-CN,zh;q=0.9,en;q=0.8", LanguageZH},
-		{"zh-TW", LanguageZH},
+		{"zh-TW", LanguageZHTW},
+		{"zh-HK,zh;q=0.9", LanguageZHTW},
+		{"zh-MO", LanguageZHTW},
+		{"zh-Hant-TW", LanguageZHTW},
+		{"zh-SG", LanguageZH},
+		{"en;q=0.9,zh-TW;q=0.8", LanguageEN},
 		{"en-US,en;q=0.9", LanguageEN},
 		{"fr-FR,fr;q=0.9", LanguageEN},
 		{"zh;q=0.1,en;q=0.9", LanguageEN},
@@ -49,7 +54,7 @@ func TestResolveLanguage(t *testing.T) {
 }
 
 func TestParseLanguage(t *testing.T) {
-	for _, value := range []string{"auto", "en", "zh", " ZH "} {
+	for _, value := range []string{"auto", "en", "zh", " ZH ", "zh-TW", " ZH-tw "} {
 		if _, err := ParseLanguage(value); err != nil {
 			t.Errorf("%q should be accepted: %v", value, err)
 		}
@@ -140,5 +145,21 @@ func TestPageLanguageFollowsTheVisitor(t *testing.T) {
 	body, _ = fetchWithLanguage(t, f.handler, "/status/auto", "")
 	if !strings.Contains(body, `lang="en"`) || !strings.Contains(body, "All systems operational") {
 		t.Errorf("no header must fall back to English: %s", body[:min(len(body), 1200)])
+	}
+
+	// A Traditional-Chinese visitor must get the Traditional catalog, in
+	// Taiwan terms, never the Simplified one.
+	body, code = fetchWithLanguage(t, f.handler, "/status/auto", "zh-HK,zh;q=0.9")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, `lang="zh-TW"`) {
+		t.Errorf("the html element should declare zh-TW: %s", body[:min(len(body), 400)])
+	}
+	if !strings.Contains(body, "所有系統運行正常") {
+		t.Errorf("the banner should be Traditional Chinese: %s", body[:min(len(body), 1200)])
+	}
+	if !strings.Contains(body, "監控項目") && !strings.Contains(body, "尚無資料") {
+		t.Errorf("the page should use Taiwan terms: %s", body[:min(len(body), 1200)])
 	}
 }
