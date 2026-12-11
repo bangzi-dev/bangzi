@@ -687,7 +687,7 @@ export function MonitorForm({
               </FormSection>
             </div>
             {testOutcome || testError ? (
-              <div className="border-t px-1 pt-3 pb-1" role="status">
+              <div className="border-t px-1 pt-3 pb-3" role="status">
                 {testError ? (
                   <p className="text-sm text-destructive">{testError}</p>
                 ) : testOutcome ? (
@@ -719,7 +719,7 @@ export function MonitorForm({
                 <Button
                   type="button"
                   variant="outline"
-                  className="mr-auto"
+                  className="w-full sm:mr-auto sm:w-auto"
                   title={t("monitors.testCheckHint")}
                   disabled={testing || submitting}
                   onClick={() => void runTest()}
