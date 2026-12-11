@@ -114,8 +114,6 @@ export const ptBR: Record<TranslationKey, string> = {
   "monitors.policyAll": "Todos os locais concordam",
   "monitors.policyQuorum": "Pelo menos N locais",
   "monitors.policyQuorumCount": "Locais que devem concordar",
-  "monitors.probePolicyHint":
-    "Como os locais deste monitor se combinam em uma só mensagem. “Qualquer local” mantém um alerta por local, como antes.",
   "monitors.remindAfter": "Lembrar enquanto estiver inativo",
   "monitors.remindAfterHint":
     "0 envia uma mensagem quando o estado muda. Qualquer outro valor repete a mensagem enquanto o incidente estiver aberto, até seis vezes.",

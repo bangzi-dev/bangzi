@@ -114,8 +114,6 @@ export const ko: Record<TranslationKey, string> = {
   "monitors.policyAll": "모든 위치가 일치",
   "monitors.policyQuorum": "최소 N개 위치",
   "monitors.policyQuorumCount": "일치해야 하는 위치 수",
-  "monitors.probePolicyHint":
-    "이 모니터의 위치들이 하나의 메시지로 합쳐지는 방식이에요. 「어느 위치든」은 이전처럼 위치별 알림을 유지해요.",
   "monitors.remindAfter": "장애 중 알림 간격",
   "monitors.remindAfterHint":
     "0이면 상태가 바뀔 때 한 번만 보내요. 다른 값이면 장애가 열려 있는 동안 최대 여섯 번까지 반복해요.",

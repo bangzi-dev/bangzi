@@ -108,7 +108,6 @@ export const zhTW: Record<TranslationKey, string> = {
   "monitors.policyAll": "所有地點一致",
   "monitors.policyQuorum": "至少 N 個地點",
   "monitors.policyQuorumCount": "需要一致的地點數",
-  "monitors.probePolicyHint": "多個地點如何合併成一條訊息。「任一地點」保持原來的按地點告警。",
   "monitors.remindAfter": "持續故障提醒間隔",
   "monitors.remindAfterHint": "0 表示只在狀態變化時發一次；其他值會在故障持續期間按間隔重複提醒，最多六次。",
   "monitors.tags": "標籤",

@@ -112,8 +112,6 @@ export const en = {
   "monitors.policyAll": "All locations agree",
   "monitors.policyQuorum": "At least N locations",
   "monitors.policyQuorumCount": "Locations that must agree",
-  "monitors.probePolicyHint":
-    "How the locations of this monitor combine into one message. Any location keeps one alert per location, as before.",
   "monitors.remindAfter": "Remind while down",
   "monitors.remindAfterHint":
     "0 sends one message when the state changes. Anything else repeats it while the incident is open, up to six times.",

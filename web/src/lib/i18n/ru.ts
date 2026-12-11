@@ -125,8 +125,6 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "monitors.policyAll": "Все точки согласны",
   "monitors.policyQuorum": "Не менее N точек",
   "monitors.policyQuorumCount": "Точек, которые должны совпасть",
-  "monitors.probePolicyHint":
-    "Как точки этого монитора объединяются в одно сообщение. «Любая точка» сохраняет по одному оповещению на точку, как раньше.",
   "monitors.remindAfter": "Напоминать, пока недоступен",
   "monitors.remindAfterHint":
     "0 отправляет одно сообщение при смене состояния. Любое другое значение повторяет его, пока инцидент открыт, до шести раз.",

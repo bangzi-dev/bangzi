@@ -114,8 +114,6 @@ export const de: Record<TranslationKey, string> = {
   "monitors.policyAll": "Alle Standorte stimmen überein",
   "monitors.policyQuorum": "Mindestens N Standorte",
   "monitors.policyQuorumCount": "Standorte, die übereinstimmen müssen",
-  "monitors.probePolicyHint":
-    "Wie sich die Standorte dieses Monitors zu einer Nachricht kombinieren. „Beliebiger Standort“ behält wie bisher einen Alarm pro Standort.",
   "monitors.remindAfter": "Erinnern, solange inaktiv",
   "monitors.remindAfterHint":
     "0 sendet eine Nachricht bei Zustandswechsel. Jeder andere Wert wiederholt sie, solange der Vorfall offen ist, bis zu sechsmal.",

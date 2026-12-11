@@ -205,29 +205,36 @@ export function MonitorForm({
   ];
   const channelOptions = channels.map((channel) => ({ value: String(channel.id), label: channel.name }));
 
-  const dirtyForm = useDirtyForm(
-    {
-      name,
-      kind,
-      pluginId,
-      target,
-      intervalSec,
-      timeoutSec,
-      retries,
-      retryIntervalSec,
-      remindAfterMin,
-      policy,
-      quorum,
-      tags,
-      probeIds,
-      channelIds,
-      enabled,
-    },
-    submitting,
-    () => onOpenChange(false),
-    pluginForm.configDirty,
-  );
+  const formState = {
+    name,
+    kind,
+    pluginId,
+    target,
+    intervalSec,
+    timeoutSec,
+    retries,
+    retryIntervalSec,
+    remindAfterMin,
+    policy,
+    quorum,
+    tags,
+    probeIds,
+    channelIds,
+    enabled,
+  };
+  const dirtyForm = useDirtyForm(formState, submitting, () => onOpenChange(false), pluginForm.configDirty);
   const requestClose = dirtyForm.requestClose;
+  // A test verdict belongs to the exact settings it ran against: changing
+  // any field afterwards expires it instead of leaving a stale pass on screen.
+  const formSignature = JSON.stringify(formState) + JSON.stringify(pluginForm.values);
+  const testSignature = useRef<string | null>(null);
+  useEffect(() => {
+    if (testSignature.current !== null && testSignature.current !== formSignature) {
+      testSignature.current = null;
+      setTestOutcome(null);
+      setTestError(null);
+    }
+  }, [formSignature]);
   const targetPlaceholder =
     kind === "http"
       ? t("monitors.targetPlaceholder.http")
@@ -314,6 +321,7 @@ export function MonitorForm({
   // problem on its field and returns null. Shared by save and draft-test so
   // both always test/save exactly the same configuration.
   const buildInput = (): MonitorInput | null => {
+    testSignature.current = null;
     setTestOutcome(null);
     setTestError(null);
     if (kind === "plugin" && pluginId === NO_PLUGIN) {
@@ -382,12 +390,15 @@ export function MonitorForm({
   const runTest = async () => {
     const input = buildInput();
     if (!input) return;
+    const signature = formSignature;
     setTesting(true);
     try {
       setTestOutcome(await api.testMonitor(input, monitor?.id));
+      testSignature.current = signature;
     } catch (cause) {
       setTestOutcome(null);
       setTestError(errorMessage(cause, () => t("state.networkError")));
+      testSignature.current = signature;
     } finally {
       setTesting(false);
     }
@@ -713,6 +724,9 @@ export function MonitorForm({
                     ) : null}
                     {testOutcome.message ? (
                       <span className="text-muted-foreground"> · {testOutcome.message}</span>
+                    ) : null}
+                    {testOutcome.warning ? (
+                      <span className="text-amber-700 dark:text-amber-400"> · {testOutcome.warning}</span>
                     ) : null}
                   </p>
                 ) : null}

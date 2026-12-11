@@ -114,8 +114,6 @@ export const ja: Record<TranslationKey, string> = {
   "monitors.policyAll": "すべての地点が一致",
   "monitors.policyQuorum": "N 地点以上が一致",
   "monitors.policyQuorumCount": "一致が必要な地点数",
-  "monitors.probePolicyHint":
-    "複数の地点の結果を1つのメッセージにまとめます。「いずれかの地点」は従来どおり地点ごとにアラートします。",
   "monitors.remindAfter": "障害中のリマインド間隔",
   "monitors.remindAfterHint":
     "0 の場合は状態が変化したときに1回だけ送信します。それ以外はインシデントが継続している間、最大6回まで繰り返します。",

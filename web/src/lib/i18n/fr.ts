@@ -114,8 +114,6 @@ export const fr: Record<TranslationKey, string> = {
   "monitors.policyAll": "Tous les lieux concordent",
   "monitors.policyQuorum": "Au moins N lieux",
   "monitors.policyQuorumCount": "Lieux qui doivent concorder",
-  "monitors.probePolicyHint":
-    "Comment les lieux de ce moniteur se combinent en un seul message. « N’importe quel lieu » conserve une alerte par lieu, comme avant.",
   "monitors.remindAfter": "Rappeler pendant l’inactivité",
   "monitors.remindAfterHint":
     "0 envoie un message lorsque l’état change. Toute autre valeur le répète tant que l’incident est ouvert, jusqu’à six fois.",
