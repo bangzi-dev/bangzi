@@ -454,7 +454,7 @@ export function OverviewPage() {
                 </RouteLink>
               </Panel>
             ) : (
-              <Panel className="divide-y divide-border/60 py-0">
+              <Panel className="divide-y divide-border/60 gap-0 py-0">
                 {attention.map((tile) => {
                   const startedAt = downSince.get(tile.card.id);
                   return (
@@ -486,7 +486,7 @@ export function OverviewPage() {
             {shownIncidents.length === 0 ? (
               <EmptyBlock message={t("overview.noIncidents")} />
             ) : (
-              <Panel className="divide-y divide-border/60 py-0">
+              <Panel className="divide-y divide-border/60 gap-0 py-0">
                 {shownIncidents.map((incident) => (
                   <IncidentRow
                     key={incident.id}
@@ -539,7 +539,7 @@ export function OverviewPage() {
                 }
               />
             ) : (
-              <Panel className="divide-y divide-border/60 py-0">
+              <Panel className="divide-y divide-border/60 gap-0 py-0">
                 <div
                   className="flex items-center gap-3 px-4 py-2 text-[11px] font-medium text-muted-foreground"
                   aria-hidden

@@ -93,7 +93,7 @@ export function StatusPagesPage() {
             }
           />
         ) : (
-          <Panel className="divide-y divide-border/60 py-0">
+          <Panel className="divide-y divide-border/60 gap-0 py-0">
             {pages.data.map((page) => (
               <div
                 key={page.id}

@@ -458,7 +458,7 @@ export function MonitorsPage() {
             }
           />
         ) : view === "all" ? (
-          <Panel className="divide-y divide-border/60 py-0">{visible.map(renderRow)}</Panel>
+          <Panel className="divide-y divide-border/60 gap-0 py-0">{visible.map(renderRow)}</Panel>
         ) : (
           <div className="space-y-4">
             {groups.map(([key, groupRows]) => {

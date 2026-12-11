@@ -301,6 +301,7 @@ export const zh: Record<TranslationKey, string> = {
   "plugins.rollbackHint": "重新安装上一个已安装的版本。",
   "plugins.enable": "启用",
   "plugins.id": "ID",
+  "plugins.name": "名称",
   "plugins.source": "来源",
   "plugins.marketError.title": "插件索引不可用",
   "plugins.marketError.notConfigured": "还没有配置市场索引地址，请先在「设置」中填写，否则市场无法列出插件。",

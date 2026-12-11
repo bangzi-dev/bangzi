@@ -306,6 +306,7 @@ export const ko: Record<TranslationKey, string> = {
   "plugins.rollbackHint": "이전에 설치한 버전을 다시 설치해요.",
   "plugins.enable": "사용",
   "plugins.id": "ID",
+  "plugins.name": "이름",
   "plugins.source": "출처",
   "plugins.marketError.title": "마켓 인덱스를 사용할 수 없어요",
   "plugins.marketError.notConfigured":

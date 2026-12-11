@@ -308,6 +308,7 @@ export const fr: Record<TranslationKey, string> = {
   "plugins.rollbackHint": "Réinstalle la version précédemment installée.",
   "plugins.enable": "Activé",
   "plugins.id": "ID",
+  "plugins.name": "Nom",
   "plugins.source": "Source",
   "plugins.marketError.title": "Index de la place de marché indisponible",
   "plugins.marketError.notConfigured":
