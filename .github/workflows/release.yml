@@ -100,7 +100,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          # go.mod carries the patch level (1.27.4), and the images now ship whatever
+          # go.mod carries the patch level (1.27.5), and the images now ship whatever
           # this toolchain compiles, so the pin lives in one file.
           go-version-file: go.mod
           cache: true
