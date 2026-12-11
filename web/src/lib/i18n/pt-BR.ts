@@ -385,6 +385,8 @@ export const ptBR: Record<TranslationKey, string> = {
   "form.integer": "Precisa ser um número inteiro",
   "form.enum": "Escolha um dos valores permitidos",
   "form.json": "Precisa ser um JSON válido",
+  "form.advancedOptions": "Opções avançadas",
+  "form.headersInvalid": "Cabeçalhos inválidos: verifique linhas incompletas ou duplicadas.",
   "form.addItem": "Adicionar item",
   "form.removeItem": "Remover item",
   "form.secretHint": "O valor salvo fica oculto. Deixe vazio para manter.",

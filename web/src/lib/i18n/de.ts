@@ -385,6 +385,8 @@ export const de: Record<TranslationKey, string> = {
   "form.integer": "Muss eine ganze Zahl sein",
   "form.enum": "Wählen Sie einen der zulässigen Werte",
   "form.json": "Muss gültiges JSON sein",
+  "form.advancedOptions": "Erweiterte Optionen",
+  "form.headersInvalid": "Ungültige Header: Prüfen Sie auf unvollständige oder doppelte Zeilen.",
   "form.addItem": "Element hinzufügen",
   "form.removeItem": "Element entfernen",
   "form.secretHint": "Der gespeicherte Wert ist verborgen. Leer lassen, um ihn zu behalten.",

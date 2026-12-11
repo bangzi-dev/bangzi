@@ -366,6 +366,8 @@ export const zhTW: Record<TranslationKey, string> = {
   "form.integer": "必須是整數",
   "form.enum": "請選擇允許的值",
   "form.json": "必須是合法的 JSON",
+  "form.advancedOptions": "進階選項",
+  "form.headersInvalid": "請求標頭不合法：請檢查是否有空缺或重複的行。",
   "form.addItem": "新增一項",
   "form.removeItem": "移除該項",
   "form.secretHint": "已儲存的值不會返回，留空表示保持不變。",

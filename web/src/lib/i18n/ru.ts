@@ -396,6 +396,8 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "form.integer": "Должно быть целым числом",
   "form.enum": "Выберите одно из разрешённых значений",
   "form.json": "Должен быть допустимым JSON",
+  "form.advancedOptions": "Расширенные параметры",
+  "form.headersInvalid": "Недопустимые заголовки: проверьте неполные или повторяющиеся строки.",
   "form.addItem": "Добавить элемент",
   "form.removeItem": "Убрать элемент",
   "form.secretHint": "Сохранённое значение скрыто. Оставьте пустым, чтобы сохранить его.",

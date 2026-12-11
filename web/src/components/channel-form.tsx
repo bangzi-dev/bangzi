@@ -1,12 +1,6 @@
-import { Plus, Send, X } from "lucide-react";
+import { Send } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
-import {
-  Field,
-  FieldLabel,
-  FieldDescription,
-  FieldContent,
-  FieldError as FieldErrorMessage,
-} from "@/components/ui/field";
+import { Field, FieldLabel, FieldDescription, FieldContent } from "@/components/ui/field";
 import { DiscardChangesDialog, useDirtyForm } from "@/components/dirty-close-dialog";
 import { usePluginConfigForm } from "@/lib/use-plugin-config-form";
 import { PluginPicker } from "@/components/plugin-picker";
@@ -26,7 +20,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import { validateHeaderRows } from "@/lib/form-validation";
+import { headerRowsFromValue, validateHeaderRows, type HeaderRow } from "@/lib/form-validation";
+import { HeaderRowsEditor } from "@/components/header-rows-editor";
 import { NO_PLUGIN } from "@/lib/kind-label";
 import { localizeSchema } from "@/lib/plugin-i18n";
 import type { Channel, ChannelInput, ChannelType } from "@/lib/types";
@@ -34,16 +29,8 @@ import { usePluginQuery, usePluginsQuery } from "@/lib/queries/plugins";
 import { useI18n } from "@/lib/use-i18n";
 import { cn, errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
-import { DANGER_ACTION } from "@/lib/styles";
 
 const METHODS = ["POST", "PUT", "PATCH", "GET"];
-
-type HeaderRow = { key: string; value: string };
-
-function toHeaderRows(value: unknown): HeaderRow[] {
-  if (typeof value !== "object" || value === null) return [];
-  return Object.entries(value as Record<string, unknown>).map(([key, item]) => ({ key, value: String(item ?? "") }));
-}
 
 export function ChannelForm({
   open,
@@ -63,7 +50,7 @@ export function ChannelForm({
   const [enabled, setEnabled] = useState(channel?.enabled ?? true);
   const [url, setUrl] = useState(String(channel?.config.url ?? ""));
   const [method, setMethod] = useState(String(channel?.config.method ?? "POST"));
-  const [headers, setHeaders] = useState<HeaderRow[]>(toHeaderRows(channel?.config.headers));
+  const [headers, setHeaders] = useState<HeaderRow[]>(headerRowsFromValue(channel?.config.headers));
   const [bodyTemplate, setBodyTemplate] = useState(String(channel?.config.bodyTemplate ?? ""));
   const [error, setError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -238,69 +225,7 @@ export function ChannelForm({
 
                   <Field>
                     <FieldLabel>{t("channels.headers")}</FieldLabel>
-                    <div className="flex flex-col gap-1.5">
-                      {headers.map((row, index) => (
-                        <div key={index} className="flex flex-col gap-1">
-                          <div className="flex items-center gap-1.5">
-                            <Input
-                              placeholder={t("channels.headerName")}
-                              aria-label={t("channels.headerNameLabel")}
-                              aria-invalid={headerValidation.errors[index] !== undefined || undefined}
-                              value={row.key}
-                              onChange={(event) =>
-                                setHeaders((current) =>
-                                  current.map((item, position) =>
-                                    position === index ? { ...item, key: event.target.value } : item,
-                                  ),
-                                )
-                              }
-                            />
-                            <Input
-                              placeholder={t("channels.headerValue")}
-                              aria-label={t("channels.headerValueLabel")}
-                              aria-invalid={headerValidation.errors[index] !== undefined || undefined}
-                              value={row.value}
-                              onChange={(event) =>
-                                setHeaders((current) =>
-                                  current.map((item, position) =>
-                                    position === index ? { ...item, value: event.target.value } : item,
-                                  ),
-                                )
-                              }
-                            />
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              className={DANGER_ACTION}
-                              aria-label={t("form.removeItem")}
-                              onClick={() =>
-                                setHeaders((current) => current.filter((_, position) => position !== index))
-                              }
-                            >
-                              <X />
-                            </Button>
-                          </div>
-                          {headerValidation.errors[index] ? (
-                            <FieldErrorMessage>
-                              {headerValidation.errors[index] === "duplicate"
-                                ? t("channels.headerDuplicate")
-                                : t("channels.headerIncomplete")}
-                            </FieldErrorMessage>
-                          ) : null}
-                        </div>
-                      ))}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="self-start"
-                        onClick={() => setHeaders((current) => [...current, { key: "", value: "" }])}
-                      >
-                        <Plus />
-                        {t("action.add")}
-                      </Button>
-                    </div>
+                    <HeaderRowsEditor value={headers} onChange={setHeaders} />
                   </Field>
 
                   <Field>

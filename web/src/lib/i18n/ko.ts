@@ -386,6 +386,8 @@ export const ko: Record<TranslationKey, string> = {
   "form.integer": "정수여야 해요",
   "form.enum": "허용된 값 중 하나를 고르세요",
   "form.json": "유효한 JSON이어야 해요",
+  "form.advancedOptions": "고급 옵션",
+  "form.headersInvalid": "헤더가 잘못되었습니다: 불완전하거나 중복된 행이 있는지 확인하세요.",
   "form.addItem": "항목 추가",
   "form.removeItem": "항목 제거",
   "form.secretHint": "저장된 값은 숨겨져 있어요. 비워 두면 유지돼요.",

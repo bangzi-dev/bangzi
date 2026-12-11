@@ -1,5 +1,6 @@
-import { Plus, X } from "lucide-react";
-import type { FieldError, FormField, FormValues } from "@/lib/schema-form";
+import { ChevronDown, Plus, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { defaultValues, type FieldError, type FormField, type FormValues } from "@/lib/schema-form";
 import type { TranslationKey } from "@/lib/i18n";
 import { useI18n } from "@/lib/use-i18n";
 import { Field, FieldContent, FieldDescription, FieldError as FieldErrorMessage, FieldLabel } from "./ui/field";
@@ -11,6 +12,9 @@ import { Switch } from "./ui/switch";
 import { Textarea } from "./ui/textarea";
 import { DANGER_ACTION } from "@/lib/styles";
 import { DurationField } from "./duration-field";
+import { HeaderRowsEditor } from "./header-rows-editor";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { headerRowsFromValue, headerValueFromRows, type HeaderRow } from "@/lib/form-validation";
 
 const ERROR_KEYS: Record<FieldError, TranslationKey> = {
   required: "form.required",
@@ -18,6 +22,7 @@ const ERROR_KEYS: Record<FieldError, TranslationKey> = {
   integer: "form.integer",
   enum: "form.enum",
   json: "form.json",
+  headers: "form.headersInvalid",
 };
 
 type ControlProps = {
@@ -36,6 +41,56 @@ function blankItem(field: FormField): unknown {
   if (field.itemType === "boolean") return false;
   if (field.itemType === "number" || field.itemType === "integer") return 0;
   return "";
+}
+
+// Header rows live locally while typing: converting to the stored object on
+// every keystroke would drop a row whose key is not filled in yet.
+function HeadersField({
+  field,
+  values,
+  error,
+  description,
+  showRequired,
+  id,
+  onChange,
+}: {
+  field: FormField;
+  values: FormValues;
+  error?: string;
+  description?: string;
+  showRequired: boolean;
+  id: string;
+  onChange: (path: string, value: unknown) => void;
+}) {
+  const stored = values[field.path];
+  const [rows, setRows] = useState<HeaderRow[]>(() => headerRowsFromValue(stored));
+  const lastSeen = useRef(JSON.stringify(stored ?? null));
+
+  useEffect(() => {
+    const key = JSON.stringify(stored ?? null);
+    if (key !== lastSeen.current) {
+      lastSeen.current = key;
+      setRows(headerRowsFromValue(stored));
+    }
+  }, [stored]);
+
+  const handleRows = (next: HeaderRow[]) => {
+    setRows(next);
+    const record = headerValueFromRows(next);
+    lastSeen.current = JSON.stringify(record);
+    onChange(field.path, record);
+  };
+
+  return (
+    <Field data-invalid={error || undefined}>
+      <FieldLabel htmlFor={id} required={showRequired}>
+        {field.title}
+      </FieldLabel>
+      <HeaderRowsEditor value={rows} onChange={handleRows} />
+      {error ? <FieldErrorMessage>{error}</FieldErrorMessage> : null}
+      {description ? <FieldDescription>{description}</FieldDescription> : null}
+    </Field>
+  );
 }
 
 function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProps) {
@@ -210,6 +265,20 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
     );
   }
 
+  if (field.type === "headers") {
+    return (
+      <HeadersField
+        field={field}
+        values={values}
+        error={error}
+        description={description}
+        showRequired={showRequired}
+        id={id}
+        onChange={onChange}
+      />
+    );
+  }
+
   if (field.type === "json") {
     return (
       <Field>
@@ -296,21 +365,59 @@ export function SchemaForm({
   idPrefix,
 }: Omit<ControlProps, "field"> & { fields: FormField[] }) {
   const { t } = useI18n();
+  // null until the user toggles: before that, a configured advanced field
+  // keeps the section expanded; after, the user's choice wins.
+  const [advancedOpen, setAdvancedOpen] = useState<boolean | null>(null);
   if (fields.length === 0) {
     return <p className="text-xs text-muted-foreground">{t("form.noFields")}</p>;
   }
+  const basic = fields.filter((field) => !field.advanced);
+  const advanced = fields.filter((field) => field.advanced);
+  // Advanced fields holding a non-default value (or an error) start expanded
+  // so a configured monitor never hides its own settings.
+  const advancedActive =
+    advanced.some((field) => fieldHasValue(field, values)) ||
+    advanced.some((field) =>
+      Object.keys(errors).some((path) => path === field.path || path.startsWith(`${field.path}.`)),
+    );
+  const renderField = (field: FormField) => (
+    <FieldControl
+      key={field.path}
+      field={field}
+      values={values}
+      errors={errors}
+      onChange={onChange}
+      idPrefix={idPrefix}
+    />
+  );
   return (
     <div className="flex flex-col gap-3">
-      {fields.map((field) => (
-        <FieldControl
-          key={field.path}
-          field={field}
-          values={values}
-          errors={errors}
-          onChange={onChange}
-          idPrefix={idPrefix}
-        />
-      ))}
+      {basic.map(renderField)}
+      {advanced.length > 0 ? (
+        <Collapsible open={advancedOpen ?? advancedActive} onOpenChange={setAdvancedOpen}>
+          <CollapsibleTrigger
+            render={<Button type="button" variant="ghost" size="sm" className="-ml-1 self-start gap-1 px-1" />}
+          >
+            <ChevronDown
+              className={`size-4 transition-transform ${(advancedOpen ?? advancedActive) ? "rotate-180" : ""}`}
+            />
+            {t("form.advancedOptions")}
+            {advancedActive && !(advancedOpen ?? advancedActive) ? (
+              <span className="size-1.5 rounded-full bg-primary" aria-hidden />
+            ) : null}
+          </CollapsibleTrigger>
+          <CollapsibleContent className="flex flex-col gap-3 pt-2">{advanced.map(renderField)}</CollapsibleContent>
+        </Collapsible>
+      ) : null}
     </div>
   );
+}
+
+// Whether a field (or any nested child) carries a value past its schema default.
+function fieldHasValue(field: FormField, values: FormValues): boolean {
+  if (field.type === "object") return (field.fields ?? []).some((child) => fieldHasValue(child, values));
+  const current = values[field.path];
+  if (current === undefined || current === null || current === "") return false;
+  const fallback = defaultValues([field])[field.path];
+  return JSON.stringify(current) !== JSON.stringify(fallback);
 }

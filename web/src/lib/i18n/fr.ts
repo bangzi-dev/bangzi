@@ -388,6 +388,8 @@ export const fr: Record<TranslationKey, string> = {
   "form.integer": "Doit être un nombre entier",
   "form.enum": "Choisissez l’une des valeurs autorisées",
   "form.json": "Doit être un JSON valide",
+  "form.advancedOptions": "Options avancées",
+  "form.headersInvalid": "En-têtes invalides : vérifiez les lignes incomplètes ou dupliquées.",
   "form.addItem": "Ajouter un élément",
   "form.removeItem": "Retirer l’élément",
   "form.secretHint": "La valeur enregistrée est masquée. Laissez vide pour la conserver.",

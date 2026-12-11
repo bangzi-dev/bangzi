@@ -1,6 +1,8 @@
-export type FieldType = "string" | "number" | "integer" | "boolean" | "array" | "object" | "json";
+import { headerRowsFromValue, headerValueFromRows, validateHeaderRows } from "./form-validation";
 
-export type FieldError = "required" | "number" | "integer" | "enum" | "json";
+export type FieldType = "string" | "number" | "integer" | "boolean" | "array" | "object" | "json" | "headers";
+
+export type FieldError = "required" | "number" | "integer" | "enum" | "json" | "headers";
 
 export type FormField = {
   /** Dot path into the config object, e.g. `auth.token`. */
@@ -22,6 +24,8 @@ export type FormField = {
   fields?: FormField[];
   /** A numeric field declared with `format: "duration"`: edited as amount+unit, stored as seconds. */
   duration?: boolean;
+  /** Declared with `"x-advanced": true`: grouped under a collapsed "Advanced options" section. */
+  advanced?: boolean;
 };
 
 export type FormValues = Record<string, unknown>;
@@ -81,6 +85,8 @@ function jsonPlaceholderFromExamples(schema: JsonSchema): string | undefined {
 }
 
 function fieldType(schema: JsonSchema): FieldType {
+  // A headers object gets the key-value row editor instead of raw JSON.
+  if (schema.format === "headers") return "headers";
   const type = schema.type;
   if (type === "string") return "string";
   if (type === "number") return "number";
@@ -115,6 +121,7 @@ function toField(name: string, path: string, raw: unknown, required: boolean, se
   }
   if (typeof schema.description === "string" && schema.description.length > 0) field.description = schema.description;
   if (schema.format === "duration" && (field.type === "integer" || field.type === "number")) field.duration = true;
+  if (schema["x-advanced"] === true) field.advanced = true;
   if (Array.isArray(schema.enum)) {
     const options = schema.enum.filter(
       (value): value is string | number => typeof value === "string" || typeof value === "number",
@@ -208,6 +215,9 @@ function validateField(field: FormField, value: unknown): FieldError | undefined
     if (Number.isNaN(parsed)) return field.type === "integer" ? "integer" : "number";
     if (field.type === "integer" && !Number.isInteger(parsed)) return "integer";
   }
+  if (field.type === "headers") {
+    if (!validateHeaderRows(headerRowsFromValue(value)).isValid) return "headers";
+  }
   if (field.type === "json" && typeof value === "string") {
     try {
       JSON.parse(value);
@@ -239,6 +249,10 @@ function coerce(field: FormField, value: unknown): unknown {
     if (value === "") return undefined;
     const parsed = typeof value === "number" ? value : Number(value);
     return Number.isNaN(parsed) ? undefined : parsed;
+  }
+  if (field.type === "headers") {
+    const headers = headerValueFromRows(headerRowsFromValue(value));
+    return Object.keys(headers).length > 0 ? headers : undefined;
   }
   if (field.type === "boolean") return Boolean(value);
   if (field.type === "json") {

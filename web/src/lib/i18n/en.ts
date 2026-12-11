@@ -381,6 +381,8 @@ export const en = {
   "form.integer": "Must be a whole number",
   "form.enum": "Choose one of the allowed values",
   "form.json": "Must be valid JSON",
+  "form.advancedOptions": "Advanced options",
+  "form.headersInvalid": "Invalid headers: check for incomplete or duplicate rows.",
   "form.addItem": "Add item",
   "form.removeItem": "Remove item",
   "form.secretHint": "Stored value is hidden. Leave empty to keep it.",

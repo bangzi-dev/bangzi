@@ -390,6 +390,8 @@ export const ja: Record<TranslationKey, string> = {
   "form.integer": "整数を入力してください",
   "form.enum": "許可された値から1つ選んでください",
   "form.json": "有効な JSON にしてください",
+  "form.advancedOptions": "詳細オプション",
+  "form.headersInvalid": "ヘッダーが不正です：不完全な行や重複する行がないか確認してください。",
   "form.addItem": "項目を追加",
   "form.removeItem": "項目を削除",
   "form.secretHint": "保存値は非表示です。空欄の場合は維持されます。",
