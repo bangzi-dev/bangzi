@@ -11,6 +11,7 @@ test("looks a key up in the requested language", () => {
   expect(translate("fr", "nav.monitors")).toBe("Moniteurs");
   expect(translate("es", "nav.monitors")).toBe("Monitores");
   expect(translate("ko", "nav.monitors")).toBe("모니터");
+  expect(translate("ru", "nav.monitors")).toBe("Мониторы");
 });
 
 // Taiwan vocabulary is not just the Traditional characters: a mechanically
@@ -27,6 +28,27 @@ test("the Traditional dictionary uses Taiwan terms, not converted mainland ones"
   expect(translate("zh-TW", "statusPageEditor.domainInvalid")).toContain("連接埠");
 });
 
+// Plural selection: a base key plus a numeric count picks the Intl category
+// (one/other here; few/many for Russian once its dictionary lands). Languages
+// whose dictionary lacks the category form fall back to .other.
+test("plural base keys select by Intl category with .other fallback", () => {
+  expect(translate("en", "overview.monitorCount", { count: 1 })).toBe("1 monitor");
+  expect(translate("en", "overview.monitorCount", { count: 2 })).toBe("2 monitors");
+  expect(translate("en", "overview.monitorCount", { count: 0 })).toBe("0 monitors");
+  // Korean has a single category: both forms are the same sentence.
+  expect(translate("ko", "overview.monitorCount", { count: 1 })).toBe("모니터 1개");
+  expect(translate("ko", "overview.monitorCount", { count: 5 })).toBe("모니터 5개");
+  // A direct .one/.other key still bypasses selection.
+  expect(translate("en", "overview.monitorCount.other", { count: 1 })).toBe("1 monitors");
+  // Russian: one/few/many from Intl.PluralRules (1, 21 -> one; 2-4 -> few;
+  // 5+, 11 -> many). This is why the refactor exists.
+  expect(translate("ru", "overview.monitorCount", { count: 1 })).toBe("1 монитор");
+  expect(translate("ru", "overview.monitorCount", { count: 3 })).toBe("3 монитора");
+  expect(translate("ru", "overview.monitorCount", { count: 5 })).toBe("5 мониторов");
+  expect(translate("ru", "overview.monitorCount", { count: 21 })).toBe("21 монитор");
+  expect(translate("ru", "overview.monitorCount", { count: 11 })).toBe("11 мониторов");
+});
+
 test("substitutes named parameters and leaves unknown ones alone", () => {
   expect(translate("en", "monitors.deleteConfirm", { name: "api" })).toBe(
     "Delete “api” and all of its check history? This cannot be undone.",
@@ -37,7 +59,7 @@ test("substitutes named parameters and leaves unknown ones alone", () => {
   expect(translate("en", "monitors.deleteConfirm", {})).toContain("{name}");
 });
 
-test("every key resolves to a non-empty string in all nine languages", () => {
+test("every key resolves to a non-empty string in all ten languages", () => {
   for (const key of TRANSLATION_KEYS) {
     expect(translate("en", key).length).toBeGreaterThan(0);
     expect(translate("zh", key).length).toBeGreaterThan(0);
@@ -48,6 +70,7 @@ test("every key resolves to a non-empty string in all nine languages", () => {
     expect(translate("fr", key).length).toBeGreaterThan(0);
     expect(translate("es", key).length).toBeGreaterThan(0);
     expect(translate("ko", key).length).toBeGreaterThan(0);
+    expect(translate("ru", key).length).toBeGreaterThan(0);
   }
 });
 
@@ -70,6 +93,7 @@ test("placeholders match across languages", () => {
     expect(placeholders(translate("fr", key))).toBe(expected);
     expect(placeholders(translate("es", key))).toBe(expected);
     expect(placeholders(translate("ko", key))).toBe(expected);
+    expect(placeholders(translate("ru", key))).toBe(expected);
   }
 });
 
@@ -87,7 +111,7 @@ test("detects Traditional Chinese separately from Simplified", () => {
   expect(detectLanguage(["zh-HK", "zh-CN"])).toBe("zh-TW");
   expect(detectLanguage(["zh-MO"])).toBe("zh-TW");
   expect(detectLanguage(["zh-Hant-TW"])).toBe("zh-TW");
-  expect(detectLanguage(["ru-RU", "zh-TW"])).toBe("zh-TW");
+  expect(detectLanguage(["xx", "zh-TW"])).toBe("zh-TW");
   expect(detectLanguage(["en-US", "zh-TW"])).toBe("en");
 });
 
@@ -96,7 +120,7 @@ test("detects Traditional Chinese separately from Simplified", () => {
 test("detects Japanese from a language list", () => {
   expect(detectLanguage(["ja-JP"])).toBe("ja");
   expect(detectLanguage(["ja"])).toBe("ja");
-  expect(detectLanguage(["ru-RU", "ja-JP"])).toBe("ja");
+  expect(detectLanguage(["xx", "ja-JP"])).toBe("ja");
   expect(detectLanguage(["en-US", "ja-JP"])).toBe("en");
 });
 
@@ -108,7 +132,7 @@ test("detects Brazilian Portuguese, never European as Brazilian", () => {
   expect(detectLanguage(["pt"])).toBe("pt-BR");
   expect(detectLanguage(["pt-PT"])).toBe("en");
   expect(detectLanguage(["pt-AO", "en-US"])).toBe("en");
-  expect(detectLanguage(["ru-RU", "pt-BR"])).toBe("pt-BR");
+  expect(detectLanguage(["xx", "pt-BR"])).toBe("pt-BR");
   expect(detectLanguage(["en-US", "pt-BR"])).toBe("en");
 });
 
@@ -119,7 +143,7 @@ test("detects German from a language list", () => {
   expect(detectLanguage(["de"])).toBe("de");
   expect(detectLanguage(["de-AT"])).toBe("de");
   expect(detectLanguage(["de-CH"])).toBe("de");
-  expect(detectLanguage(["ru-RU", "de-DE"])).toBe("de");
+  expect(detectLanguage(["xx", "de-DE"])).toBe("de");
   expect(detectLanguage(["en-US", "de-DE"])).toBe("en");
 });
 
@@ -151,4 +175,12 @@ test("detects Korean from a language list", () => {
   expect(detectLanguage(["ko"])).toBe("ko");
   expect(detectLanguage(["es-ES", "ko-KR"])).toBe("es");
   expect(detectLanguage(["en-US", "ko-KR"])).toBe("en");
+});
+
+// Russian: bare ru and ru-RU land on the Russian dictionary.
+test("detects Russian from a language list", () => {
+  expect(detectLanguage(["ru-RU"])).toBe("ru");
+  expect(detectLanguage(["ru"])).toBe("ru");
+  expect(detectLanguage(["ko-KR", "ru-RU"])).toBe("ko");
+  expect(detectLanguage(["en-US", "ru-RU"])).toBe("en");
 });

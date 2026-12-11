@@ -1,5 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { detectLanguage, LANGUAGE_LOCALES, translate, type Language, type TranslationKey } from "./i18n";
+import {
+  detectLanguage,
+  LANGUAGE_LOCALES,
+  translate,
+  type Language,
+  type PluralKey,
+  type TranslationKey,
+} from "./i18n";
 
 const STORAGE_KEY = "bangzi.lang";
 
@@ -7,7 +14,7 @@ type I18n = {
   language: Language;
   locale: string;
   setLanguage: (language: Language) => void;
-  t: (key: TranslationKey, params?: Record<string, string | number>) => string;
+  t: (key: TranslationKey | PluralKey, params?: Record<string, string | number>) => string;
 };
 
 const I18nContext = createContext<I18n | null>(null);
@@ -24,7 +31,8 @@ function initialLanguage(): Language {
       stored === "de" ||
       stored === "fr" ||
       stored === "es" ||
-      stored === "ko"
+      stored === "ko" ||
+      stored === "ru"
     )
       return stored;
   } catch {

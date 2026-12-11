@@ -447,6 +447,7 @@ export const ja: Record<TranslationKey, string> = {
   "statusPageEditor.languageFr": "フランス語",
   "statusPageEditor.languageEs": "スペイン語",
   "statusPageEditor.languageKo": "韓国語",
+  "statusPageEditor.languageRu": "ロシア語",
   "statusPageEditor.languageHint":
     "「自動」は訪問者の Accept-Language ヘッダーを読み取ります。言語を固定するとそれが優先されます。",
   "statusPageEditor.rssTitle": "フィードのタイトル",

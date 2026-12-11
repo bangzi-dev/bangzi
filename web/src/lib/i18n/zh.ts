@@ -432,6 +432,7 @@ export const zh: Record<TranslationKey, string> = {
   "statusPageEditor.languageFr": "法语",
   "statusPageEditor.languageEs": "西班牙语",
   "statusPageEditor.languageKo": "韩语",
+  "statusPageEditor.languageRu": "俄语",
   "statusPageEditor.languageHint": "「跟随访客」会读取浏览器的 Accept-Language；固定语言则覆盖它。",
   "statusPageEditor.rssTitle": "订阅源标题",
   "statusPageEditor.rssTitleHint": "默认使用页面标题。",

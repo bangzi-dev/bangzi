@@ -444,6 +444,7 @@ export const de: Record<TranslationKey, string> = {
   "statusPageEditor.languageFr": "Französisch",
   "statusPageEditor.languageEs": "Spanisch",
   "statusPageEditor.languageKo": "Koreanisch",
+  "statusPageEditor.languageRu": "Russisch",
   "statusPageEditor.languageHint":
     "„Automatisch“ liest den Accept-Language-Header des Besuchers. Eine festgelegte Sprache hat Vorrang.",
   "statusPageEditor.rssTitle": "Feed-Titel",

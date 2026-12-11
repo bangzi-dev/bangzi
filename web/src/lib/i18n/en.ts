@@ -437,6 +437,7 @@ export const en = {
   "statusPageEditor.languageFr": "French",
   "statusPageEditor.languageEs": "Spanish",
   "statusPageEditor.languageKo": "Korean",
+  "statusPageEditor.languageRu": "Russian",
   "statusPageEditor.languageHint": "Auto reads the visitor's Accept-Language header. Pinning a language overrides it.",
   "statusPageEditor.rssTitle": "Feed title",
   "statusPageEditor.rssTitleHint": "Defaults to the page title.",

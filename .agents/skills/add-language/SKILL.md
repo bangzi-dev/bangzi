@@ -74,5 +74,4 @@ One file per language under `glossary/` — **never append a table to this file*
 | fr | [glossary/fr.md](glossary/fr.md) |
 | es | [glossary/es.md](glossary/es.md) |
 | ko | [glossary/ko.md](glossary/ko.md) |
-
-ru glossary goes here when that language lands.
+| ru | [glossary/ru.md](glossary/ru.md) |

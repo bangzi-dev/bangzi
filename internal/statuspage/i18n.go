@@ -25,11 +25,12 @@ const (
 	LanguageFR   Language = "fr"
 	LanguageES   Language = "es"
 	LanguageKO   Language = "ko"
+	LanguageRU   Language = "ru"
 )
 
 // Languages lists the values the console offers for a page, "auto" first.
 func Languages() []Language {
-	return []Language{LanguageAuto, LanguageEN, LanguageZH, LanguageZHTW, LanguageJA, LanguagePTBR, LanguageDE, LanguageFR, LanguageES, LanguageKO}
+	return []Language{LanguageAuto, LanguageEN, LanguageZH, LanguageZHTW, LanguageJA, LanguagePTBR, LanguageDE, LanguageFR, LanguageES, LanguageKO, LanguageRU}
 }
 
 // ParseLanguage validates a stored or submitted language setting.
@@ -45,7 +46,7 @@ func ParseLanguage(value string) (Language, error) {
 			return language, nil
 		}
 	}
-	return "", fmt.Errorf("language %q must be auto, en, zh, zh-TW, ja, pt-BR, de, fr, es or ko", value)
+	return "", fmt.Errorf("language %q must be auto, en, zh, zh-TW, ja, pt-BR, de, fr, es, ko or ru", value)
 }
 
 // resolveLanguage decides what a page renders in: the page's own setting wins,
@@ -94,6 +95,8 @@ func negotiateLanguage(header string) Language {
 			best, bestQ = LanguageES, q
 		case base == "ko":
 			best, bestQ = LanguageKO, q
+		case base == "ru":
+			best, bestQ = LanguageRU, q
 		case base == "en":
 			best, bestQ = LanguageEN, q
 		}
@@ -402,6 +405,36 @@ var catalog = map[Language]messages{
 		"statusPending":     "대기 중",
 		"statusMaintenance": "유지 관리 중",
 		"statusPaused":      "일시 중지됨",
+	},
+	LanguageRU: {
+		"bannerDown":        "Некоторые системы недоступны",
+		"bannerMaintenance": "Идёт обслуживание",
+		"bannerPending":     "Проверка систем",
+		"bannerEmpty":       "На этой странице пока нет мониторов",
+		"bannerUp":          "Все системы работают нормально",
+		"updated":           "Обновлено",
+		"skipToContent":     "Перейти к основному содержимому",
+		"scheduled":         "Запланированное обслуживание",
+		"ongoing":           "Текущие инциденты",
+		"past":              "Прошлые инциденты",
+		"older":             "Более ранние инциденты",
+		"downFor":           "Недоступен уже",
+		"started":           "начался",
+		"lasted":            "длился",
+		"uptime24h":         "%s доступности за последние 24 часа",
+		"noData":            "данных пока нет",
+		"certificate":       "Сертификат",
+		"domain":            "Домен",
+		"certExpiredDays":   "истёк %d дн. назад",
+		"certExpiresInDays": "истекает через %d дн.",
+		"poweredBy":         "Работает на",
+		"refreshedEvery":    "Обновляется каждые %d с",
+		"statusUp":          "активен",
+		"statusDown":        "недоступен",
+		"statusDegraded":    "снижена производительность",
+		"statusPending":     "ожидание",
+		"statusMaintenance": "на обслуживании",
+		"statusPaused":      "приостановлен",
 	},
 }
 

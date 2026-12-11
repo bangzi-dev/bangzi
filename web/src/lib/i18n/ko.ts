@@ -442,6 +442,7 @@ export const ko: Record<TranslationKey, string> = {
   "statusPageEditor.languageFr": "프랑스어",
   "statusPageEditor.languageEs": "스페인어",
   "statusPageEditor.languageKo": "한국어",
+  "statusPageEditor.languageRu": "러시아어",
   "statusPageEditor.languageHint":
     "「자동」은 방문자의 Accept-Language 헤더를 읽어요. 언어를 고정하면 그 설정이 우선해요.",
   "statusPageEditor.rssTitle": "피드 제목",
