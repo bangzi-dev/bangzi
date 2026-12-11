@@ -1,6 +1,16 @@
 import { ThemeProvider } from "next-themes";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { lazy, Suspense, type ComponentType, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Component,
+  lazy,
+  Suspense,
+  type ComponentType,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { AppShell } from "./components/app-shell";
 import { api, UNAUTHORIZED_EVENT } from "./lib/api";
 import { createQueryClient } from "./lib/query-client";
@@ -11,7 +21,7 @@ import { useRoute } from "./lib/use-route";
 import { routePath } from "./lib/router";
 import { LoginPage } from "./pages/login";
 import { OverviewPage } from "./pages/overview";
-import { LoadingBlock } from "./components/states";
+import { ErrorBlock, LoadingBlock } from "./components/states";
 import { Toaster } from "./components/ui/sonner";
 
 // Authenticated pages other than the overview (the default landing page)
@@ -23,11 +33,18 @@ import { Toaster } from "./components/ui/sonner";
 // cached shell then asks for a chunk hash that no longer exists. Reload
 // once to pick up the new index instead of stranding the user on an error.
 const CHUNK_RELOAD_KEY = "bangzi.chunk-reload";
+function clearChunkReload() {
+  try {
+    sessionStorage.removeItem(CHUNK_RELOAD_KEY);
+  } catch {
+    // Storage unavailable (private mode): nothing to clear.
+  }
+}
 function lazyPage(load: () => Promise<{ default: ComponentType<any> }>) {
   return lazy(async (): Promise<{ default: ComponentType<any> }> => {
     try {
       const mod = await load();
-      sessionStorage.removeItem(CHUNK_RELOAD_KEY);
+      clearChunkReload();
       return mod;
     } catch (err) {
       try {
@@ -57,6 +74,22 @@ const StatusPageEditorPage = lazyPage(() =>
 );
 const StatusPagesPage = lazyPage(() => import("./pages/status-pages").then((m) => ({ default: m.StatusPagesPage })));
 
+// Shows a retry affordance instead of a blank screen when a page chunk
+// still fails after the one automatic reload. Keyed by route in Routes so
+// navigating elsewhere resets it.
+class LazyPageBoundary extends Component<
+  { children: ReactNode; renderError: (error: unknown) => ReactNode },
+  { error: unknown }
+> {
+  state: { error: unknown } = { error: null };
+  static getDerivedStateFromError(error: unknown) {
+    return { error };
+  }
+  render() {
+    return this.state.error ? this.props.renderError(this.state.error) : this.props.children;
+  }
+}
+
 function Routes({ session, build, onSession }: { session: Session; build: BuildInfo | null; onSession: () => void }) {
   const route = useRoute();
   const path = routePath(route);
@@ -76,17 +109,30 @@ function Routes({ session, build, onSession }: { session: Session; build: BuildI
 
   return (
     <AppShell route={route} user={session.user} build={build} onLogout={logout}>
-      <Suspense fallback={<LoadingBlock rows={4} />}>
-        {route.name === "overview" ? <OverviewPage /> : null}
-        {route.name === "monitors" ? <MonitorsPage /> : null}
-        {route.name === "monitor" ? <MonitorDetailPage id={route.id} /> : null}
-        {route.name === "channels" ? <ChannelsPage /> : null}
-        {route.name === "plugins" ? <PluginsPage /> : null}
-        {route.name === "status-pages" ? <StatusPagesPage /> : null}
-        {route.name === "maintenance" ? <MaintenancePage /> : null}
-        {route.name === "status-page" ? <StatusPageEditorPage key={route.id} id={route.id} /> : null}
-        {route.name === "settings" ? <SettingsPage /> : null}
-      </Suspense>
+      <LazyPageBoundary
+        key={path}
+        renderError={(error) => (
+          <ErrorBlock
+            error={error}
+            onRetry={() => {
+              clearChunkReload();
+              window.location.reload();
+            }}
+          />
+        )}
+      >
+        <Suspense fallback={<LoadingBlock rows={4} />}>
+          {route.name === "overview" ? <OverviewPage /> : null}
+          {route.name === "monitors" ? <MonitorsPage /> : null}
+          {route.name === "monitor" ? <MonitorDetailPage id={route.id} /> : null}
+          {route.name === "channels" ? <ChannelsPage /> : null}
+          {route.name === "plugins" ? <PluginsPage /> : null}
+          {route.name === "status-pages" ? <StatusPagesPage /> : null}
+          {route.name === "maintenance" ? <MaintenancePage /> : null}
+          {route.name === "status-page" ? <StatusPageEditorPage key={route.id} id={route.id} /> : null}
+          {route.name === "settings" ? <SettingsPage /> : null}
+        </Suspense>
+      </LazyPageBoundary>
     </AppShell>
   );
 }
