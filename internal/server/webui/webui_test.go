@@ -112,6 +112,9 @@ func TestAssetPassThroughWithoutGzipAccept(t *testing.T) {
 	if got := rec.Header().Get("Content-Encoding"); got != "" {
 		t.Errorf("Content-Encoding = %q, want identity", got)
 	}
+	if got := rec.Header().Get("Vary"); got != "Accept-Encoding" {
+		t.Errorf("Vary = %q, want Accept-Encoding even on identity responses", got)
+	}
 	if !bytes.Equal(rec.Body.Bytes(), testAssetJS) {
 		t.Error("identity body differs from the embedded asset")
 	}
@@ -151,5 +154,36 @@ func TestMissingIndexServes404(t *testing.T) {
 	rec := do(t, h, http.MethodGet, "/", nil)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404 when built without a frontend", rec.Code)
+	}
+}
+
+func TestAcceptsGzipQualityValues(t *testing.T) {
+	for value, want := range map[string]bool{
+		"":                 false,
+		"gzip":             true,
+		"br, gzip":         true,
+		"gzip;q=0.5":       true,
+		"gzip; q=0.5":      true,
+		"gzip;q=0":         false,
+		"gzip;q=0.0":       false,
+		"br;q=1, gzip;q=0": false,
+		"xgzip":            false,
+		"*":                false,
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		if value != "" {
+			req.Header.Set("Accept-Encoding", value)
+		}
+		if got := acceptsGzip(req); got != want {
+			t.Errorf("Accept-Encoding %q: acceptsGzip = %v, want %v", value, got, want)
+		}
+	}
+}
+
+func TestDirectoryGetsNoImmutableHeader(t *testing.T) {
+	h := mustHandler(t)
+	rec := do(t, h, http.MethodGet, "/assets", map[string]string{"Accept-Encoding": "gzip"})
+	if got := rec.Header().Get("Cache-Control"); got != "" {
+		t.Errorf("Cache-Control = %q, want unset for directory redirects", got)
 	}
 }

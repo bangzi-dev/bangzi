@@ -41,18 +41,20 @@ func handlerFor(assets fs.FS) http.Handler {
 		if name == "" {
 			name = "index.html"
 		}
-		if _, err := fs.Stat(assets, name); err == nil {
-			switch {
-			case name == "index.html":
-				// The entry document must never be cached heuristically:
-				// it references hashed assets that stop existing after an
-				// upgrade.
-				w.Header().Set("Cache-Control", "no-cache")
-			case strings.HasPrefix(name, "assets/"):
-				// Asset file names carry a content hash, so a changed
-				// build always ships new names and responses under an
-				// existing name can be cached forever.
-				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		if info, err := fs.Stat(assets, name); err == nil {
+			if !info.IsDir() {
+				switch {
+				case name == "index.html":
+					// The entry document must never be cached heuristically:
+					// it references hashed assets that stop existing after an
+					// upgrade.
+					w.Header().Set("Cache-Control", "no-cache")
+				case strings.HasPrefix(name, "assets/"):
+					// Asset file names carry a content hash, so a changed
+					// build always ships new names and responses under an
+					// existing name can be cached forever.
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				}
 			}
 			serveCompressed(w, r, files, name)
 			return
@@ -65,9 +67,9 @@ func handlerFor(assets fs.FS) http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		if compressible(".html") && acceptsGzip(r) && r.Method == http.MethodGet {
+		w.Header().Add("Vary", "Accept-Encoding")
+		if acceptsGzip(r) && r.Method == http.MethodGet {
 			w.Header().Set("Content-Encoding", "gzip")
-			w.Header().Add("Vary", "Accept-Encoding")
 			gz := gzip.NewWriter(w)
 			_, _ = gz.Write(index)
 			_ = gz.Close()
@@ -81,6 +83,11 @@ func handlerFor(assets fs.FS) http.Handler {
 // it and the file type is worth compressing. Range and HEAD requests pass
 // through untouched: byte ranges do not apply to a compressed stream.
 func serveCompressed(w http.ResponseWriter, r *http.Request, h http.Handler, name string) {
+	if compressible(name) {
+		// Identity responses need Vary too, or a shared cache could play
+		// them back to clients that asked for gzip (and vice versa).
+		w.Header().Add("Vary", "Accept-Encoding")
+	}
 	if !compressible(name) || !acceptsGzip(r) || r.Method == http.MethodHead || r.Header.Get("Range") != "" {
 		h.ServeHTTP(w, r)
 		return
@@ -103,10 +110,17 @@ func compressible(name string) bool {
 
 func acceptsGzip(r *http.Request) bool {
 	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
-		part = strings.TrimSpace(part)
-		if part == "gzip" || strings.HasPrefix(part, "gzip;") {
-			return !strings.Contains(part, "q=0")
+		fields := strings.Split(part, ";")
+		if strings.TrimSpace(fields[0]) != "gzip" {
+			continue
 		}
+		for _, param := range fields[1:] {
+			switch strings.TrimSpace(param) {
+			case "q=0", "q=0.0":
+				return false
+			}
+		}
+		return true
 	}
 	return false
 }
@@ -125,7 +139,6 @@ func (w *gzipResponseWriter) start() {
 		return
 	}
 	w.Header().Set("Content-Encoding", "gzip")
-	w.Header().Add("Vary", "Accept-Encoding")
 	w.Header().Del("Content-Length")
 	// BestSpeed: assets are compressed per request on possibly small hosts,
 	// and the size difference against the default level is minor.
