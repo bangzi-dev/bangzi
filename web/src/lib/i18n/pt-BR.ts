@@ -120,7 +120,7 @@ export const ptBR: Record<TranslationKey, string> = {
   "monitors.remindAfterHint":
     "0 envia uma mensagem quando o estado muda. Qualquer outro valor repete a mensagem enquanto o incidente estiver aberto, até seis vezes.",
   "monitors.tags": "Tags",
-  "monitors.tagsHint": "Separadas por vírgula.",
+  "monitors.tagsHint": "Pressione Enter ou vírgula para adicionar uma tag.",
   "monitors.channels": "Canais de notificação",
   "monitors.probes": "Locais de detecção",
   "monitors.probesHint": "O local integrado está sempre disponível como “local”.",

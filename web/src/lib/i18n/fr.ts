@@ -120,7 +120,7 @@ export const fr: Record<TranslationKey, string> = {
   "monitors.remindAfterHint":
     "0 envoie un message lorsque l’état change. Toute autre valeur le répète tant que l’incident est ouvert, jusqu’à six fois.",
   "monitors.tags": "Étiquettes",
-  "monitors.tagsHint": "Séparées par des virgules.",
+  "monitors.tagsHint": "Appuyez sur Entrée ou sur une virgule pour ajouter une étiquette.",
   "monitors.channels": "Canaux de notification",
   "monitors.probes": "Lieux de détection",
   "monitors.probesHint": "Le lieu intégré est toujours disponible sous le nom « local ».",

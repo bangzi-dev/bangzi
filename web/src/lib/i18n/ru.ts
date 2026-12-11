@@ -131,7 +131,7 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "monitors.remindAfterHint":
     "0 отправляет одно сообщение при смене состояния. Любое другое значение повторяет его, пока инцидент открыт, до шести раз.",
   "monitors.tags": "Теги",
-  "monitors.tagsHint": "Через запятую.",
+  "monitors.tagsHint": "Нажмите Enter или запятую, чтобы добавить тег.",
   "monitors.channels": "Каналы уведомлений",
   "monitors.probes": "Точки проверки",
   "monitors.probesHint": "Встроенная точка всегда доступна как «local».",

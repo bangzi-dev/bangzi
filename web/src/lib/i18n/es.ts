@@ -120,7 +120,7 @@ export const es: Record<TranslationKey, string> = {
   "monitors.remindAfterHint":
     "0 envía un mensaje cuando cambia el estado. Cualquier otro valor lo repite mientras el incidente siga abierto, hasta seis veces.",
   "monitors.tags": "Etiquetas",
-  "monitors.tagsHint": "Separadas por comas.",
+  "monitors.tagsHint": "Pulsa Enter o coma para añadir una etiqueta.",
   "monitors.channels": "Canales de notificación",
   "monitors.probes": "Ubicaciones de detección",
   "monitors.probesHint": "La ubicación integrada siempre está disponible como «local».",

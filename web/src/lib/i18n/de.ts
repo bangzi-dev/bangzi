@@ -120,7 +120,7 @@ export const de: Record<TranslationKey, string> = {
   "monitors.remindAfterHint":
     "0 sendet eine Nachricht bei Zustandswechsel. Jeder andere Wert wiederholt sie, solange der Vorfall offen ist, bis zu sechsmal.",
   "monitors.tags": "Tags",
-  "monitors.tagsHint": "Durch Komma getrennt.",
+  "monitors.tagsHint": "Drücken Sie Enter oder Komma, um ein Tag hinzuzufügen.",
   "monitors.channels": "Benachrichtigungskanäle",
   "monitors.probes": "Prüfstandorte",
   "monitors.probesHint": "Der eingebaute Standort ist immer als „local“ verfügbar.",

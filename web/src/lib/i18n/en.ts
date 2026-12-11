@@ -118,7 +118,7 @@ export const en = {
   "monitors.remindAfterHint":
     "0 sends one message when the state changes. Anything else repeats it while the incident is open, up to six times.",
   "monitors.tags": "Tags",
-  "monitors.tagsHint": "Comma separated.",
+  "monitors.tagsHint": "Press Enter or comma to add a tag.",
   "monitors.channels": "Notification channels",
   "monitors.probes": "Detection locations",
   "monitors.probesHint": "The built-in location is always available as “local”.",

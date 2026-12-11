@@ -120,7 +120,7 @@ export const ja: Record<TranslationKey, string> = {
   "monitors.remindAfterHint":
     "0 の場合は状態が変化したときに1回だけ送信します。それ以外はインシデントが継続している間、最大6回まで繰り返します。",
   "monitors.tags": "タグ",
-  "monitors.tagsHint": "カンマ区切りで入力します。",
+  "monitors.tagsHint": "Enterまたはカンマでタグを追加します。",
   "monitors.channels": "通知チャンネル",
   "monitors.probes": "検出地点",
   "monitors.probesHint": "組み込みの地点「local」は常に利用できます。",

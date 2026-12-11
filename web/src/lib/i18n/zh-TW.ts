@@ -112,7 +112,7 @@ export const zhTW: Record<TranslationKey, string> = {
   "monitors.remindAfter": "持續故障提醒間隔",
   "monitors.remindAfterHint": "0 表示只在狀態變化時發一次；其他值會在故障持續期間按間隔重複提醒，最多六次。",
   "monitors.tags": "標籤",
-  "monitors.tagsHint": "用逗號分隔。",
+  "monitors.tagsHint": "輸入後按 Enter 或逗號新增標籤。",
   "monitors.channels": "通知管道",
   "monitors.probes": "偵測地點",
   "monitors.probesHint": "內建地點固定為 “local”。",

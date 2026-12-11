@@ -120,7 +120,7 @@ export const ko: Record<TranslationKey, string> = {
   "monitors.remindAfterHint":
     "0이면 상태가 바뀔 때 한 번만 보내요. 다른 값이면 장애가 열려 있는 동안 최대 여섯 번까지 반복해요.",
   "monitors.tags": "태그",
-  "monitors.tagsHint": "쉼표로 구분하세요.",
+  "monitors.tagsHint": "Enter 또는 쉼표로 태그를 추가하세요.",
   "monitors.channels": "알림 채널",
   "monitors.probes": "감지 위치",
   "monitors.probesHint": "내장 위치는 항상 「local」로 사용할 수 있어요.",

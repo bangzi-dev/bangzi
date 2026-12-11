@@ -118,7 +118,7 @@ export const zh: Record<TranslationKey, string> = {
   "monitors.remindAfter": "持续故障提醒间隔",
   "monitors.remindAfterHint": "0 表示只在状态变化时发一次；其他值会在故障持续期间按间隔重复提醒，最多六次。",
   "monitors.tags": "标签",
-  "monitors.tagsHint": "用逗号分隔。",
+  "monitors.tagsHint": "输入后按回车或逗号添加标签。",
   "monitors.channels": "通知渠道",
   "monitors.probes": "检测地点",
   "monitors.probesHint": "内置地点固定为 “local”。",
