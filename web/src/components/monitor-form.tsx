@@ -61,11 +61,15 @@ const REMIND_MAX_MIN = 10080;
 // Scrolls the first invalid field into view and focuses it. Submit-time
 // validation renders aria-invalid after this runs, so defer to the next frame.
 function focusFirstInvalidField() {
-  requestAnimationFrame(() => {
-    const el = document.querySelector<HTMLElement>('[aria-invalid="true"]');
-    el?.scrollIntoView({ behavior: "smooth", block: "center" });
-    el?.focus({ preventScroll: true });
-  });
+  // Double frame: the invalid state that makes the field match may not have
+  // committed by the first frame.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>('[aria-invalid="true"]');
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      el?.focus({ preventScroll: true });
+    }),
+  );
 }
 
 function NumberField({

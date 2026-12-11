@@ -83,7 +83,6 @@ export function DurationField({
         })();
     // Only the mount-time value seeds the editors; later external changes
     // are adopted by the effect below, not by re-deriving while typing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const [text, setText] = useState(initial.amountText);

@@ -12,7 +12,16 @@ import { useI18n } from "@/lib/use-i18n";
  * with `format: "headers"` so both validate and look the same. The parent
  * owns the rows; this only renders and reports edits.
  */
-export function HeaderRowsEditor({ value, onChange }: { value: HeaderRow[]; onChange: (rows: HeaderRow[]) => void }) {
+export function HeaderRowsEditor({
+  value,
+  onChange,
+  firstInputId,
+}: {
+  value: HeaderRow[];
+  onChange: (rows: HeaderRow[]) => void;
+  /** Id for the first row's name input, so a FieldLabel can point at it. */
+  firstInputId?: string;
+}) {
   const { t } = useI18n();
   const validation = validateHeaderRows(value);
 
@@ -25,6 +34,7 @@ export function HeaderRowsEditor({ value, onChange }: { value: HeaderRow[]; onCh
         <div key={index} className="flex flex-col gap-1">
           <div className="flex items-center gap-1.5">
             <Input
+              id={index === 0 ? firstInputId : undefined}
               placeholder={t("channels.headerName")}
               aria-label={t("channels.headerNameLabel")}
               aria-invalid={validation.errors[index] !== undefined || undefined}

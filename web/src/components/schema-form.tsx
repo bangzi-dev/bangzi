@@ -86,7 +86,7 @@ function HeadersField({
       <FieldLabel htmlFor={id} required={showRequired}>
         {field.title}
       </FieldLabel>
-      <HeaderRowsEditor value={rows} onChange={handleRows} />
+      <HeaderRowsEditor value={rows} onChange={handleRows} firstInputId={id} />
       {error ? <FieldErrorMessage>{error}</FieldErrorMessage> : null}
       {description ? <FieldDescription>{description}</FieldDescription> : null}
     </Field>
@@ -375,11 +375,13 @@ export function SchemaForm({
   const advanced = fields.filter((field) => field.advanced);
   // Advanced fields holding a non-default value (or an error) start expanded
   // so a configured monitor never hides its own settings.
-  const advancedActive =
-    advanced.some((field) => fieldHasValue(field, values)) ||
-    advanced.some((field) =>
-      Object.keys(errors).some((path) => path === field.path || path.startsWith(`${field.path}.`)),
-    );
+  const advancedHasError = advanced.some((field) =>
+    Object.keys(errors).some((path) => path === field.path || path.startsWith(`${field.path}.`)),
+  );
+  const advancedActive = advanced.some((field) => fieldHasValue(field, values)) || advancedHasError;
+  // A validation error inside the collapsed section must surface, not hide:
+  // errors always win over the user's collapsed choice.
+  const advancedShown = advancedHasError || (advancedOpen ?? advancedActive);
   const renderField = (field: FormField) => (
     <FieldControl
       key={field.path}
@@ -394,15 +396,13 @@ export function SchemaForm({
     <div className="flex flex-col gap-3">
       {basic.map(renderField)}
       {advanced.length > 0 ? (
-        <Collapsible open={advancedOpen ?? advancedActive} onOpenChange={setAdvancedOpen}>
+        <Collapsible open={advancedShown} onOpenChange={setAdvancedOpen}>
           <CollapsibleTrigger
             render={<Button type="button" variant="ghost" size="sm" className="-ml-1 self-start gap-1 px-1" />}
           >
-            <ChevronDown
-              className={`size-4 transition-transform ${(advancedOpen ?? advancedActive) ? "rotate-180" : ""}`}
-            />
+            <ChevronDown className={`size-4 transition-transform ${advancedShown ? "rotate-180" : ""}`} />
             {t("form.advancedOptions")}
-            {advancedActive && !(advancedOpen ?? advancedActive) ? (
+            {advancedActive && !advancedShown ? (
               <span className="size-1.5 rounded-full bg-primary" aria-hidden />
             ) : null}
           </CollapsibleTrigger>
@@ -418,6 +418,8 @@ function fieldHasValue(field: FormField, values: FormValues): boolean {
   if (field.type === "object") return (field.fields ?? []).some((child) => fieldHasValue(child, values));
   const current = values[field.path];
   if (current === undefined || current === null || current === "") return false;
+  // An empty headers object (or array) is the absence of a value, not one.
+  if (typeof current === "object" && Object.keys(current).length === 0) return false;
   const fallback = defaultValues([field])[field.path];
   return JSON.stringify(current) !== JSON.stringify(fallback);
 }
