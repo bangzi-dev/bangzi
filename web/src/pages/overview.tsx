@@ -132,7 +132,7 @@ function StatusSummary({
   const headlineText =
     headline.count === undefined
       ? t(headline.key as TranslationKey)
-      : t(`${headline.key}.${headline.count === 1 ? "one" : "other"}` as TranslationKey, { count: headline.count });
+      : t(headline.key as TranslationKey, { count: headline.count });
 
   const toggle = (next: Filter) => onFilter(filter === next ? null : next);
 
@@ -155,7 +155,7 @@ function StatusSummary({
         </p>
         <p className="text-xs text-muted-foreground">
           {t("overview.uptime24h")} <span className="num">{formatPercent(meanUptime, 2, locale)}</span> ·{" "}
-          {t(total === 1 ? "overview.monitorCount.one" : "overview.monitorCount.other", { count: total })}
+          {t("overview.monitorCount", { count: total })}
         </p>
       </div>
 

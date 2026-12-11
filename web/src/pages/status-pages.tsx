@@ -110,7 +110,7 @@ export function StatusPagesPage() {
                     <span className="font-mono">{page.url}</span>
                     <span className="num">
                       {" · "}
-                      {t(`statusPages.monitorCount.${monitorCount(page) === 1 ? "one" : "other"}`, {
+                      {t("statusPages.monitorCount", {
                         count: monitorCount(page),
                       })}
                     </span>
