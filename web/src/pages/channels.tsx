@@ -14,6 +14,8 @@ import { formatDateTime } from "@/lib/format";
 import type { Channel } from "@/lib/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateChannelQueries, useChannelDeliveriesQuery, useChannelsQuery } from "@/lib/queries/channels";
+import { usePluginsQuery } from "@/lib/queries/plugins";
+import { pickLocalized } from "@/lib/plugin-i18n";
 import { useI18n } from "@/lib/use-i18n";
 import { errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
@@ -23,6 +25,15 @@ export function ChannelsPage() {
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const { data, error, isPending, isFetching, refetch } = useChannelsQuery();
+  const installedPlugins = usePluginsQuery();
+  const pluginById = new Map((installedPlugins.data ?? []).map((plugin) => [plugin.id, plugin]));
+  // The readable plugin name leads the type cell (and its mobile subtext);
+  // the id stays as secondary text there, and stands in alone until the
+  // plugin list arrives or the plugin is gone.
+  const pluginName = (pluginId: string) => {
+    const plugin = pluginById.get(pluginId);
+    return pickLocalized(plugin?.i18n, locale).name ?? plugin?.name ?? pluginId;
+  };
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Channel | undefined>(undefined);
   const [deleting, setDeleting] = useState<Channel | undefined>(undefined);
@@ -146,7 +157,7 @@ export function ChannelsPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("channels.name")}</TableHead>
-                  <TableHead>{t("channels.type")}</TableHead>
+                  <TableHead className="hidden sm:table-cell">{t("channels.type")}</TableHead>
                   <TableHead>{t("monitors.enabled")}</TableHead>
                   <TableHead className="w-40 text-right" />
                 </TableRow>
@@ -154,18 +165,26 @@ export function ChannelsPage() {
               <TableBody>
                 {channels.map((channel) => (
                   <TableRow key={channel.id}>
-                    <TableCell className="font-medium">{channel.name}</TableCell>
-                    <TableCell>
+                    <TableCell className="max-w-44 font-medium">
+                      <span className="block truncate">{channel.name}</span>
+                      <span className="mt-0.5 block text-[11px] font-normal text-muted-foreground sm:hidden">
+                        {channel.type === "webhook" ? t("channels.typeWebhook") : pluginName(channel.pluginId ?? "")}
+                      </span>
+                    </TableCell>
+                    <TableCell className="hidden sm:table-cell">
                       {channel.type === "webhook" ? (
                         <Chip>
                           <Globe className="size-3" />
                           {t("channels.typeWebhook")}
                         </Chip>
                       ) : (
-                        <Chip variant="ink" className="font-mono">
-                          <Puzzle className="size-3" />
-                          {channel.pluginId}
-                        </Chip>
+                        <span className="inline-flex items-baseline gap-1.5">
+                          <Puzzle className="size-3 translate-y-px shrink-0 text-muted-foreground" />
+                          <span className="font-medium">{pluginName(channel.pluginId ?? "")}</span>
+                          {channel.pluginId && pluginName(channel.pluginId) !== channel.pluginId ? (
+                            <span className="font-mono text-[11px] text-muted-foreground">{channel.pluginId}</span>
+                          ) : null}
+                        </span>
                       )}
                     </TableCell>
                     <TableCell>
@@ -240,7 +259,7 @@ export function ChannelsPage() {
       ) : null}
 
       <Dialog open={historyChannel !== null} onOpenChange={(open) => !open && setHistoryChannel(null)}>
-        <DialogContent className="sm:max-w-3xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto [overscroll-behavior:contain] sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>
               {historyChannel ? t("channels.historyTitle", { name: historyChannel.name }) : t("channels.deliveries")}
@@ -256,7 +275,7 @@ export function ChannelsPage() {
                 <TableRow>
                   <TableHead>{t("channels.deliveryAt")}</TableHead>
                   <TableHead>{t("channels.deliveryMonitor")}</TableHead>
-                  <TableHead>{t("channels.deliveryEvent")}</TableHead>
+                  <TableHead className="hidden sm:table-cell">{t("channels.deliveryEvent")}</TableHead>
                   <TableHead>{t("channels.deliveryAttempts")}</TableHead>
                   <TableHead />
                 </TableRow>
@@ -268,7 +287,7 @@ export function ChannelsPage() {
                       {formatDateTime(delivery.at, locale)}
                     </TableCell>
                     <TableCell className="text-xs">{delivery.monitorName || `#${delivery.monitorId}`}</TableCell>
-                    <TableCell className="font-mono text-xs">{delivery.eventType}</TableCell>
+                    <TableCell className="hidden font-mono text-xs sm:table-cell">{delivery.eventType}</TableCell>
                     <TableCell className="num text-xs">{delivery.attempts}</TableCell>
                     <TableCell className="text-xs">
                       {delivery.ok ? (
