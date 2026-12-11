@@ -4,21 +4,27 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
-	"path"
-	"strings"
 	"testing"
+	"testing/fstest"
 )
+
+// The tests run against a synthetic asset tree, not the embedded dist:
+// CI executes the Go tests without building the frontend, so the
+// committed dist contains only .gitkeep.
+const testIndexHTML = `<!doctype html><html><body><div id="root"></div><script type="module" src="./assets/index-abc123.js"></script></body></html>`
+
+const testAssetJSPath = "/assets/index-abc123.js"
+
+var testAssetJS = []byte("console.log('bangzi');\n")
 
 func mustHandler(t *testing.T) http.Handler {
 	t.Helper()
-	h, err := Handler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return h
+	return handlerFor(fstest.MapFS{
+		"index.html":             {Data: []byte(testIndexHTML)},
+		"assets/index-abc123.js": {Data: testAssetJS},
+	})
 }
 
 func do(t *testing.T, h http.Handler, method, target string, headers map[string]string) *httptest.ResponseRecorder {
@@ -45,29 +51,6 @@ func gunzip(t *testing.T, b []byte) []byte {
 	return out
 }
 
-func assetJS(t *testing.T) (string, []byte) {
-	t.Helper()
-	assets, err := fs.Sub(dist, "dist")
-	if err != nil {
-		t.Fatal(err)
-	}
-	entries, err := fs.ReadDir(assets, "assets")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".js") {
-			data, err := fs.ReadFile(assets, path.Join("assets", e.Name()))
-			if err != nil {
-				t.Fatal(err)
-			}
-			return "/assets/" + e.Name(), data
-		}
-	}
-	t.Fatal("no JS asset in dist")
-	return "", nil
-}
-
 func TestIndexHTMLNoCacheAndGzip(t *testing.T) {
 	h := mustHandler(t)
 	for _, target := range []string{"/", "/monitors"} {
@@ -86,6 +69,7 @@ func TestIndexHTMLNoCacheAndGzip(t *testing.T) {
 			t.Errorf("%s: decompressed body is not the index document", target)
 		}
 	}
+
 	// The file server canonicalizes /index.html to / with a redirect; the
 	// no-cache header must already be present on that response.
 	rec := do(t, h, http.MethodGet, "/index.html", map[string]string{"Accept-Encoding": "gzip"})
@@ -99,9 +83,8 @@ func TestIndexHTMLNoCacheAndGzip(t *testing.T) {
 
 func TestHashedAssetImmutableAndGzip(t *testing.T) {
 	h := mustHandler(t)
-	target, original := assetJS(t)
 
-	rec := do(t, h, http.MethodGet, target, map[string]string{"Accept-Encoding": "gzip"})
+	rec := do(t, h, http.MethodGet, testAssetJSPath, map[string]string{"Accept-Encoding": "gzip"})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
@@ -114,32 +97,30 @@ func TestHashedAssetImmutableAndGzip(t *testing.T) {
 	if got := rec.Header().Get("Content-Length"); got != "" {
 		t.Errorf("Content-Length = %q, want unset on compressed responses", got)
 	}
-	if body := gunzip(t, rec.Body.Bytes()); !bytes.Equal(body, original) {
+	if body := gunzip(t, rec.Body.Bytes()); !bytes.Equal(body, testAssetJS) {
 		t.Error("decompressed body differs from the embedded asset")
 	}
 }
 
 func TestAssetPassThroughWithoutGzipAccept(t *testing.T) {
 	h := mustHandler(t)
-	target, original := assetJS(t)
 
-	rec := do(t, h, http.MethodGet, target, nil)
+	rec := do(t, h, http.MethodGet, testAssetJSPath, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
 	if got := rec.Header().Get("Content-Encoding"); got != "" {
 		t.Errorf("Content-Encoding = %q, want identity", got)
 	}
-	if !bytes.Equal(rec.Body.Bytes(), original) {
+	if !bytes.Equal(rec.Body.Bytes(), testAssetJS) {
 		t.Error("identity body differs from the embedded asset")
 	}
 }
 
 func TestRangeRequestNotCompressed(t *testing.T) {
 	h := mustHandler(t)
-	target, _ := assetJS(t)
 
-	rec := do(t, h, http.MethodGet, target, map[string]string{
+	rec := do(t, h, http.MethodGet, testAssetJSPath, map[string]string{
 		"Accept-Encoding": "gzip",
 		"Range":           "bytes=0-9",
 	})
@@ -162,5 +143,13 @@ func TestMissingAsset404NotCompressed(t *testing.T) {
 	}
 	if got := rec.Header().Get("Content-Encoding"); got != "" {
 		t.Errorf("Content-Encoding = %q, want identity on 404", got)
+	}
+}
+
+func TestMissingIndexServes404(t *testing.T) {
+	h := handlerFor(fstest.MapFS{})
+	rec := do(t, h, http.MethodGet, "/", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404 when built without a frontend", rec.Code)
 	}
 }

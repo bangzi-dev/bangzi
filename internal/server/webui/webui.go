@@ -21,11 +21,19 @@ func Handler() (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	return handlerFor(assets), nil
+}
+
+// handlerFor builds the serving handler over an already-rooted asset FS.
+// Split out so tests can exercise it without a built frontend: CI runs
+// the Go tests against the committed dist placeholder, which contains
+// only .gitkeep.
+func handlerFor(assets fs.FS) http.Handler {
 	files := http.FileServer(http.FS(assets))
 	index, err := fs.ReadFile(assets, "index.html")
 	if err != nil {
 		// The binary was built without a frontend; every request 404s.
-		return http.NotFoundHandler(), nil
+		return http.NotFoundHandler()
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -66,7 +74,7 @@ func Handler() (http.Handler, error) {
 			return
 		}
 		_, _ = w.Write(index)
-	}), nil
+	})
 }
 
 // serveCompressed serves h through a gzip filter when the request accepts
