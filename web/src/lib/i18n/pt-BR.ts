@@ -717,6 +717,8 @@ export const ptBR: Record<TranslationKey, string> = {
   "monitors.sectionOther": "Outro",
   "monitors.lowIntervalWarning": "Um intervalo abaixo de 20 segundos pode sobrecarregar as sondas e este servidor.",
   "monitors.retryIntervalDisabledHint": "Sem efeito enquanto as tentativas forem 0.",
+  "monitors.durationPlaceholder": "ex.: 5h, 1h30m, 90",
+  "monitors.lowIntervalConfirmTitle": "Usar um intervalo abaixo de 20 segundos?",
   "monitors.goPlugins": "Instale um plugin de verificação primeiro",
   "monitors.expandAll": "Expandir tudo",
   "monitors.collapseAll": "Recolher tudo",

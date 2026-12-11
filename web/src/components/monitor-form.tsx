@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Field,
   FieldLabel,
@@ -8,6 +8,8 @@ import {
 } from "@/components/ui/field";
 import { SchemaForm } from "@/components/schema-form";
 import { DurationField } from "@/components/duration-field";
+import { TagsField } from "@/components/tags-field";
+import { ConfirmActionDialog } from "@/components/confirm-dialog";
 import { CheckList } from "@/components/check-list";
 import { DiscardChangesDialog, useDirtyForm } from "@/components/dirty-close-dialog";
 import { usePluginConfigForm } from "@/lib/use-plugin-config-form";
@@ -143,7 +145,7 @@ export function MonitorForm({
   const [remindAfterMin, setRemindAfterMin] = useState(String(monitor?.remindAfterMin ?? 0));
   const [policy, setPolicy] = useState(monitor?.probePolicy ?? "any");
   const [quorum, setQuorum] = useState(String(quorumOf(monitor?.probePolicy) ?? 2));
-  const [tagsText, setTagsText] = useState((monitor?.tags ?? []).join(", "));
+  const [tags, setTags] = useState<string[]>(monitor?.tags ?? []);
   const [probeIds, setProbeIds] = useState<string[]>(monitor?.probeIds ?? ["local"]);
   const [channelIds, setChannelIds] = useState<number[]>(monitor?.channelIds ?? []);
   const [enabled, setEnabled] = useState(monitor?.enabled ?? true);
@@ -151,6 +153,17 @@ export function MonitorForm({
   const [submitting, setSubmitting] = useState(false);
   const [numericErrors, setNumericErrors] = useState<Record<string, string>>({});
   const [pluginInvalid, setPluginInvalid] = useState(false);
+  const [lowIntervalConfirmOpen, setLowIntervalConfirmOpen] = useState(false);
+  // A sub-20s interval the user touched this time opening the dialog asks
+  // once before saving; an untouched stored short interval does not nag.
+  const lowIntervalEdited = useRef(false);
+  const lowIntervalConfirmed = useRef(false);
+  useEffect(() => {
+    if (open) {
+      lowIntervalEdited.current = false;
+      lowIntervalConfirmed.current = false;
+    }
+  }, [open]);
 
   const channelsQuery = useChannelsQuery();
   const probesQuery = useProbesQuery();
@@ -191,7 +204,7 @@ export function MonitorForm({
       remindAfterMin,
       policy,
       quorum,
-      tagsText,
+      tags,
       probeIds,
       channelIds,
       enabled,
@@ -232,8 +245,18 @@ export function MonitorForm({
   // Keep a retry interval that still mirrors the old check interval in step
   // when the check interval changes (the two were linked, not chosen apart).
   const handleIntervalChange = (next: string) => {
+    lowIntervalEdited.current = true;
     setRetryIntervalSec((current) => (current === intervalSec ? next : current));
     setIntervalSec(next);
+  };
+  const handleRetryIntervalChange = (next: string) => {
+    lowIntervalEdited.current = true;
+    setRetryIntervalSec(next);
+  };
+  const confirmLowInterval = () => {
+    setLowIntervalConfirmOpen(false);
+    lowIntervalConfirmed.current = true;
+    (document.getElementById("monitor-form") as HTMLFormElement | null)?.requestSubmit();
   };
   const remindAmount = Number(remindAfterMin);
   const remindSecondsValue =
@@ -291,6 +314,15 @@ export function MonitorForm({
       quorum: quorumParsed as number,
     };
 
+    if (
+      lowIntervalEdited.current &&
+      !lowIntervalConfirmed.current &&
+      (parsedNumbers.intervalSec < 20 || (parsedNumbers.retries > 0 && parsedNumbers.retryIntervalSec < 20))
+    ) {
+      setLowIntervalConfirmOpen(true);
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
     const input: MonitorInput = {
@@ -308,7 +340,7 @@ export function MonitorForm({
       probePolicy: policy === "quorum" ? `quorum:${parsedNumbers.quorum}` : policy,
       channelIds,
       probeIds,
-      tags: parseTags(tagsText),
+      tags: parseTags(tags.join(",")),
       enabled,
     };
     try {
@@ -337,7 +369,7 @@ export function MonitorForm({
             <DialogTitle>{monitor ? t("monitors.edit") : t("monitors.new")}</DialogTitle>
             <DialogDescription>{t("monitors.subtitle")}</DialogDescription>
           </DialogHeader>
-          <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
+          <form id="monitor-form" className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
             <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-6 pr-1">
               {error ? <ErrorBlock error={errorMessage(error, () => t("state.networkError"))} /> : null}
               <FormSection title={t("monitors.sectionBasic")}>
@@ -466,7 +498,7 @@ export function MonitorForm({
                     presets={[10, 30, 60, 300, 600, 1800]
                       .filter((seconds) => seconds <= (intervalTotal ?? INTERVAL_MAX_SEC))
                       .map((seconds) => ({ seconds }))}
-                    onChange={setRetryIntervalSec}
+                    onChange={handleRetryIntervalChange}
                   />
                   <DurationField
                     id="monitor-remind"
@@ -548,16 +580,14 @@ export function MonitorForm({
               </FormSection>
 
               <FormSection title={t("monitors.sectionOther")}>
-                <Field>
-                  <FieldLabel htmlFor="monitor-tags">{t("monitors.tags")}</FieldLabel>
-                  <Input
-                    id="monitor-tags"
-                    placeholder={t("monitors.tagsPlaceholder")}
-                    value={tagsText}
-                    onChange={(event) => setTagsText(event.target.value)}
-                  />
-                  <FieldDescription>{t("monitors.tagsHint")}</FieldDescription>
-                </Field>
+                <TagsField
+                  id="monitor-tags"
+                  label={t("monitors.tags")}
+                  value={tags}
+                  placeholder={t("monitors.tagsPlaceholder")}
+                  description={t("monitors.tagsHint")}
+                  onChange={setTags}
+                />
 
                 <Field orientation="horizontal" className="border-t pt-3">
                   <FieldContent>
@@ -587,6 +617,14 @@ export function MonitorForm({
         open={dirtyForm.confirmOpen}
         onConfirm={dirtyForm.confirmDiscard}
         onCancel={dirtyForm.cancelDiscard}
+      />
+      <ConfirmActionDialog
+        open={lowIntervalConfirmOpen}
+        onCancel={() => setLowIntervalConfirmOpen(false)}
+        title={t("monitors.lowIntervalConfirmTitle")}
+        description={t("monitors.lowIntervalWarning")}
+        confirmLabel={t("action.confirm")}
+        onConfirm={confirmLowInterval}
       />
     </>
   );

@@ -719,6 +719,8 @@ export const es: Record<TranslationKey, string> = {
   "monitors.sectionOther": "Otro",
   "monitors.lowIntervalWarning": "Un intervalo inferior a 20 segundos puede sobrecargar las sondas y este servidor.",
   "monitors.retryIntervalDisabledHint": "Sin efecto mientras los reintentos sean 0.",
+  "monitors.durationPlaceholder": "ej.: 5h, 1h30m, 90",
+  "monitors.lowIntervalConfirmTitle": "¿Usar un intervalo inferior a 20 segundos?",
   "monitors.goPlugins": "Instala primero un plugin de comprobación",
   "monitors.expandAll": "Expandir todo",
   "monitors.collapseAll": "Contraer todo",

@@ -10,6 +10,7 @@ import {
   DURATION_UNIT_SECONDS,
   decomposeDuration,
   formatDurationAmount,
+  parseDurationString,
   parseTotalSeconds,
   type DurationUnitKey,
 } from "@/lib/duration";
@@ -116,6 +117,14 @@ export function DurationField({
       emit("");
       return;
     }
+    // Compact duration strings ("1h30m") are the expert shortcut: while
+    // letters are present they win over the amount+unit reading. Blur
+    // normalizes a parsed string back into amount+unit form.
+    if (/[a-zA-Z]/.test(next)) {
+      const parsed = parseDurationString(next);
+      emit(parsed === null ? "" : String(parsed));
+      return;
+    }
     const amount = Number(next);
     if (!Number.isFinite(amount)) {
       emit("");
@@ -123,6 +132,15 @@ export function DurationField({
     }
     const total = composeDuration(amount, unit);
     emit(total === null ? "" : String(total));
+  };
+
+  const handleBlur = () => {
+    if (!/[a-zA-Z]/.test(text)) return;
+    const parsed = parseDurationString(text);
+    if (parsed === null) return;
+    const split = decomposeDuration(parsed, allowed);
+    setText(formatDurationAmount(split.amount));
+    setUnit(split.unit);
   };
 
   const handleUnit = (next: DurationUnitKey) => {
@@ -149,14 +167,14 @@ export function DurationField({
       <div className="flex items-center gap-1.5">
         <Input
           id={id}
-          type="number"
+          type="text"
           inputMode="decimal"
-          min={0}
-          step="any"
+          placeholder={t("monitors.durationPlaceholder")}
           value={text}
           disabled={disabled}
           aria-invalid={invalid ? true : undefined}
           onChange={(event) => handleText(event.target.value)}
+          onBlur={handleBlur}
           required={required}
         />
         <Select value={unit} disabled={disabled} onValueChange={(next) => next && handleUnit(next as DurationUnitKey)}>

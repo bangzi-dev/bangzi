@@ -710,6 +710,8 @@ export const en = {
   "monitors.sectionOther": "Other",
   "monitors.lowIntervalWarning": "An interval below 20 seconds can overload probes and this server.",
   "monitors.retryIntervalDisabledHint": "Has no effect while retries are 0.",
+  "monitors.durationPlaceholder": "e.g. 5h, 1h30m, 90",
+  "monitors.lowIntervalConfirmTitle": "Use an interval under 20 seconds?",
   "monitors.goPlugins": "Install a check plugin first",
   "monitors.expandAll": "Expand all",
   "monitors.collapseAll": "Collapse all",

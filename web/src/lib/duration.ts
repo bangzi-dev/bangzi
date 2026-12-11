@@ -58,3 +58,26 @@ export function parseTotalSeconds(value: string): number | null {
   if (!Number.isInteger(parsed) || parsed < 0) return null;
   return parsed;
 }
+
+const DURATION_STRING_UNIT_SECONDS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };
+
+/**
+ * Parses a compact duration string ("5h", "1h30m", "90s", "2d") into whole
+ * seconds, the syntax config-file tools use. Segments may repeat and carry
+ * fractions ("1.5h"); the total must land on a whole second. A bare integer
+ * is read as seconds. Anything else is null, never partially parsed.
+ */
+export function parseDurationString(value: string): number | null {
+  const compact = value.trim().toLowerCase().replace(/\s+/g, "");
+  if (compact === "") return null;
+  if (/^\d+$/.test(compact)) return Number(compact);
+  if (!/^(?:\d+(?:\.\d+)?[smhd])+$/.test(compact)) return null;
+  let total = 0;
+  for (const match of compact.matchAll(/(\d+(?:\.\d+)?)([smhd])/g)) {
+    const amount = Number(match[1]);
+    const unit = DURATION_STRING_UNIT_SECONDS[match[2] ?? ""];
+    if (!Number.isFinite(amount) || unit === undefined) return null;
+    total += amount * unit;
+  }
+  return Number.isInteger(total) ? total : null;
+}

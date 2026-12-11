@@ -714,6 +714,8 @@ export const ko: Record<TranslationKey, string> = {
   "monitors.sectionOther": "기타",
   "monitors.lowIntervalWarning": "20초 미만의 간격은 프로브와 서버에 부담을 줄 수 있습니다.",
   "monitors.retryIntervalDisabledHint": "재시도 횟수가 0이면 효과가 없습니다.",
+  "monitors.durationPlaceholder": "예: 5h, 1h30m, 90",
+  "monitors.lowIntervalConfirmTitle": "20초 미만의 간격을 사용하시겠습니까?",
   "monitors.goPlugins": "먼저 확인 플러그인을 설치하세요",
   "monitors.expandAll": "모두 펼치기",
   "monitors.collapseAll": "모두 접기",

@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { composeDuration, decomposeDuration, formatDurationAmount, parseTotalSeconds } from "@/lib/duration";
+import {
+  composeDuration,
+  decomposeDuration,
+  formatDurationAmount,
+  parseDurationString,
+  parseTotalSeconds,
+} from "@/lib/duration";
 
 const ALL = ["second", "minute", "hour", "day"] as const;
 
@@ -55,4 +61,26 @@ test("formatDurationAmount drops a trailing .0", () => {
   expect(formatDurationAmount(2)).toBe("2");
   expect(formatDurationAmount(1.5)).toBe("1.5");
   expect(formatDurationAmount(0)).toBe("0");
+});
+
+test("parseDurationString reads compact duration strings", () => {
+  expect(parseDurationString("5h")).toBe(18000);
+  expect(parseDurationString("1h30m")).toBe(5400);
+  expect(parseDurationString("90s")).toBe(90);
+  expect(parseDurationString("2d")).toBe(172800);
+  expect(parseDurationString("1.5h")).toBe(5400);
+  expect(parseDurationString(" 1h 30m ")).toBe(5400);
+  expect(parseDurationString("1h1h")).toBe(7200);
+  expect(parseDurationString("90")).toBe(90);
+});
+
+test("parseDurationString rejects partial or non-whole-second input", () => {
+  expect(parseDurationString("")).toBeNull();
+  expect(parseDurationString("abc")).toBeNull();
+  expect(parseDurationString("5x")).toBeNull();
+  expect(parseDurationString("h")).toBeNull();
+  expect(parseDurationString("1h30")).toBeNull();
+  expect(parseDurationString("-5h")).toBeNull();
+  expect(parseDurationString("1.5s")).toBeNull();
+  expect(parseDurationString("90.5")).toBeNull();
 });

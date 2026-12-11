@@ -729,6 +729,8 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "monitors.sectionOther": "Прочее",
   "monitors.lowIntervalWarning": "Интервал меньше 20 секунд может нагружать пробы и этот сервер.",
   "monitors.retryIntervalDisabledHint": "Не применяется при нулевом числе повторов.",
+  "monitors.durationPlaceholder": "напр.: 5h, 1h30m, 90",
+  "monitors.lowIntervalConfirmTitle": "Использовать интервал меньше 20 секунд?",
   "monitors.goPlugins": "Сначала установите плагин проверки",
   "monitors.expandAll": "Развернуть всё",
   "monitors.collapseAll": "Свернуть всё",

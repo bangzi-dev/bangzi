@@ -722,6 +722,8 @@ export const de: Record<TranslationKey, string> = {
   "monitors.sectionOther": "Sonstiges",
   "monitors.lowIntervalWarning": "Ein Intervall unter 20 Sekunden kann die Probes und diesen Server belasten.",
   "monitors.retryIntervalDisabledHint": "Wirkt nicht, solange die Wiederholungen 0 sind.",
+  "monitors.durationPlaceholder": "z. B. 5h, 1h30m, 90",
+  "monitors.lowIntervalConfirmTitle": "Intervall unter 20 Sekunden verwenden?",
   "monitors.goPlugins": "Installieren Sie zuerst ein Prüf-Plugin",
   "monitors.expandAll": "Alle aufklappen",
   "monitors.collapseAll": "Alle einklappen",

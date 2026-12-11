@@ -687,6 +687,8 @@ export const zhTW: Record<TranslationKey, string> = {
   "monitors.sectionOther": "其他",
   "monitors.lowIntervalWarning": "間隔低於 20 秒可能對探針和伺服器造成額外負載。",
   "monitors.retryIntervalDisabledHint": "重試次數為 0 時不生效。",
+  "monitors.durationPlaceholder": "例如 5h、1h30m、90",
+  "monitors.lowIntervalConfirmTitle": "要使用不足 20 秒的間隔嗎？",
   "monitors.goPlugins": "請先安裝一個偵測外掛",
   "monitors.expandAll": "全部展開",
   "monitors.collapseAll": "全部摺疊",

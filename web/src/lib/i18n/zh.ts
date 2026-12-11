@@ -702,6 +702,8 @@ export const zh: Record<TranslationKey, string> = {
   "monitors.sectionOther": "其他",
   "monitors.lowIntervalWarning": "间隔低于 20 秒可能给探针和服务器带来额外负载。",
   "monitors.retryIntervalDisabledHint": "重试次数为 0 时不生效。",
+  "monitors.durationPlaceholder": "例如 5h、1h30m、90",
+  "monitors.lowIntervalConfirmTitle": "要使用不足 20 秒的间隔吗？",
   "monitors.goPlugins": "请先安装一个检测插件",
   "monitors.expandAll": "全部展开",
   "monitors.collapseAll": "全部折叠",

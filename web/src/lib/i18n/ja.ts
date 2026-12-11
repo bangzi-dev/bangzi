@@ -721,6 +721,8 @@ export const ja: Record<TranslationKey, string> = {
   "monitors.sectionOther": "その他",
   "monitors.lowIntervalWarning": "20秒未満の間隔はプローブとサーバーに負荷をかける場合があります。",
   "monitors.retryIntervalDisabledHint": "リトライ回数が0のときは効果がありません。",
+  "monitors.durationPlaceholder": "例: 5h、1h30m、90",
+  "monitors.lowIntervalConfirmTitle": "20秒未満の間隔を使用しますか？",
   "monitors.goPlugins": "先にチェックプラグインをインストールしてください",
   "monitors.expandAll": "すべて展開",
   "monitors.collapseAll": "すべて折りたたみ",
