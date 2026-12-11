@@ -20,7 +20,7 @@ func TestDashboardStatesExcludeDetachedProbes(t *testing.T) {
 	monitorID, err := st.CreateMonitor(ctx, model.Monitor{
 		Name: "api", Kind: model.KindHTTP, Target: "https://example.com",
 		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
-		ProbeIDs: []string{model.LocalProbeID}, Enabled: true,
+		ProbeIDs: []string{model.LocalProbeID, "probe-b"}, Enabled: true,
 	})
 	if err != nil {
 		t.Fatalf("create monitor: %v", err)
@@ -29,6 +29,7 @@ func TestDashboardStatesExcludeDetachedProbes(t *testing.T) {
 	now := time.Now().UTC()
 	for _, state := range []model.MonitorState{
 		{MonitorID: monitorID, ProbeID: model.LocalProbeID, Status: model.StatusUp, LastCheckAt: &now},
+		{MonitorID: monitorID, ProbeID: "probe-b", Status: model.StatusUp, LastCheckAt: &now},
 		{MonitorID: monitorID, ProbeID: "probe-detached", Status: model.StatusDown, LastCheckAt: &now},
 	} {
 		if err := st.UpsertMonitorState(ctx, state); err != nil {
@@ -45,7 +46,14 @@ func TestDashboardStatesExcludeDetachedProbes(t *testing.T) {
 		t.Fatalf("monitors = %d, want 1", len(dash.Monitors))
 	}
 	states := dash.Monitors[0].States
-	if len(states) != 1 || states[0].ProbeID != model.LocalProbeID {
-		t.Fatalf("states = %+v, want only the local location", states)
+	if len(states) != 2 {
+		t.Fatalf("states = %+v, want the two attached locations only", states)
+	}
+	probes := map[string]model.MonitorStatus{}
+	for _, state := range states {
+		probes[state.ProbeID] = state.Status
+	}
+	if probes[model.LocalProbeID] != model.StatusUp || probes["probe-b"] != model.StatusUp {
+		t.Fatalf("states = %+v, want local and probe-b up", states)
 	}
 }

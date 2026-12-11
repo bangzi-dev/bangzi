@@ -1084,7 +1084,8 @@ func TestRenderedPageIsCachedAndRevalidated(t *testing.T) {
 }
 
 // A reading from a location the monitor is not attached to must not count
-// anywhere on the page — even when the page scope includes every location.
+// anywhere on the page — even when the page scope includes every location:
+// not in the row status, not in the uptime, and not in the history bars.
 func TestPageIgnoresDetachedProbeReadings(t *testing.T) {
 	f := newFixture(t, false)
 	ctx := context.Background()
@@ -1095,6 +1096,22 @@ func TestPageIgnoresDetachedProbeReadings(t *testing.T) {
 		Status: model.StatusDown, LastCheckAt: &now,
 	}); err != nil {
 		t.Fatalf("seed detached state: %v", err)
+	}
+	latency := int64(5)
+	for i := 0; i < 2; i++ {
+		at := now.Add(-time.Duration(i) * time.Minute)
+		if err := f.store.InsertCheckResult(ctx, model.CheckResult{
+			MonitorID: f.monitorID, ProbeID: model.LocalProbeID,
+			At: at, OK: true, LatencyMs: &latency,
+		}); err != nil {
+			t.Fatalf("insert local result: %v", err)
+		}
+		if err := f.store.InsertCheckResult(ctx, model.CheckResult{
+			MonitorID: f.monitorID, ProbeID: "probe-detached",
+			At: at, OK: false, LatencyMs: &latency,
+		}); err != nil {
+			t.Fatalf("insert detached result: %v", err)
+		}
 	}
 
 	f.page(t, "all", func(page *model.StatusPage) {
@@ -1107,5 +1124,126 @@ func TestPageIgnoresDetachedProbeReadings(t *testing.T) {
 	}
 	if !strings.Contains(body, "All systems operational") {
 		t.Errorf("page must ignore the detached location's down reading: %s", body[:min(len(body), 400)])
+	}
+
+	// The same readings through the data document: the detached failures must
+	// not drag the uptime or today's bar below the local successes.
+	code, body = get(t, f.handler, "/status/all/data.json")
+	if code != http.StatusOK {
+		t.Fatalf("data status = %d", code)
+	}
+	var payload pageData
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	monitor := payload.Groups[0].Monitors[0]
+	if monitor.Status != string(model.StatusUp) {
+		t.Errorf("status = %q, want up", monitor.Status)
+	}
+	if !monitor.HasUptime || monitor.Uptime != 1 {
+		t.Errorf("uptime = %v (known %v), want 1 from the local successes only", monitor.Uptime, monitor.HasUptime)
+	}
+	today := monitor.Days[len(monitor.Days)-1]
+	if today.Total == 0 || today.Ratio != 1 || today.Class != "up" {
+		t.Errorf("today's bar = %+v, want all local successes", today)
+	}
+
+	// Beats mode draws the same readings one by one; the detached failures
+	// must not appear there either.
+	f.page(t, "all-beats", func(page *model.StatusPage) {
+		page.ProbeScope = model.ProbeScopeAll
+		page.BarMode = model.BarModeBeats
+	})
+	code, body = get(t, f.handler, "/status/all-beats/data.json")
+	if code != http.StatusOK {
+		t.Fatalf("beats data status = %d", code)
+	}
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatalf("decode beats: %v", err)
+	}
+	beats := payload.Groups[0].Monitors[0].Beats
+	if len(beats) == 0 {
+		t.Fatal("beats must carry the local successes")
+	}
+	for _, beat := range beats {
+		if beat.Class != "up" {
+			t.Errorf("beat = %+v, want only up beats from the attached location", beat)
+		}
+	}
+}
+
+// Both badges aggregate readings; a detached location's failures must not
+// drag them below the attached location's successes.
+func TestBadgesIgnoreDetachedProbeReadings(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	latency := int64(5)
+	for i := 0; i < 2; i++ {
+		at := now.Add(-time.Duration(i) * time.Minute)
+		if err := f.store.InsertCheckResult(ctx, model.CheckResult{
+			MonitorID: f.monitorID, ProbeID: model.LocalProbeID,
+			At: at, OK: true, LatencyMs: &latency,
+		}); err != nil {
+			t.Fatalf("insert local result: %v", err)
+		}
+		if err := f.store.InsertCheckResult(ctx, model.CheckResult{
+			MonitorID: f.monitorID, ProbeID: "probe-detached",
+			At: at, OK: false, LatencyMs: &latency,
+		}); err != nil {
+			t.Fatalf("insert detached result: %v", err)
+		}
+	}
+
+	f.page(t, "all", func(page *model.StatusPage) {
+		page.ProbeScope = model.ProbeScopeAll
+	})
+
+	// Unfiltered, two successes against two failures would read 50.00%.
+	for _, path := range []string{
+		"/status/all/badge",
+		"/status/all/badge/" + strconv.FormatInt(f.monitorID, 10),
+	} {
+		code, body := get(t, f.handler, path)
+		if code != http.StatusOK {
+			t.Fatalf("%s status = %d", path, code)
+		}
+		if !strings.Contains(body, "100.00%") {
+			t.Errorf("%s must ignore the detached failures: %s", path, body[:min(len(body), 300)])
+		}
+	}
+}
+
+// The feed tells the monitor's story; incidents from a detached location are
+// not part of it.
+func TestFeedIgnoresDetachedProbeIncidents(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+	f.page(t, "public", func(p *model.StatusPage) { p.RSSTitle = "Example status feed" })
+
+	for _, incident := range []model.Incident{
+		{MonitorID: f.monitorID, ProbeID: model.LocalProbeID,
+			StartedAt: time.Now().UTC().Add(-time.Hour), LastError: "bound location refused"},
+		{MonitorID: f.monitorID, ProbeID: "probe-detached",
+			StartedAt: time.Now().UTC().Add(-time.Hour), LastError: "detached location refused"},
+	} {
+		id, err := f.store.CreateIncident(ctx, incident)
+		if err != nil {
+			t.Fatalf("create incident %s: %v", incident.ProbeID, err)
+		}
+		if err := f.store.ResolveIncident(ctx, id, time.Now().UTC()); err != nil {
+			t.Fatalf("resolve incident %s: %v", incident.ProbeID, err)
+		}
+	}
+
+	code, body := get(t, f.handler, "/status/public/rss.xml")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, "bound location refused") {
+		t.Error("the attached location's incident must appear in the feed")
+	}
+	if strings.Contains(body, "detached location refused") {
+		t.Error("the detached location's incident must not appear in the feed")
 	}
 }

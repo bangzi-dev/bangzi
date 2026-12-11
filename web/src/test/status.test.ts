@@ -35,6 +35,8 @@ test("only the locations the monitor is attached to count", () => {
   // A bound location that has not reported yet counts as pending.
   expect(aggregateStatus([state("up", "a")], probes)).toBe("degraded");
   expect(aggregateStatus([], probes)).toBe("pending");
+  // Without a probe list the states themselves are the bound set.
+  expect(aggregateStatus([state("up", "a"), state("down", "b")], [])).toBe("degraded");
 });
 
 test("a met quorum reads down, an unmet one stays degraded, as the verdict does", () => {
@@ -48,6 +50,11 @@ test("a met quorum reads down, an unmet one stays degraded, as the verdict does"
   );
   // A quorum beyond the location count clamps to all of them, like the backend.
   expect(aggregateStatus([state("down", "a")], ["a"], "quorum:3")).toBe("down");
+  // Parsing follows the backend: surrounding space and case are insignificant,
+  // an unusable count falls back to no quorum.
+  expect(aggregateStatus(twoDown, probes, " QUORUM:2 ")).toBe("down");
+  expect(aggregateStatus(twoDown, probes, "quorum:1")).toBe("degraded");
+  expect(aggregateStatus(twoDown, probes, "quorum:many")).toBe("degraded");
 });
 
 test("classifies a bucket by how many checks passed", () => {
@@ -82,6 +89,7 @@ test("upForSeconds measures the streak from the last location to recover", () =>
   // location's state does not.
   expect(upForSeconds([up("2026-05-06T12:00:00Z", "a")], ["a", "b"], now)).toBeUndefined();
   expect(upForSeconds([up("2026-05-06T12:00:00Z", "a"), state("down", "stale")], ["a"], now)).toBe(600);
+  expect(upForSeconds([up("not-a-date", "a")], ["a"], now)).toBeUndefined();
 });
 
 test("compareMonitors orders by status, uptime, latency and name", () => {
