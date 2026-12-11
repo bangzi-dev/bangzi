@@ -734,6 +734,12 @@ export const de: Record<TranslationKey, string> = {
   "monitors.policyPreviewAny": "Ein Fehler an einem beliebigen Standort löst einen eigenen Alarm aus.",
   "monitors.policyPreviewAll": "Alarme nur, wenn alle Standorte übereinstimmend einen Ausfall melden.",
   "monitors.policyPreviewQuorum": "Alarme, wenn mindestens {count} Standorte übereinstimmend einen Ausfall melden.",
+  "monitors.testCheck": "Prüfung testen",
+  "monitors.testing": "Wird geprüft…",
+  "monitors.testPassed": "Prüfung bestanden",
+  "monitors.testFailed": "Prüfung fehlgeschlagen",
+  "monitors.testCheckHint":
+    "Führt eine Prüfung mit den aktuellen Einstellungen von diesem Server aus, ohne zu speichern",
   "monitors.goPlugins": "Installieren Sie zuerst ein Prüf-Plugin",
   "monitors.expandAll": "Alle aufklappen",
   "monitors.collapseAll": "Alle einklappen",

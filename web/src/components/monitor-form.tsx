@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { LoaderCircle } from "lucide-react";
+import { FlaskConical, LoaderCircle } from "lucide-react";
 import {
   Field,
   FieldLabel,
@@ -32,13 +32,13 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { monitorConfigSchema } from "@/lib/monitor-schemas";
 import { localizeSchema } from "@/lib/plugin-i18n";
-import type { Monitor, MonitorInput, MonitorKind } from "@/lib/types";
+import type { CheckOutcome, Monitor, MonitorInput, MonitorKind } from "@/lib/types";
 import { useChannelsQuery } from "@/lib/queries/channels";
 import { usePluginQuery, usePluginsQuery } from "@/lib/queries/plugins";
 import { useProbesQuery } from "@/lib/queries/settings";
 import { useI18n } from "@/lib/use-i18n";
 import { parseBoundedInteger } from "@/lib/form-validation";
-import { formatDuration } from "@/lib/format";
+import { formatDuration, formatLatency } from "@/lib/format";
 import { MONITOR_KINDS, NO_PLUGIN, monitorKindLabel } from "@/lib/kind-label";
 import { errorMessage, parseTags, toggleValue } from "@/lib/utils";
 import { toast } from "sonner";
@@ -155,6 +155,9 @@ export function MonitorForm({
   const [numericErrors, setNumericErrors] = useState<Record<string, string>>({});
   const [pluginInvalid, setPluginInvalid] = useState(false);
   const [lowIntervalConfirmOpen, setLowIntervalConfirmOpen] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testOutcome, setTestOutcome] = useState<CheckOutcome | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
   // A sub-20s interval the user touched this time opening the dialog asks
   // once before saving; an untouched stored short interval does not nag.
   const lowIntervalEdited = useRef(false);
@@ -197,9 +200,7 @@ export function MonitorForm({
       name,
       kind,
       pluginId,
-      // A kind switch into push must not turn the previous target text into
-      // the push token; fresh push monitors get a generated one.
-      target: kind === "push" ? (monitor?.kind === "push" ? target : "") : target,
+      target,
       intervalSec,
       timeoutSec,
       retries,
@@ -299,15 +300,19 @@ export function MonitorForm({
   const remindSecondsValue =
     Number.isFinite(remindAmount) && remindAfterMin.trim() !== "" ? String(remindAmount * 60) : "";
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  // Validates the whole form and builds the payload, or reports the first
+  // problem on its field and returns null. Shared by save and draft-test so
+  // both always test/save exactly the same configuration.
+  const buildInput = (): MonitorInput | null => {
+    setTestOutcome(null);
+    setTestError(null);
     if (kind === "plugin" && pluginId === NO_PLUGIN) {
       setPluginInvalid(true);
-      return;
+      return null;
     }
     if (!pluginForm.validate()) {
       focusFirstInvalidField();
-      return;
+      return null;
     }
 
     // Bounds mirror the server so an out-of-range value is caught here, on
@@ -339,47 +344,59 @@ export function MonitorForm({
     setNumericErrors(fieldErrors);
     if (Object.keys(fieldErrors).length > 0) {
       focusFirstInvalidField();
-      return;
+      return null;
     }
 
-    const parsedNumbers = {
+    return {
+      name,
+      kind,
+      pluginId: kind === "plugin" && pluginId !== NO_PLUGIN ? pluginId : undefined,
+      // A kind switch into push must not turn the previous target text into
+      // the push token; fresh push monitors get a generated one.
+      target: kind === "push" ? (monitor?.kind === "push" ? target : "") : target,
+      // Unknown keys from an earlier plugin version survive an edit that no longer renders them.
+      config: { ...monitor?.config, ...pluginForm.build() },
       intervalSec: intervalParsed as number,
       timeoutSec: timeoutParsed as number,
       retries: retriesParsed as number,
       retryIntervalSec: (retryParsed ?? intervalParsed) as number,
       remindAfterMin: remindParsed as number,
-      quorum: quorumParsed as number,
-    };
-
-    if (
-      lowIntervalEdited.current &&
-      !lowIntervalConfirmed.current &&
-      (parsedNumbers.intervalSec < 20 || (parsedNumbers.retries > 0 && parsedNumbers.retryIntervalSec < 20))
-    ) {
-      setLowIntervalConfirmOpen(true);
-      return;
-    }
-
-    setSubmitting(true);
-    setError(null);
-    const input: MonitorInput = {
-      name,
-      kind,
-      pluginId: kind === "plugin" && pluginId !== NO_PLUGIN ? pluginId : undefined,
-      target,
-      // Unknown keys from an earlier plugin version survive an edit that no longer renders them.
-      config: { ...monitor?.config, ...pluginForm.build() },
-      intervalSec: parsedNumbers.intervalSec as number,
-      timeoutSec: parsedNumbers.timeoutSec as number,
-      retries: parsedNumbers.retries as number,
-      retryIntervalSec: parsedNumbers.retryIntervalSec as number,
-      remindAfterMin: parsedNumbers.remindAfterMin as number,
-      probePolicy: policy === "quorum" ? `quorum:${parsedNumbers.quorum}` : policy,
+      probePolicy: policy === "quorum" ? `quorum:${quorumParsed}` : policy,
       channelIds,
       probeIds,
       tags: parseTags(tags.join(",")),
       enabled,
     };
+  };
+
+  const runTest = async () => {
+    const input = buildInput();
+    if (!input) return;
+    setTesting(true);
+    try {
+      setTestOutcome(await api.testMonitor(input, monitor?.id));
+    } catch (cause) {
+      setTestOutcome(null);
+      setTestError(errorMessage(cause, () => t("state.networkError")));
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const input = buildInput();
+    if (!input) return;
+    if (
+      lowIntervalEdited.current &&
+      !lowIntervalConfirmed.current &&
+      (input.intervalSec < 20 || (input.retries > 0 && input.retryIntervalSec < 20))
+    ) {
+      setLowIntervalConfirmOpen(true);
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
     try {
       if (monitor) await api.updateMonitor(monitor.id, input);
       else await api.createMonitor(input);
@@ -663,7 +680,48 @@ export function MonitorForm({
                 </Field>
               </FormSection>
             </div>
+            {testOutcome || testError ? (
+              <div className="border-t px-1 pt-3 pb-1" role="status">
+                {testError ? (
+                  <p className="text-sm text-destructive">{testError}</p>
+                ) : testOutcome ? (
+                  <p className="text-sm">
+                    <span
+                      className={
+                        testOutcome.ok
+                          ? "font-medium text-emerald-700 dark:text-emerald-400"
+                          : "font-medium text-destructive"
+                      }
+                    >
+                      {testOutcome.ok ? t("monitors.testPassed") : t("monitors.testFailed")}
+                    </span>
+                    {testOutcome.statusCode !== undefined ? (
+                      <span className="text-muted-foreground"> · HTTP {testOutcome.statusCode}</span>
+                    ) : null}
+                    {testOutcome.latencyMs > 0 ? (
+                      <span className="text-muted-foreground"> · {formatLatency(testOutcome.latencyMs)}</span>
+                    ) : null}
+                    {testOutcome.message ? (
+                      <span className="text-muted-foreground"> · {testOutcome.message}</span>
+                    ) : null}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
             <DialogFooter>
+              {kind !== "push" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mr-auto"
+                  title={t("monitors.testCheckHint")}
+                  disabled={testing || submitting}
+                  onClick={() => void runTest()}
+                >
+                  {testing ? <LoaderCircle className="animate-spin" /> : <FlaskConical />}
+                  {testing ? t("monitors.testing") : t("monitors.testCheck")}
+                </Button>
+              ) : null}
               <Button type="button" variant="outline" disabled={submitting} onClick={requestClose}>
                 {t("action.cancel")}
               </Button>

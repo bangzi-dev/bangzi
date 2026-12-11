@@ -413,6 +413,16 @@ export type Availability = {
   custom?: AvailabilityRow;
 };
 
+/** One check run's verdict, as returned by the draft-test endpoint. */
+export type CheckOutcome = {
+  ok: boolean;
+  latencyMs: number;
+  statusCode?: number;
+  message?: string;
+  phases?: CheckPhases;
+  warning?: string;
+};
+
 export type TestAlertResult = {
   ok: boolean;
   message: string;
