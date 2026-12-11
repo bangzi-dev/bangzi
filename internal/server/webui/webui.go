@@ -2,7 +2,9 @@
 package webui
 
 import (
+	"compress/gzip"
 	"embed"
+	"io"
 	"io/fs"
 	"net/http"
 	"path"
@@ -32,7 +34,19 @@ func Handler() (http.Handler, error) {
 			name = "index.html"
 		}
 		if _, err := fs.Stat(assets, name); err == nil {
-			files.ServeHTTP(w, r)
+			switch {
+			case name == "index.html":
+				// The entry document must never be cached heuristically:
+				// it references hashed assets that stop existing after an
+				// upgrade.
+				w.Header().Set("Cache-Control", "no-cache")
+			case strings.HasPrefix(name, "assets/"):
+				// Asset file names carry a content hash, so a changed
+				// build always ships new names and responses under an
+				// existing name can be cached forever.
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
+			serveCompressed(w, r, files, name)
 			return
 		}
 		// A missing path that looks like an asset is a real 404; anything else
@@ -43,6 +57,104 @@ func Handler() (http.Handler, error) {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		w.Write(index)
+		if compressible(".html") && acceptsGzip(r) && r.Method == http.MethodGet {
+			w.Header().Set("Content-Encoding", "gzip")
+			w.Header().Add("Vary", "Accept-Encoding")
+			gz := gzip.NewWriter(w)
+			_, _ = gz.Write(index)
+			_ = gz.Close()
+			return
+		}
+		_, _ = w.Write(index)
 	}), nil
 }
+
+// serveCompressed serves h through a gzip filter when the request accepts
+// it and the file type is worth compressing. Range and HEAD requests pass
+// through untouched: byte ranges do not apply to a compressed stream.
+func serveCompressed(w http.ResponseWriter, r *http.Request, h http.Handler, name string) {
+	if !compressible(name) || !acceptsGzip(r) || r.Method == http.MethodHead || r.Header.Get("Range") != "" {
+		h.ServeHTTP(w, r)
+		return
+	}
+	gw := &gzipResponseWriter{ResponseWriter: w}
+	h.ServeHTTP(gw, r)
+	gw.Close()
+}
+
+// compressible reports whether files of this name hold text that gzip
+// meaningfully shrinks. Fonts and images are already compressed.
+func compressible(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".css", ".html", ".js", ".json", ".svg", ".txt", ".xml":
+		return true
+	default:
+		return false
+	}
+}
+
+func acceptsGzip(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		part = strings.TrimSpace(part)
+		if part == "gzip" || strings.HasPrefix(part, "gzip;") {
+			return !strings.Contains(part, "q=0")
+		}
+	}
+	return false
+}
+
+// gzipResponseWriter compresses a 200 response on the fly. Other statuses
+// (304, 404, redirects from the file server) pass through uncompressed.
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	gz       *gzip.Writer
+	wrote    bool
+	disabled bool
+}
+
+func (w *gzipResponseWriter) start() {
+	if w.gz != nil || w.disabled {
+		return
+	}
+	w.Header().Set("Content-Encoding", "gzip")
+	w.Header().Add("Vary", "Accept-Encoding")
+	w.Header().Del("Content-Length")
+	// BestSpeed: assets are compressed per request on possibly small hosts,
+	// and the size difference against the default level is minor.
+	w.gz, _ = gzip.NewWriterLevel(w.ResponseWriter, gzip.BestSpeed)
+}
+
+func (w *gzipResponseWriter) WriteHeader(status int) {
+	w.wrote = true
+	if status != http.StatusOK {
+		w.disabled = true
+	}
+	if !w.disabled {
+		w.start()
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *gzipResponseWriter) Write(p []byte) (int, error) {
+	if !w.wrote {
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.gz != nil {
+		return w.gz.Write(p)
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *gzipResponseWriter) Close() error {
+	if w.gz == nil {
+		return nil
+	}
+	err := w.gz.Close()
+	w.gz = nil
+	return err
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer.
+func (w *gzipResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+var _ io.Closer = (*gzipResponseWriter)(nil)
