@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ChannelForm } from "@/components/channel-form";
 import { Chip } from "@/components/chip";
 import { Panel } from "@/components/panel";
+import { PluginIcon } from "@/components/plugin-icon";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { ConfirmActionDialog } from "@/components/confirm-dialog";
@@ -27,12 +28,33 @@ export function ChannelsPage() {
   const { data, error, isPending, isFetching, refetch } = useChannelsQuery();
   const installedPlugins = usePluginsQuery();
   const pluginById = new Map((installedPlugins.data ?? []).map((plugin) => [plugin.id, plugin]));
-  // The readable plugin name leads the type cell (and its mobile subtext);
-  // the id stays as secondary text there, and stands in alone until the
-  // plugin list arrives or the plugin is gone.
+  // The readable plugin name leads the name cell's subtext under the plugin
+  // avatar; the id stays as secondary text there, and stands in alone until
+  // the plugin list arrives or the plugin is gone.
   const pluginName = (pluginId: string) => {
     const plugin = pluginById.get(pluginId);
     return pickLocalized(plugin?.i18n, locale).name ?? plugin?.name ?? pluginId;
+  };
+  const pluginOf = (channel: Channel) => (channel.pluginId ? pluginById.get(channel.pluginId) : undefined);
+  const pluginIconSrc = (channel: Channel) => {
+    const plugin = pluginOf(channel);
+    return plugin && channel.pluginId ? api.pluginIconURL(channel.pluginId, plugin.version) : undefined;
+  };
+  // A webhook channel is told apart by where it posts: method and host under
+  // the name, never the full URL (paths can carry tokens). A config without a
+  // parseable URL falls back to the type label.
+  const webhookMeta = (channel: Channel) => {
+    const method = typeof channel.config.method === "string" ? channel.config.method : "";
+    let host = "";
+    if (typeof channel.config.url === "string") {
+      try {
+        host = new URL(channel.config.url).host;
+      } catch {
+        host = "";
+      }
+    }
+    const parts = [method, host].filter(Boolean);
+    return parts.length > 0 ? parts.join(" · ") : t("channels.typeWebhook");
   };
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Channel | undefined>(undefined);
@@ -165,11 +187,34 @@ export function ChannelsPage() {
               <TableBody>
                 {channels.map((channel) => (
                   <TableRow key={channel.id}>
-                    <TableCell className="max-w-44 font-medium">
-                      <span className="block truncate">{channel.name}</span>
-                      <span className="mt-0.5 block text-[11px] font-normal text-muted-foreground sm:hidden">
-                        {channel.type === "webhook" ? t("channels.typeWebhook") : pluginName(channel.pluginId ?? "")}
-                      </span>
+                    <TableCell className="max-w-56">
+                      <div className="flex items-center gap-2.5">
+                        {channel.type === "webhook" ? (
+                          <span
+                            aria-hidden
+                            className="flex size-7 shrink-0 items-center justify-center rounded-[29%] bg-muted text-muted-foreground ring-1 ring-border/60"
+                          >
+                            <Globe className="size-3.5" />
+                          </span>
+                        ) : (
+                          <PluginIcon size="sm" kind={pluginOf(channel)?.kind ?? ""} src={pluginIconSrc(channel)} />
+                        )}
+                        <div className="min-w-0">
+                          <span className="block truncate font-medium">{channel.name}</span>
+                          <span className="mt-0.5 block truncate text-[11px] font-normal text-muted-foreground">
+                            {channel.type === "webhook" ? (
+                              webhookMeta(channel)
+                            ) : (
+                              <>
+                                {pluginName(channel.pluginId ?? "")}
+                                {channel.pluginId && pluginName(channel.pluginId) !== channel.pluginId ? (
+                                  <span className="ml-1.5 font-mono text-[11px]">{channel.pluginId}</span>
+                                ) : null}
+                              </>
+                            )}
+                          </span>
+                        </div>
+                      </div>
                     </TableCell>
                     <TableCell className="hidden sm:table-cell">
                       {channel.type === "webhook" ? (
@@ -178,13 +223,10 @@ export function ChannelsPage() {
                           {t("channels.typeWebhook")}
                         </Chip>
                       ) : (
-                        <span className="inline-flex items-baseline gap-1.5">
-                          <Puzzle className="size-3 translate-y-px shrink-0 text-muted-foreground" />
-                          <span className="font-medium">{pluginName(channel.pluginId ?? "")}</span>
-                          {channel.pluginId && pluginName(channel.pluginId) !== channel.pluginId ? (
-                            <span className="font-mono text-[11px] text-muted-foreground">{channel.pluginId}</span>
-                          ) : null}
-                        </span>
+                        <Chip>
+                          <Puzzle className="size-3" />
+                          {t("channels.typePlugin")}
+                        </Chip>
                       )}
                     </TableCell>
                     <TableCell>
