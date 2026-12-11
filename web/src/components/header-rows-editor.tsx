@@ -32,7 +32,7 @@ export function HeaderRowsEditor({
     <div className="flex flex-col gap-1.5">
       {value.map((row, index) => (
         <div key={index} className="flex flex-col gap-1">
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
             <Input
               id={index === 0 ? firstInputId : undefined}
               placeholder={t("channels.headerName")}

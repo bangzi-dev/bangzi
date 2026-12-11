@@ -1,4 +1,4 @@
-import { Send } from "lucide-react";
+import { LoaderCircle, Send } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { Field, FieldLabel, FieldDescription, FieldContent } from "@/components/ui/field";
 import { DiscardChangesDialog, useDirtyForm } from "@/components/dirty-close-dialog";
@@ -282,7 +282,6 @@ export function ChannelForm({
               <Field orientation="horizontal">
                 <FieldContent>
                   <FieldLabel htmlFor="channel-enabled">{t("monitors.enabled")}</FieldLabel>
-                  {channel ? <FieldDescription>{t("channels.testSavedHint")}</FieldDescription> : null}
                 </FieldContent>
                 <Switch
                   id="channel-enabled"
@@ -303,12 +302,13 @@ export function ChannelForm({
                 </p>
               ) : null}
             </div>
+            {channel ? <p className="px-1 pb-1 text-xs text-muted-foreground">{t("channels.testSavedHint")}</p> : null}
             <DialogFooter>
               {channel ? (
                 <Button
                   type="button"
-                  variant="ghost"
-                  className="mr-auto"
+                  variant="outline"
+                  className="w-full sm:mr-auto sm:w-auto"
                   disabled={submitting}
                   onClick={() => void sendTest()}
                 >
@@ -320,7 +320,14 @@ export function ChannelForm({
                 {t("action.cancel")}
               </Button>
               <Button type="submit" disabled={submitting}>
-                {t("action.save")}
+                {submitting ? (
+                  <>
+                    <LoaderCircle className="animate-spin" />
+                    {t("action.save")}
+                  </>
+                ) : (
+                  t("action.save")
+                )}
               </Button>
             </DialogFooter>
           </form>
