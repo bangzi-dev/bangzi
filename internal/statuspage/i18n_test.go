@@ -33,6 +33,10 @@ func TestNegotiateLanguage(t *testing.T) {
 		{"pt-AO", LanguageEN},
 		{"pt-AO,pt;q=0.9", LanguagePTBR},
 		{"pt;q=0.1,en;q=0.9", LanguageEN},
+		{"de-DE", LanguageDE},
+		{"de", LanguageDE},
+		{"de-AT,de;q=0.9,en;q=0.5", LanguageDE},
+		{"de;q=0.1,en;q=0.9", LanguageEN},
 		{"en;q=0.9,zh-TW;q=0.8", LanguageEN},
 		{"en-US,en;q=0.9", LanguageEN},
 		{"fr-FR,fr;q=0.9", LanguageEN},
@@ -65,7 +69,7 @@ func TestResolveLanguage(t *testing.T) {
 }
 
 func TestParseLanguage(t *testing.T) {
-	for _, value := range []string{"auto", "en", "zh", " ZH ", "zh-TW", " ZH-tw ", "ja", " JA ", "pt-BR", " PT-br "} {
+	for _, value := range []string{"auto", "en", "zh", " ZH ", "zh-TW", " ZH-tw ", "ja", " JA ", "pt-BR", " PT-br ", "de", " DE "} {
 		if _, err := ParseLanguage(value); err != nil {
 			t.Errorf("%q should be accepted: %v", value, err)
 		}
@@ -197,6 +201,21 @@ func TestPageLanguageFollowsTheVisitor(t *testing.T) {
 	}
 	if !strings.Contains(body, `lang="en"`) || !strings.Contains(body, "All systems operational") {
 		t.Errorf("a European tag must fall back to English: %s", body[:min(len(body), 1200)])
+	}
+
+	// A German visitor must get the German catalog.
+	body, code = fetchWithLanguage(t, f.handler, "/status/auto", "de-DE,de;q=0.9,en;q=0.5")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, `lang="de"`) {
+		t.Errorf("the html element should declare de: %s", body[:min(len(body), 400)])
+	}
+	if !strings.Contains(body, "Alle Systeme sind in Betrieb") {
+		t.Errorf("the banner should be German: %s", body[:min(len(body), 1200)])
+	}
+	if strings.Contains(body, "All systems operational") {
+		t.Errorf("no English banner should remain: %s", body[:min(len(body), 1200)])
 	}
 
 	// A Japanese visitor must get the Japanese catalog, never a fallback.

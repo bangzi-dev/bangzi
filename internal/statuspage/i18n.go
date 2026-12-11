@@ -21,11 +21,12 @@ const (
 	LanguageZHTW Language = "zh-TW"
 	LanguageJA   Language = "ja"
 	LanguagePTBR Language = "pt-BR"
+	LanguageDE   Language = "de"
 )
 
 // Languages lists the values the console offers for a page, "auto" first.
 func Languages() []Language {
-	return []Language{LanguageAuto, LanguageEN, LanguageZH, LanguageZHTW, LanguageJA, LanguagePTBR}
+	return []Language{LanguageAuto, LanguageEN, LanguageZH, LanguageZHTW, LanguageJA, LanguagePTBR, LanguageDE}
 }
 
 // ParseLanguage validates a stored or submitted language setting.
@@ -41,7 +42,7 @@ func ParseLanguage(value string) (Language, error) {
 			return language, nil
 		}
 	}
-	return "", fmt.Errorf("language %q must be auto, en, zh, zh-TW, ja or pt-BR", value)
+	return "", fmt.Errorf("language %q must be auto, en, zh, zh-TW, ja, pt-BR or de", value)
 }
 
 // resolveLanguage decides what a page renders in: the page's own setting wins,
@@ -82,6 +83,8 @@ func negotiateLanguage(header string) Language {
 			best, bestQ = LanguageJA, q
 		case base == "pt" && (region == "" || region == "br"):
 			best, bestQ = LanguagePTBR, q
+		case base == "de":
+			best, bestQ = LanguageDE, q
 		case base == "en":
 			best, bestQ = LanguageEN, q
 		}
@@ -270,6 +273,36 @@ var catalog = map[Language]messages{
 		"statusPending":     "pendente",
 		"statusMaintenance": "em manutenção",
 		"statusPaused":      "pausado",
+	},
+	LanguageDE: {
+		"bannerDown":        "Einige Systeme sind inaktiv",
+		"bannerMaintenance": "Wartung läuft",
+		"bannerPending":     "Systeme werden geprüft",
+		"bannerEmpty":       "Noch keine Monitore auf dieser Seite",
+		"bannerUp":          "Alle Systeme sind in Betrieb",
+		"updated":           "Aktualisiert um",
+		"skipToContent":     "Zum Hauptinhalt springen",
+		"scheduled":         "Geplante Wartung",
+		"ongoing":           "Laufende Vorfälle",
+		"past":              "Vergangene Vorfälle",
+		"older":             "Ältere Vorfälle",
+		"downFor":           "Inaktiv seit",
+		"started":           "begonnen",
+		"lasted":            "dauerte",
+		"uptime24h":         "%s Verfügbarkeit in den letzten 24 Stunden",
+		"noData":            "noch keine Daten",
+		"certificate":       "Zertifikat",
+		"domain":            "Domain",
+		"certExpiredDays":   "vor %d Tagen abgelaufen",
+		"certExpiresInDays": "läuft in %d Tag(en) ab",
+		"poweredBy":         "Bereitgestellt von",
+		"refreshedEvery":    "Alle %d s aktualisiert",
+		"statusUp":          "aktiv",
+		"statusDown":        "inaktiv",
+		"statusDegraded":    "beeinträchtigt",
+		"statusPending":     "ausstehend",
+		"statusMaintenance": "in Wartung",
+		"statusPaused":      "pausiert",
 	},
 }
 
