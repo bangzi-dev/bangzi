@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { detectLanguage, translate, type Language, type TranslationKey } from "./i18n";
+import { detectLanguage, LANGUAGE_LOCALES, translate, type Language, type TranslationKey } from "./i18n";
 
 const STORAGE_KEY = "bangzi.lang";
 
@@ -15,7 +15,7 @@ const I18nContext = createContext<I18n | null>(null);
 function initialLanguage(): Language {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === "en" || stored === "zh") return stored;
+    if (stored === "en" || stored === "zh" || stored === "zh-TW") return stored;
   } catch {
     // Storage may be blocked; fall back to the browser preference.
   }
@@ -26,7 +26,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const [language, setLanguage] = useState<Language>(initialLanguage);
 
   useEffect(() => {
-    document.documentElement.lang = language === "zh" ? "zh-CN" : "en";
+    document.documentElement.lang = LANGUAGE_LOCALES[language];
     try {
       localStorage.setItem(STORAGE_KEY, language);
     } catch {
@@ -37,7 +37,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const value = useMemo<I18n>(
     () => ({
       language,
-      locale: language === "zh" ? "zh-CN" : "en-US",
+      locale: LANGUAGE_LOCALES[language],
       setLanguage,
       t: (key, params) => translate(language, key, params),
     }),

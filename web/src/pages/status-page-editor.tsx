@@ -353,6 +353,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                     <SelectItem value="auto">{t("statusPageEditor.languageAuto")}</SelectItem>
                     <SelectItem value="en">{t("statusPageEditor.languageEn")}</SelectItem>
                     <SelectItem value="zh">{t("statusPageEditor.languageZh")}</SelectItem>
+                    <SelectItem value="zh-TW">{t("statusPageEditor.languageZhTw")}</SelectItem>
                   </SelectContent>
                 </Select>
                 <FieldDescription>{t("statusPageEditor.languageHint")}</FieldDescription>
