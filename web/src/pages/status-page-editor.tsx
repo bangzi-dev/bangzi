@@ -23,6 +23,7 @@ import { PluginOptionLabel } from "@/components/plugin-picker";
 import { Panel } from "@/components/panel";
 import { ErrorBlock, LoadingBlock, PageHeader } from "@/components/states";
 import { Button } from "@/components/ui/button";
+import { DurationField } from "@/components/duration-field";
 import { CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -413,16 +414,18 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                     {t("statusPageEditor.passwordModeKeep")}
                   </label>
                 ) : null}
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="password-mode"
-                    checked={passwordMode === "set"}
-                    onChange={() => setPasswordMode("set")}
-                    className="accent-primary"
-                  />
-                  {t("statusPageEditor.passwordModeSet")}
-                </label>
+                {hasPassword ? (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name="password-mode"
+                      checked={passwordMode === "set"}
+                      onChange={() => setPasswordMode("set")}
+                      className="accent-primary"
+                    />
+                    {t("statusPageEditor.passwordModeSet")}
+                  </label>
+                ) : null}
                 {hasPassword ? (
                   <label className="flex items-center gap-2 text-sm">
                     <input
@@ -448,7 +451,9 @@ export function StatusPageEditorPage({ id }: { id: number }) {
                       value={form.password}
                       onChange={(event) => update("password", event.target.value)}
                     />
-                    <FieldDescription>{t("statusPageEditor.passwordHint")}</FieldDescription>
+                    <FieldDescription>
+                      {t(hasPassword ? "statusPageEditor.passwordHint" : "statusPageEditor.passwordHintNone")}
+                    </FieldDescription>
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="page-password-confirm">{t("statusPageEditor.passwordConfirm")}</FieldLabel>
@@ -576,24 +581,22 @@ export function StatusPageEditorPage({ id }: { id: number }) {
               </Field>
 
               <div className="grid gap-3 sm:grid-cols-3">
-                <Field>
-                  <FieldLabel htmlFor="page-refresh">{t("statusPageEditor.refresh")}</FieldLabel>
-                  <Input
-                    id="page-refresh"
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    placeholder={t("statusPageEditor.refreshPlaceholder")}
-                    aria-invalid={saveErrors.refresh || undefined}
-                    value={form.autoRefreshSec}
-                    onChange={(event) => update("autoRefreshSec", Number(event.target.value))}
-                  />
-                  {saveErrors.refresh ? (
-                    <FieldErrorMessage>{t("monitors.invalidNumber")}</FieldErrorMessage>
-                  ) : (
-                    <FieldDescription>{t("statusPageEditor.refreshHint")}</FieldDescription>
-                  )}
-                </Field>
+                <DurationField
+                  id="page-refresh"
+                  label={t("statusPageEditor.refresh")}
+                  required={false}
+                  value={Number.isFinite(form.autoRefreshSec) ? String(form.autoRefreshSec) : ""}
+                  units={["second", "minute"]}
+                  presets={[
+                    { seconds: 0, label: t("statusPageEditor.refreshOff") },
+                    { seconds: 30 },
+                    { seconds: 60 },
+                    { seconds: 300 },
+                  ]}
+                  invalid={saveErrors.refresh ? t("monitors.invalidNumber") : undefined}
+                  description={t("statusPageEditor.refreshHint")}
+                  onChange={(seconds) => update("autoRefreshSec", seconds === "" ? Number.NaN : Number(seconds))}
+                />
                 <Field>
                   <FieldLabel htmlFor="page-bar-mode">{t("statusPageEditor.barMode")}</FieldLabel>
                   <Select
@@ -957,6 +960,24 @@ export function StatusPageEditorPage({ id }: { id: number }) {
           </Panel>
         </TabsContent>
       </Tabs>
+
+      <div className="sticky bottom-4 z-10 flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-3 shadow-lg ring-1 ring-border/60">
+        <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+          {dirty ? (
+            <>
+              <span className="size-2 shrink-0 rounded-full bg-degraded" aria-hidden />
+              <span className="truncate">{t("statusPageEditor.unsavedBadge")}</span>
+            </>
+          ) : (
+            <span className="truncate">{form.title}</span>
+          )}
+        </span>
+        <Button onClick={() => void save()} disabled={saving || !dirty}>
+          <Save />
+          {t("action.save")}
+          {dirty ? <span className="size-1.5 rounded-full bg-current" aria-hidden /> : null}
+        </Button>
+      </div>
     </>
   );
 }
@@ -1061,7 +1082,7 @@ function GroupCard({
               {byId.get(entry.monitorId)?.name ?? `#${entry.monitorId}`}
             </span>
             <Input
-              className="w-48"
+              className="w-full min-w-0 flex-1 sm:w-48 sm:flex-none"
               aria-label={t("statusPageEditor.monitorNameLabel")}
               placeholder={t("statusPageEditor.monitorName")}
               value={entry.customName}
@@ -1074,7 +1095,7 @@ function GroupCard({
               }
             />
             <Input
-              className="w-56 font-mono text-xs"
+              className="w-full min-w-0 flex-1 font-mono text-xs sm:w-56 sm:flex-none"
               aria-label={t("statusPageEditor.monitorLinkLabel")}
               placeholder={t("statusPageEditor.monitorLink")}
               value={entry.linkUrl}
