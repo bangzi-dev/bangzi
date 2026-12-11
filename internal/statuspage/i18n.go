@@ -19,11 +19,12 @@ const (
 	LanguageEN   Language = "en"
 	LanguageZH   Language = "zh"
 	LanguageZHTW Language = "zh-TW"
+	LanguageJA   Language = "ja"
 )
 
 // Languages lists the values the console offers for a page, "auto" first.
 func Languages() []Language {
-	return []Language{LanguageAuto, LanguageEN, LanguageZH, LanguageZHTW}
+	return []Language{LanguageAuto, LanguageEN, LanguageZH, LanguageZHTW, LanguageJA}
 }
 
 // ParseLanguage validates a stored or submitted language setting.
@@ -39,7 +40,7 @@ func ParseLanguage(value string) (Language, error) {
 			return language, nil
 		}
 	}
-	return "", fmt.Errorf("language %q must be auto, en, zh or zh-TW", value)
+	return "", fmt.Errorf("language %q must be auto, en, zh, zh-TW or ja", value)
 }
 
 // resolveLanguage decides what a page renders in: the page's own setting wins,
@@ -76,6 +77,8 @@ func negotiateLanguage(header string) Language {
 			best, bestQ = LanguageZHTW, q
 		case base == "zh":
 			best, bestQ = LanguageZH, q
+		case base == "ja":
+			best, bestQ = LanguageJA, q
 		case base == "en":
 			best, bestQ = LanguageEN, q
 		}
@@ -204,6 +207,36 @@ var catalog = map[Language]messages{
 		"statusPending":     "待偵測",
 		"statusMaintenance": "維護中",
 		"statusPaused":      "已暫停",
+	},
+	LanguageJA: {
+		"bannerDown":        "一部のシステムがダウンしています",
+		"bannerMaintenance": "メンテナンス中",
+		"bannerPending":     "システムを確認中",
+		"bannerEmpty":       "このページにはまだ監視項目がありません",
+		"bannerUp":          "すべてのシステムが正常に稼働しています",
+		"updated":           "更新日時",
+		"skipToContent":     "メインコンテンツへスキップ",
+		"scheduled":         "予定されたメンテナンス",
+		"ongoing":           "進行中のインシデント",
+		"past":              "過去のインシデント",
+		"older":             "それ以前のインシデント",
+		"downFor":           "ダウン中",
+		"started":           "開始",
+		"lasted":            "継続",
+		"uptime24h":         "過去24時間の可用性 %s",
+		"noData":            "データはまだありません",
+		"certificate":       "証明書",
+		"domain":            "ドメイン",
+		"certExpiredDays":   "%d 日前に期限切れ",
+		"certExpiresInDays": "%d 日後に期限切れ",
+		"poweredBy":         "Powered by",
+		"refreshedEvery":    "%d 秒ごとに更新",
+		"statusUp":          "正常",
+		"statusDown":        "ダウン",
+		"statusDegraded":    "劣化",
+		"statusPending":     "確認中",
+		"statusMaintenance": "メンテナンス中",
+		"statusPaused":      "一時停止中",
 	},
 }
 

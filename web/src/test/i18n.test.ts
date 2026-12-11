@@ -5,6 +5,7 @@ test("looks a key up in the requested language", () => {
   expect(translate("en", "nav.monitors")).toBe("Monitors");
   expect(translate("zh", "nav.monitors")).toBe("监控项");
   expect(translate("zh-TW", "nav.monitors")).toBe("監控項目");
+  expect(translate("ja", "nav.monitors")).toBe("監視項目");
 });
 
 // Taiwan vocabulary is not just the Traditional characters: a mechanically
@@ -31,11 +32,12 @@ test("substitutes named parameters and leaves unknown ones alone", () => {
   expect(translate("en", "monitors.deleteConfirm", {})).toContain("{name}");
 });
 
-test("every key resolves to a non-empty string in all three languages", () => {
+test("every key resolves to a non-empty string in all four languages", () => {
   for (const key of TRANSLATION_KEYS) {
     expect(translate("en", key).length).toBeGreaterThan(0);
     expect(translate("zh", key).length).toBeGreaterThan(0);
     expect(translate("zh-TW", key).length).toBeGreaterThan(0);
+    expect(translate("ja", key).length).toBeGreaterThan(0);
   }
 });
 
@@ -52,6 +54,7 @@ test("placeholders match across languages", () => {
     const expected = placeholders(translate("en", key));
     expect(placeholders(translate("zh", key))).toBe(expected);
     expect(placeholders(translate("zh-TW", key))).toBe(expected);
+    expect(placeholders(translate("ja", key))).toBe(expected);
   }
 });
 
@@ -71,4 +74,13 @@ test("detects Traditional Chinese separately from Simplified", () => {
   expect(detectLanguage(["zh-Hant-TW"])).toBe("zh-TW");
   expect(detectLanguage(["fr-FR", "zh-TW"])).toBe("zh-TW");
   expect(detectLanguage(["en-US", "zh-TW"])).toBe("en");
+});
+
+// Japanese tags land on the Japanese dictionary. First supported wins, so a
+// list that leads with English stays English even if Japanese follows.
+test("detects Japanese from a language list", () => {
+  expect(detectLanguage(["ja-JP"])).toBe("ja");
+  expect(detectLanguage(["ja"])).toBe("ja");
+  expect(detectLanguage(["fr-FR", "ja-JP"])).toBe("ja");
+  expect(detectLanguage(["en-US", "ja-JP"])).toBe("en");
 });

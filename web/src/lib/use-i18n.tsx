@@ -15,7 +15,7 @@ const I18nContext = createContext<I18n | null>(null);
 function initialLanguage(): Language {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === "en" || stored === "zh" || stored === "zh-TW") return stored;
+    if (stored === "en" || stored === "zh" || stored === "zh-TW" || stored === "ja") return stored;
   } catch {
     // Storage may be blocked; fall back to the browser preference.
   }
