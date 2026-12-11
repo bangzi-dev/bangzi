@@ -24,11 +24,12 @@ const (
 	LanguageDE   Language = "de"
 	LanguageFR   Language = "fr"
 	LanguageES   Language = "es"
+	LanguageKO   Language = "ko"
 )
 
 // Languages lists the values the console offers for a page, "auto" first.
 func Languages() []Language {
-	return []Language{LanguageAuto, LanguageEN, LanguageZH, LanguageZHTW, LanguageJA, LanguagePTBR, LanguageDE, LanguageFR, LanguageES}
+	return []Language{LanguageAuto, LanguageEN, LanguageZH, LanguageZHTW, LanguageJA, LanguagePTBR, LanguageDE, LanguageFR, LanguageES, LanguageKO}
 }
 
 // ParseLanguage validates a stored or submitted language setting.
@@ -44,7 +45,7 @@ func ParseLanguage(value string) (Language, error) {
 			return language, nil
 		}
 	}
-	return "", fmt.Errorf("language %q must be auto, en, zh, zh-TW, ja, pt-BR, de, fr or es", value)
+	return "", fmt.Errorf("language %q must be auto, en, zh, zh-TW, ja, pt-BR, de, fr, es or ko", value)
 }
 
 // resolveLanguage decides what a page renders in: the page's own setting wins,
@@ -91,6 +92,8 @@ func negotiateLanguage(header string) Language {
 			best, bestQ = LanguageFR, q
 		case base == "es":
 			best, bestQ = LanguageES, q
+		case base == "ko":
+			best, bestQ = LanguageKO, q
 		case base == "en":
 			best, bestQ = LanguageEN, q
 		}
@@ -369,6 +372,36 @@ var catalog = map[Language]messages{
 		"statusPending":     "pendiente",
 		"statusMaintenance": "en mantenimiento",
 		"statusPaused":      "en pausa",
+	},
+	LanguageKO: {
+		"bannerDown":        "일부 시스템에 장애가 있어요",
+		"bannerMaintenance": "유지 관리 진행 중",
+		"bannerPending":     "시스템 확인 중",
+		"bannerEmpty":       "이 페이지에는 아직 모니터가 없어요",
+		"bannerUp":          "모든 시스템이 정상 작동 중이에요",
+		"updated":           "업데이트 시간",
+		"skipToContent":     "본문으로 건너뛰기",
+		"scheduled":         "예정된 유지 관리",
+		"ongoing":           "진행 중인 장애",
+		"past":              "이전 장애",
+		"older":             "더 이전 장애",
+		"downFor":           "장애 지속",
+		"started":           "시작 시간",
+		"lasted":            "지속 시간",
+		"uptime24h":         "최근 24시간 가용성 %s",
+		"noData":            "아직 데이터가 없어요",
+		"certificate":       "인증서",
+		"domain":            "도메인",
+		"certExpiredDays":   "%d일 전에 만료됐어요",
+		"certExpiresInDays": "%d일 후 만료돼요",
+		"poweredBy":         "제공:",
+		"refreshedEvery":    "%d초마다 새로 고침",
+		"statusUp":          "정상",
+		"statusDown":        "장애",
+		"statusDegraded":    "지연",
+		"statusPending":     "대기 중",
+		"statusMaintenance": "유지 관리 중",
+		"statusPaused":      "일시 중지됨",
 	},
 }
 
