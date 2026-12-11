@@ -6,6 +6,7 @@ test("looks a key up in the requested language", () => {
   expect(translate("zh", "nav.monitors")).toBe("监控项");
   expect(translate("zh-TW", "nav.monitors")).toBe("監控項目");
   expect(translate("ja", "nav.monitors")).toBe("監視項目");
+  expect(translate("pt-BR", "nav.monitors")).toBe("Monitores");
 });
 
 // Taiwan vocabulary is not just the Traditional characters: a mechanically
@@ -32,12 +33,13 @@ test("substitutes named parameters and leaves unknown ones alone", () => {
   expect(translate("en", "monitors.deleteConfirm", {})).toContain("{name}");
 });
 
-test("every key resolves to a non-empty string in all four languages", () => {
+test("every key resolves to a non-empty string in all five languages", () => {
   for (const key of TRANSLATION_KEYS) {
     expect(translate("en", key).length).toBeGreaterThan(0);
     expect(translate("zh", key).length).toBeGreaterThan(0);
     expect(translate("zh-TW", key).length).toBeGreaterThan(0);
     expect(translate("ja", key).length).toBeGreaterThan(0);
+    expect(translate("pt-BR", key).length).toBeGreaterThan(0);
   }
 });
 
@@ -55,6 +57,7 @@ test("placeholders match across languages", () => {
     expect(placeholders(translate("zh", key))).toBe(expected);
     expect(placeholders(translate("zh-TW", key))).toBe(expected);
     expect(placeholders(translate("ja", key))).toBe(expected);
+    expect(placeholders(translate("pt-BR", key))).toBe(expected);
   }
 });
 
@@ -83,4 +86,16 @@ test("detects Japanese from a language list", () => {
   expect(detectLanguage(["ja"])).toBe("ja");
   expect(detectLanguage(["fr-FR", "ja-JP"])).toBe("ja");
   expect(detectLanguage(["en-US", "ja-JP"])).toBe("en");
+});
+
+// Brazilian Portuguese: bare pt and pt-BR land on the Brazilian dictionary.
+// European tags (pt-PT and friends) must NOT: Brazilian wording to a European
+// reader is worse than the neutral English fallback.
+test("detects Brazilian Portuguese, never European as Brazilian", () => {
+  expect(detectLanguage(["pt-BR"])).toBe("pt-BR");
+  expect(detectLanguage(["pt"])).toBe("pt-BR");
+  expect(detectLanguage(["pt-PT"])).toBe("en");
+  expect(detectLanguage(["pt-AO", "en-US"])).toBe("en");
+  expect(detectLanguage(["fr-FR", "pt-BR"])).toBe("pt-BR");
+  expect(detectLanguage(["en-US", "pt-BR"])).toBe("en");
 });
