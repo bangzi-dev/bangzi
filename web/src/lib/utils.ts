@@ -30,8 +30,10 @@ export function isNetworkError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   if (NETWORK_ERROR_MESSAGES.has(error.message)) return true;
   // fetch() rejects with TypeError for network-level failures in every
-  // browser; ApiError (HTTP responses) is an Error but never a TypeError.
-  return error instanceof TypeError && error.name === "TypeError";
+  // browser; ApiError (HTTP responses) is a plain Error. The keyword
+  // check keeps unrelated TypeErrors (e.g. a programming bug's "undefined
+  // is not an object") from being misreported as network failures.
+  return error instanceof TypeError && /fetch|network|load failed/i.test(error.message);
 }
 
 export function errorMessage(error: unknown, networkErrorText?: () => string): string {
