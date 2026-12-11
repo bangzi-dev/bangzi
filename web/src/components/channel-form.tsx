@@ -150,7 +150,7 @@ export function ChannelForm({
     try {
       setTestResult(await api.testChannel(channel.id));
     } catch (cause) {
-      setTestResult({ ok: false, message: errorMessage(cause) });
+      setTestResult({ ok: false, message: errorMessage(cause, () => t("state.networkError")) });
     } finally {
       setSubmitting(false);
     }
@@ -171,7 +171,7 @@ export function ChannelForm({
           </DialogHeader>
           <form className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]" onSubmit={submit}>
             <div className="flex flex-col gap-3">
-              {error ? <ErrorBlock error={errorMessage(error)} /> : null}
+              {error ? <ErrorBlock error={errorMessage(error, () => t("state.networkError"))} /> : null}
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field>

@@ -42,6 +42,7 @@ export const ko: Record<TranslationKey, string> = {
   "state.loading": "로딩 중…",
   "state.empty": "아직 아무것도 없어요",
   "state.error": "문제가 발생했어요",
+  "state.networkError": "네트워크 오류예요 — 연결을 확인하고 다시 시도하세요",
   "state.saved": "저장됨",
   "state.deleted": "삭제됨",
   "state.unknown": "알 수 없음",

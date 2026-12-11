@@ -42,6 +42,7 @@ export const ja: Record<TranslationKey, string> = {
   "state.loading": "読み込み中…",
   "state.empty": "まだ何もありません",
   "state.error": "問題が発生しました",
+  "state.networkError": "ネットワークエラーです。接続を確認して再試行してください",
   "state.saved": "保存しました",
   "state.deleted": "削除しました",
   "state.unknown": "不明",

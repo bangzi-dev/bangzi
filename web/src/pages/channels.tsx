@@ -62,7 +62,7 @@ export function ChannelsPage() {
         toast.error(title, { description: result.message });
       }
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusyId(null);
     }
@@ -82,7 +82,7 @@ export function ChannelsPage() {
       toast(t("channels.enabledSaved"));
       void invalidateChannelQueries(queryClient);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusyId(null);
     }
@@ -96,7 +96,7 @@ export function ChannelsPage() {
       setDeleting(undefined);
       void invalidateChannelQueries(queryClient);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusyId(null);
     }

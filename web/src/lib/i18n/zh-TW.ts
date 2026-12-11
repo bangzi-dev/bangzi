@@ -40,6 +40,7 @@ export const zhTW: Record<TranslationKey, string> = {
   "state.loading": "載入中…",
   "state.empty": "暫無內容",
   "state.error": "出現錯誤",
+  "state.networkError": "網路錯誤，請檢查連線後再試",
   "state.saved": "已儲存",
   "state.deleted": "已刪除",
   "state.unknown": "未知",

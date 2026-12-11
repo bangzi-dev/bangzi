@@ -147,7 +147,7 @@ export function MonitorsPage() {
       toast(enabled ? t("monitors.resumedToast") : t("monitors.pausedToast"));
       void invalidateMonitorQueries(queryClient, monitor.id);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusyId(null);
     }
@@ -159,7 +159,7 @@ export function MonitorsPage() {
       await api.checkMonitor(monitor.id);
       toast(t("monitors.checkQueued"));
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusyId(null);
     }
@@ -173,7 +173,7 @@ export function MonitorsPage() {
       setDeleting(undefined);
       void invalidateMonitorQueries(queryClient, monitor.id);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusyId(null);
     }

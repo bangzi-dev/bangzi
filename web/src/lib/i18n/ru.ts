@@ -45,6 +45,7 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "state.loading": "Загрузка…",
   "state.empty": "Здесь пока ничего нет",
   "state.error": "Что-то пошло не так",
+  "state.networkError": "Сетевая ошибка — проверьте подключение и попробуйте снова",
   "state.saved": "Сохранено",
   "state.deleted": "Удалено",
   "state.unknown": "Неизвестно",

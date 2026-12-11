@@ -113,7 +113,7 @@ export function MaintenancePage() {
       setDeleting(undefined);
       void invalidateMaintenanceQueries(queryClient);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusy(false);
     }
@@ -303,7 +303,7 @@ function MaintenanceDialog({
       toast(t("state.saved"));
       onSaved();
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusy(false);
     }
