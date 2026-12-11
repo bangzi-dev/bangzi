@@ -1,6 +1,6 @@
 import { ThemeProvider } from "next-themes";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, type ComponentType, useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "./components/app-shell";
 import { api, UNAUTHORIZED_EVENT } from "./lib/api";
 import { createQueryClient } from "./lib/query-client";
@@ -9,18 +9,53 @@ import type { BuildInfo, Session } from "./lib/types";
 import { I18nProvider } from "./lib/use-i18n";
 import { useRoute } from "./lib/use-route";
 import { routePath } from "./lib/router";
-import { ChannelsPage } from "./pages/channels";
 import { LoginPage } from "./pages/login";
-import { MaintenancePage } from "./pages/maintenance";
-import { MonitorDetailPage } from "./pages/monitor-detail";
-import { MonitorsPage } from "./pages/monitors";
 import { OverviewPage } from "./pages/overview";
-import { PluginsPage } from "./pages/plugins";
-import { SettingsPage } from "./pages/settings";
-import { StatusPageEditorPage } from "./pages/status-page-editor";
-import { StatusPagesPage } from "./pages/status-pages";
 import { LoadingBlock } from "./components/states";
 import { Toaster } from "./components/ui/sonner";
+
+// Authenticated pages other than the overview (the default landing page)
+// load on first navigation, so the login and overview screens do not pay
+// for rarely visited pages or their page-only dependencies (recharts on
+// the monitor detail page, dnd-kit in the status page editor).
+//
+// A chunk can 404 when the binary is updated while a tab stays open: the
+// cached shell then asks for a chunk hash that no longer exists. Reload
+// once to pick up the new index instead of stranding the user on an error.
+const CHUNK_RELOAD_KEY = "bangzi.chunk-reload";
+function lazyPage(load: () => Promise<{ default: ComponentType<any> }>) {
+  return lazy(async (): Promise<{ default: ComponentType<any> }> => {
+    try {
+      const mod = await load();
+      sessionStorage.removeItem(CHUNK_RELOAD_KEY);
+      return mod;
+    } catch (err) {
+      try {
+        if (!sessionStorage.getItem(CHUNK_RELOAD_KEY)) {
+          sessionStorage.setItem(CHUNK_RELOAD_KEY, "1");
+          window.location.reload();
+          return new Promise<never>(() => {});
+        }
+      } catch {
+        // Storage unavailable (private mode): fall through and surface the error.
+      }
+      throw err;
+    }
+  });
+}
+
+const ChannelsPage = lazyPage(() => import("./pages/channels").then((m) => ({ default: m.ChannelsPage })));
+const MaintenancePage = lazyPage(() => import("./pages/maintenance").then((m) => ({ default: m.MaintenancePage })));
+const MonitorDetailPage = lazyPage(() =>
+  import("./pages/monitor-detail").then((m) => ({ default: m.MonitorDetailPage })),
+);
+const MonitorsPage = lazyPage(() => import("./pages/monitors").then((m) => ({ default: m.MonitorsPage })));
+const PluginsPage = lazyPage(() => import("./pages/plugins").then((m) => ({ default: m.PluginsPage })));
+const SettingsPage = lazyPage(() => import("./pages/settings").then((m) => ({ default: m.SettingsPage })));
+const StatusPageEditorPage = lazyPage(() =>
+  import("./pages/status-page-editor").then((m) => ({ default: m.StatusPageEditorPage })),
+);
+const StatusPagesPage = lazyPage(() => import("./pages/status-pages").then((m) => ({ default: m.StatusPagesPage })));
 
 function Routes({ session, build, onSession }: { session: Session; build: BuildInfo | null; onSession: () => void }) {
   const route = useRoute();
@@ -41,15 +76,17 @@ function Routes({ session, build, onSession }: { session: Session; build: BuildI
 
   return (
     <AppShell route={route} user={session.user} build={build} onLogout={logout}>
-      {route.name === "overview" ? <OverviewPage /> : null}
-      {route.name === "monitors" ? <MonitorsPage /> : null}
-      {route.name === "monitor" ? <MonitorDetailPage id={route.id} /> : null}
-      {route.name === "channels" ? <ChannelsPage /> : null}
-      {route.name === "plugins" ? <PluginsPage /> : null}
-      {route.name === "status-pages" ? <StatusPagesPage /> : null}
-      {route.name === "maintenance" ? <MaintenancePage /> : null}
-      {route.name === "status-page" ? <StatusPageEditorPage key={route.id} id={route.id} /> : null}
-      {route.name === "settings" ? <SettingsPage /> : null}
+      <Suspense fallback={<LoadingBlock rows={4} />}>
+        {route.name === "overview" ? <OverviewPage /> : null}
+        {route.name === "monitors" ? <MonitorsPage /> : null}
+        {route.name === "monitor" ? <MonitorDetailPage id={route.id} /> : null}
+        {route.name === "channels" ? <ChannelsPage /> : null}
+        {route.name === "plugins" ? <PluginsPage /> : null}
+        {route.name === "status-pages" ? <StatusPagesPage /> : null}
+        {route.name === "maintenance" ? <MaintenancePage /> : null}
+        {route.name === "status-page" ? <StatusPageEditorPage key={route.id} id={route.id} /> : null}
+        {route.name === "settings" ? <SettingsPage /> : null}
+      </Suspense>
     </AppShell>
   );
 }

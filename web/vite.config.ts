@@ -24,11 +24,16 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       output: {
-        // Charts are only needed on the monitor detail page; keeping them out of the main chunk
-        // makes the login and overview screens load faster.
+        // Route pages are lazy-loaded in App.tsx, so page-only dependencies
+        // (recharts, dnd-kit) land in their async chunks on their own. Do
+        // not pin them to named chunks here: a manual chunk is statically
+        // imported by the entry and preloaded on every screen.
+        // Only React is pinned: it is needed on every screen and its hash
+        // stays stable across app releases. Everything else (base-ui,
+        // react-query) is left to automatic splitting so components used
+        // only by lazy pages are not preloaded on the login screen.
         manualChunks(id) {
-          if (id.includes("node_modules/recharts") || id.includes("node_modules/d3-")) return "charts";
-          if (id.includes("node_modules/react") || id.includes("node_modules/radix-ui")) return "vendor";
+          if (id.includes("node_modules/react")) return "vendor";
           return undefined;
         },
       },
