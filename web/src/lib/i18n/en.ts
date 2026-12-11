@@ -40,6 +40,7 @@ export const en = {
   "state.loading": "Loading…",
   "state.empty": "Nothing here yet",
   "state.error": "Something went wrong",
+  "state.networkError": "Network error — check your connection and try again",
   "state.saved": "Saved",
   "state.deleted": "Deleted",
   "state.unknown": "Unknown",

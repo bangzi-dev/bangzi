@@ -137,7 +137,7 @@ export function SettingsPage() {
       window.dispatchEvent(new Event(BUILD_REFRESH_EVENT));
       toast(t("state.saved"));
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setSaving(false);
     }
@@ -158,7 +158,7 @@ export function SettingsPage() {
       setNewPassword("");
       setConfirmPassword("");
     } catch (cause) {
-      setPasswordError(errorMessage(cause));
+      setPasswordError(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setPasswordBusy(false);
     }
@@ -175,7 +175,7 @@ export function SettingsPage() {
       toast(t("settings.probeCreated"));
       void invalidateProbeQueries(queryClient);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setProbeBusy(false);
     }
@@ -189,7 +189,7 @@ export function SettingsPage() {
       setDeletingProbe(null);
       void invalidateProbeQueries(queryClient);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setProbeBusy(false);
     }
@@ -205,7 +205,7 @@ export function SettingsPage() {
       toast(t("settings.tokenCreatedToast"));
       void invalidateTokenQueries(queryClient);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setTokenBusy(false);
     }
@@ -219,7 +219,7 @@ export function SettingsPage() {
       setDeletingToken(null);
       void invalidateTokenQueries(queryClient);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setTokenBusy(false);
     }

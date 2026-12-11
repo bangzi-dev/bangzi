@@ -42,6 +42,7 @@ export const zh: Record<TranslationKey, string> = {
   "state.loading": "加载中…",
   "state.empty": "暂无内容",
   "state.error": "出现错误",
+  "state.networkError": "网络错误，请检查连接后重试",
   "state.saved": "已保存",
   "state.deleted": "已删除",
   "state.unknown": "未知",

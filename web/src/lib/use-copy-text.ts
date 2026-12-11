@@ -17,7 +17,7 @@ export function useCopyText(resetMs = 1600) {
     try {
       await navigator.clipboard.writeText(text);
     } catch (cause) {
-      if (!opts?.silent) toast.error(errorMessage(cause));
+      if (!opts?.silent) toast.error(errorMessage(cause, () => t("state.networkError")));
       return false;
     }
     setCopied(true);

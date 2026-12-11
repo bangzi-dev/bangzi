@@ -55,7 +55,7 @@ export function LoginPage({ setupRequired, onAuthenticated }: { setupRequired: b
           </p>
 
           <form className="mt-6 flex flex-col gap-4" onSubmit={submit}>
-            {error ? <ErrorBlock error={errorMessage(error)} /> : null}
+            {error ? <ErrorBlock error={errorMessage(error, () => t("state.networkError"))} /> : null}
             <Field>
               <FieldLabel htmlFor="username" required>
                 {t("login.username")}

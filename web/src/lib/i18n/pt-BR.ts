@@ -42,6 +42,7 @@ export const ptBR: Record<TranslationKey, string> = {
   "state.loading": "Carregando…",
   "state.empty": "Nada por aqui ainda",
   "state.error": "Algo deu errado",
+  "state.networkError": "Erro de rede — verifique sua conexão e tente novamente",
   "state.saved": "Salvo",
   "state.deleted": "Excluído",
   "state.unknown": "Desconhecido",

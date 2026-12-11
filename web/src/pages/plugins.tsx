@@ -46,7 +46,7 @@ type Translate = (key: TranslationKey, params?: Record<string, string | number>)
 function reportFailure(t: Translate, cause: unknown) {
   const failure = classifyMarketError(cause);
   if (failure.attempts.length === 0) {
-    toast.error(errorMessage(cause));
+    toast.error(errorMessage(cause, () => t("state.networkError")));
     return;
   }
   toast.error(t("plugins.marketError.title"), { description: describeMarketFailure(t, failure) });
@@ -418,7 +418,7 @@ export function PluginsPage() {
       setUninstalling(null);
       void invalidatePluginQueries(queryClient, plugin.id);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusyKey(null);
     }
@@ -431,7 +431,7 @@ export function PluginsPage() {
       toast(enabled ? t("plugins.enabled") : t("plugins.disabled"));
       void invalidatePluginQueries(queryClient, plugin.id);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusyKey(null);
     }
