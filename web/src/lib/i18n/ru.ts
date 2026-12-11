@@ -744,6 +744,8 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "monitors.testing": "Проверка…",
   "monitors.testPassed": "Проверка пройдена",
   "monitors.testFailed": "Проверка не пройдена",
+  "monitors.clone": "Дублировать",
+  "monitors.cloneSuffix": " (копия)",
   "monitors.testCheckHint": "Выполняет одну проверку с этого сервера по текущим настройкам без сохранения",
   "monitors.goPlugins": "Сначала установите плагин проверки",
   "monitors.expandAll": "Развернуть всё",

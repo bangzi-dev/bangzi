@@ -733,6 +733,8 @@ export const ptBR: Record<TranslationKey, string> = {
   "monitors.testing": "Testando…",
   "monitors.testPassed": "Verificação aprovada",
   "monitors.testFailed": "Verificação falhou",
+  "monitors.clone": "Duplicar",
+  "monitors.cloneSuffix": " (cópia)",
   "monitors.testCheckHint": "Executa uma verificação deste servidor com as configurações atuais, sem salvar",
   "monitors.goPlugins": "Instale um plugin de verificação primeiro",
   "monitors.expandAll": "Expandir tudo",

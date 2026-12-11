@@ -1,5 +1,6 @@
 import {
   ChevronDown,
+  CopyPlus,
   ChevronRight,
   MoreHorizontal,
   Pause,
@@ -79,6 +80,7 @@ export function MonitorsPage() {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string | null>>(new Set());
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Monitor | undefined>(undefined);
+  const [cloning, setCloning] = useState<Monitor | undefined>(undefined);
   const [presetKind, setPresetKind] = useState<MonitorKind | undefined>(undefined);
   const [deleting, setDeleting] = useState<Monitor | undefined>(undefined);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -136,6 +138,7 @@ export function MonitorsPage() {
 
   const openCreate = (kind?: MonitorKind) => {
     setEditing(undefined);
+    setCloning(undefined);
     setPresetKind(kind);
     setFormOpen(true);
   };
@@ -282,6 +285,7 @@ export function MonitorsPage() {
             <DropdownMenuItem
               onClick={() => {
                 setEditing(monitor);
+                setCloning(undefined);
                 setPresetKind(undefined);
                 setFormOpen(true);
               }}
@@ -296,6 +300,17 @@ export function MonitorsPage() {
             <DropdownMenuItem onClick={() => void runCheck(monitor)}>
               <Zap />
               {t("action.checkNow")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => {
+                setEditing(undefined);
+                setCloning(monitor);
+                setPresetKind(undefined);
+                setFormOpen(true);
+              }}
+            >
+              <CopyPlus />
+              {t("monitors.clone")}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onClick={() => setDeleting(monitor)}>
@@ -493,6 +508,7 @@ export function MonitorsPage() {
           open={formOpen}
           onOpenChange={setFormOpen}
           monitor={editing}
+          cloneFrom={cloning}
           presetKind={presetKind}
           onSaved={() => void invalidateMonitorQueries(queryClient, editing?.id)}
         />

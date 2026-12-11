@@ -718,6 +718,8 @@ export const zh: Record<TranslationKey, string> = {
   "monitors.testPassed": "检测通过",
   "monitors.testFailed": "检测失败",
   "monitors.testCheckHint": "用当前设置从本机执行一次检测，不会保存",
+  "monitors.clone": "克隆",
+  "monitors.cloneSuffix": "（副本）",
   "monitors.goPlugins": "请先安装一个检测插件",
   "monitors.expandAll": "全部展开",
   "monitors.collapseAll": "全部折叠",

@@ -727,6 +727,8 @@ export const en = {
   "monitors.testPassed": "Check passed",
   "monitors.testFailed": "Check failed",
   "monitors.testCheckHint": "Runs one check from this server with the current settings, without saving",
+  "monitors.clone": "Clone",
+  "monitors.cloneSuffix": " (copy)",
   "monitors.goPlugins": "Install a check plugin first",
   "monitors.expandAll": "Expand all",
   "monitors.collapseAll": "Collapse all",

@@ -703,6 +703,8 @@ export const zhTW: Record<TranslationKey, string> = {
   "monitors.testPassed": "偵測通過",
   "monitors.testFailed": "偵測失敗",
   "monitors.testCheckHint": "以目前設定從本機執行一次偵測，不會儲存",
+  "monitors.clone": "複製",
+  "monitors.cloneSuffix": "（複本）",
   "monitors.goPlugins": "請先安裝一個偵測外掛",
   "monitors.expandAll": "全部展開",
   "monitors.collapseAll": "全部摺疊",

@@ -740,6 +740,8 @@ export const fr: Record<TranslationKey, string> = {
   "monitors.testing": "Test en cours…",
   "monitors.testPassed": "Vérification réussie",
   "monitors.testFailed": "Vérification échouée",
+  "monitors.clone": "Dupliquer",
+  "monitors.cloneSuffix": " (copie)",
   "monitors.testCheckHint": "Lance une vérification depuis ce serveur avec les réglages actuels, sans enregistrer",
   "monitors.goPlugins": "Installez d’abord un plugin de vérification",
   "monitors.expandAll": "Tout déplier",

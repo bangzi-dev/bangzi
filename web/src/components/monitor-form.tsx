@@ -124,32 +124,38 @@ export function MonitorForm({
   open,
   onOpenChange,
   monitor,
+  cloneFrom,
   presetKind,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   monitor?: Monitor;
+  /** Seeds a new monitor from an existing one's settings (without its secrets or push token). */
+  cloneFrom?: Monitor;
   /** Pre-selects the type when creating a monitor; ignored when editing. */
   presetKind?: MonitorKind;
   onSaved: () => void;
 }) {
   const { t, locale } = useI18n();
-  const [name, setName] = useState(monitor?.name ?? "");
-  const [kind, setKind] = useState<MonitorKind>(monitor?.kind ?? presetKind ?? "http");
-  const [pluginId, setPluginId] = useState(monitor?.pluginId ?? NO_PLUGIN);
-  const [target, setTarget] = useState(monitor?.target ?? "");
-  const [intervalSec, setIntervalSec] = useState(String(monitor?.intervalSec ?? 60));
-  const [timeoutSec, setTimeoutSec] = useState(String(monitor?.timeoutSec ?? 10));
-  const [retries, setRetries] = useState(String(monitor?.retries ?? 2));
-  const [retryIntervalSec, setRetryIntervalSec] = useState(String(monitor?.retryIntervalSec ?? 30));
-  const [remindAfterMin, setRemindAfterMin] = useState(String(monitor?.remindAfterMin ?? 0));
-  const [policy, setPolicy] = useState(monitor?.probePolicy ?? "any");
-  const [quorum, setQuorum] = useState(String(quorumOf(monitor?.probePolicy) ?? 2));
-  const [tags, setTags] = useState<string[]>(monitor?.tags ?? []);
-  const [probeIds, setProbeIds] = useState<string[]>(monitor?.probeIds ?? ["local"]);
-  const [channelIds, setChannelIds] = useState<number[]>(monitor?.channelIds ?? []);
-  const [enabled, setEnabled] = useState(monitor?.enabled ?? true);
+  const source = monitor ?? cloneFrom;
+  const [name, setName] = useState(monitor?.name ?? (cloneFrom ? `${cloneFrom.name}${t("monitors.cloneSuffix")}` : ""));
+  const [kind, setKind] = useState<MonitorKind>(source?.kind ?? presetKind ?? "http");
+  const [pluginId, setPluginId] = useState(source?.pluginId ?? NO_PLUGIN);
+  const [target, setTarget] = useState(
+    monitor?.target ?? (cloneFrom && cloneFrom.kind !== "push" ? cloneFrom.target : ""),
+  );
+  const [intervalSec, setIntervalSec] = useState(String(source?.intervalSec ?? 60));
+  const [timeoutSec, setTimeoutSec] = useState(String(source?.timeoutSec ?? 10));
+  const [retries, setRetries] = useState(String(source?.retries ?? 2));
+  const [retryIntervalSec, setRetryIntervalSec] = useState(String(source?.retryIntervalSec ?? 30));
+  const [remindAfterMin, setRemindAfterMin] = useState(String(source?.remindAfterMin ?? 0));
+  const [policy, setPolicy] = useState(source?.probePolicy ?? "any");
+  const [quorum, setQuorum] = useState(String(quorumOf(source?.probePolicy) ?? 2));
+  const [tags, setTags] = useState<string[]>(source?.tags ?? []);
+  const [probeIds, setProbeIds] = useState<string[]>(source?.probeIds ?? ["local"]);
+  const [channelIds, setChannelIds] = useState<number[]>(source?.channelIds ?? []);
+  const [enabled, setEnabled] = useState(source?.enabled ?? true);
   const [error, setError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState(false);
   const [numericErrors, setNumericErrors] = useState<Record<string, string>>({});
@@ -183,7 +189,7 @@ export function MonitorForm({
     );
   }, [kind, t, locale, pluginDetail.data]);
 
-  const pluginForm = usePluginConfigForm(schema, monitor?.config, monitor?.secrets);
+  const pluginForm = usePluginConfigForm(schema, source?.config, monitor?.secrets);
 
   const channels = channelsQuery.data ?? [];
   const probes = probesQuery.data ?? [];
@@ -355,7 +361,7 @@ export function MonitorForm({
       // the push token; fresh push monitors get a generated one.
       target: kind === "push" ? (monitor?.kind === "push" ? target : "") : target,
       // Unknown keys from an earlier plugin version survive an edit that no longer renders them.
-      config: { ...monitor?.config, ...pluginForm.build() },
+      config: { ...source?.config, ...pluginForm.build() },
       intervalSec: intervalParsed as number,
       timeoutSec: timeoutParsed as number,
       retries: retriesParsed as number,

@@ -731,6 +731,8 @@ export const ko: Record<TranslationKey, string> = {
   "monitors.testPassed": "검사 통과",
   "monitors.testFailed": "검사 실패",
   "monitors.testCheckHint": "현재 설정으로 이 서버에서 검사를 한 번 실행합니다(저장되지 않음)",
+  "monitors.clone": "복제",
+  "monitors.cloneSuffix": " (복사본)",
   "monitors.goPlugins": "먼저 확인 플러그인을 설치하세요",
   "monitors.expandAll": "모두 펼치기",
   "monitors.collapseAll": "모두 접기",

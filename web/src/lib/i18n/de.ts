@@ -738,6 +738,8 @@ export const de: Record<TranslationKey, string> = {
   "monitors.testing": "Wird geprüft…",
   "monitors.testPassed": "Prüfung bestanden",
   "monitors.testFailed": "Prüfung fehlgeschlagen",
+  "monitors.clone": "Duplizieren",
+  "monitors.cloneSuffix": " (Kopie)",
   "monitors.testCheckHint":
     "Führt eine Prüfung mit den aktuellen Einstellungen von diesem Server aus, ohne zu speichern",
   "monitors.goPlugins": "Installieren Sie zuerst ein Prüf-Plugin",

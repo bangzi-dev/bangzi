@@ -738,6 +738,8 @@ export const ja: Record<TranslationKey, string> = {
   "monitors.testPassed": "チェック成功",
   "monitors.testFailed": "チェック失敗",
   "monitors.testCheckHint": "現在の設定でこのサーバーからチェックを1回実行します（保存されません）",
+  "monitors.clone": "複製",
+  "monitors.cloneSuffix": "（コピー）",
   "monitors.goPlugins": "先にチェックプラグインをインストールしてください",
   "monitors.expandAll": "すべて展開",
   "monitors.collapseAll": "すべて折りたたみ",

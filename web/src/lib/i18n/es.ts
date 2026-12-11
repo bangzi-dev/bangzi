@@ -735,6 +735,8 @@ export const es: Record<TranslationKey, string> = {
   "monitors.testing": "Probando…",
   "monitors.testPassed": "Comprobación superada",
   "monitors.testFailed": "Comprobación fallida",
+  "monitors.clone": "Duplicar",
+  "monitors.cloneSuffix": " (copia)",
   "monitors.testCheckHint": "Ejecuta una comprobación desde este servidor con la configuración actual, sin guardar",
   "monitors.goPlugins": "Instala primero un plugin de comprobación",
   "monitors.expandAll": "Expandir todo",
