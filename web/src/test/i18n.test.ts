@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { detectLanguage, translate } from "@/lib/i18n";
+import { detectLanguage, translate, TRANSLATION_KEYS } from "@/lib/i18n";
 
 test("looks a key up in the requested language", () => {
   expect(translate("en", "nav.monitors")).toBe("Monitors");
@@ -32,33 +32,26 @@ test("substitutes named parameters and leaves unknown ones alone", () => {
 });
 
 test("every key resolves to a non-empty string in all three languages", () => {
-  const keys = [
-    "app.name",
-    "action.save",
-    "status.degraded",
-    "login.setupTitle",
-    "overview.uptime24h",
-    "monitors.probes",
-    "monitors.groups",
-    "monitors.sendTestAlert",
-    "monitors.phase.tls",
-    "monitors.period.365d",
-    "monitors.checkedEvery",
-    "channels.typeWebhook",
-    "plugins.permissions",
-    "plugins.tcpEndpointFromConfig",
-    "settings.probeToken",
-    "form.secretHint",
-    "form.secretConfigured",
-    "form.secretClear",
-    "form.secretCleared",
-    "form.secretUnreadable",
-    "statusPageEditor.languageZhTw",
-  ] as const;
-  for (const key of keys) {
+  for (const key of TRANSLATION_KEYS) {
     expect(translate("en", key).length).toBeGreaterThan(0);
     expect(translate("zh", key).length).toBeGreaterThan(0);
     expect(translate("zh-TW", key).length).toBeGreaterThan(0);
+  }
+});
+
+// A dropped {placeholder} ships as literal text: translate() leaves unknown
+// params untouched, and callers always pass the English parameter names.
+// A translation that renames or drops one must fail here, not in production.
+test("placeholders match across languages", () => {
+  const placeholders = (text: string) =>
+    [...text.matchAll(/\{(\w+)\}/g)]
+      .map((match) => match[1])
+      .sort()
+      .join(",");
+  for (const key of TRANSLATION_KEYS) {
+    const expected = placeholders(translate("en", key));
+    expect(placeholders(translate("zh", key))).toBe(expected);
+    expect(placeholders(translate("zh-TW", key))).toBe(expected);
   }
 });
 
