@@ -1,5 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { detectLanguage, translate, type Language, type TranslationKey } from "./i18n";
+import {
+  detectLanguage,
+  LANGUAGE_LOCALES,
+  translate,
+  type Language,
+  type PluralKey,
+  type TranslationKey,
+} from "./i18n";
 
 const STORAGE_KEY = "bangzi.lang";
 
@@ -7,7 +14,7 @@ type I18n = {
   language: Language;
   locale: string;
   setLanguage: (language: Language) => void;
-  t: (key: TranslationKey, params?: Record<string, string | number>) => string;
+  t: (key: TranslationKey | PluralKey, params?: Record<string, string | number>) => string;
 };
 
 const I18nContext = createContext<I18n | null>(null);
@@ -15,7 +22,19 @@ const I18nContext = createContext<I18n | null>(null);
 function initialLanguage(): Language {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === "en" || stored === "zh") return stored;
+    if (
+      stored === "en" ||
+      stored === "zh" ||
+      stored === "zh-TW" ||
+      stored === "ja" ||
+      stored === "pt-BR" ||
+      stored === "de" ||
+      stored === "fr" ||
+      stored === "es" ||
+      stored === "ko" ||
+      stored === "ru"
+    )
+      return stored;
   } catch {
     // Storage may be blocked; fall back to the browser preference.
   }
@@ -26,7 +45,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const [language, setLanguage] = useState<Language>(initialLanguage);
 
   useEffect(() => {
-    document.documentElement.lang = language === "zh" ? "zh-CN" : "en";
+    document.documentElement.lang = LANGUAGE_LOCALES[language];
     try {
       localStorage.setItem(STORAGE_KEY, language);
     } catch {
@@ -37,7 +56,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const value = useMemo<I18n>(
     () => ({
       language,
-      locale: language === "zh" ? "zh-CN" : "en-US",
+      locale: LANGUAGE_LOCALES[language],
       setLanguage,
       t: (key, params) => translate(language, key, params),
     }),

@@ -2,6 +2,7 @@ import {
   Activity,
   Bell,
   CalendarClock,
+  Check,
   Globe,
   Languages,
   LayoutDashboard,
@@ -17,11 +18,12 @@ import { BuildBadge } from "@/components/build-badge";
 import { cn } from "@/lib/utils";
 import { RouteLink } from "@/components/route-link";
 import { type Route } from "@/lib/router";
-import type { TranslationKey } from "@/lib/i18n";
+import { LANGUAGES, type TranslationKey } from "@/lib/i18n";
 import type { BuildInfo, User } from "@/lib/types";
 import { useI18n } from "@/lib/use-i18n";
 import { useTheme } from "next-themes";
 import { Button } from "./ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 
 const NAV: ReadonlyArray<{ route: Route; label: TranslationKey; icon: typeof Activity }> = [
   { route: { name: "overview" }, label: "nav.overview", icon: LayoutDashboard },
@@ -88,15 +90,21 @@ export function AppShell({
 
   const utilities = (
     <>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={() => setLanguage(language === "zh" ? "en" : "zh")}
-        aria-label={t("lang.toggle")}
-        title={t("lang.toggle")}
-      >
-        <Languages />
-      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<Button variant="ghost" size="icon-sm" aria-label={t("lang.toggle")} title={t("lang.toggle")} />}
+        >
+          <Languages />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-auto min-w-44">
+          {LANGUAGES.map((option) => (
+            <DropdownMenuItem key={option.code} className="whitespace-nowrap" onClick={() => setLanguage(option.code)}>
+              <Check className={cn("size-4", option.code !== language && "opacity-0")} />
+              {option.name}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
       <Button variant="ghost" size="icon-sm" onClick={toggle} aria-label={t("theme.toggle")} title={t("theme.toggle")}>
         {dark ? <Sun /> : <Moon />}
       </Button>

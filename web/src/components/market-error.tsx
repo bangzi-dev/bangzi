@@ -43,10 +43,7 @@ export function MarketError({
         <details className="min-w-0">
           <summary className="w-fit cursor-pointer text-[11px] text-down/70 hover:text-down">
             {failure.attempts.length > 0
-              ? t(
-                  failure.attempts.length === 1 ? "plugins.marketError.detail.one" : "plugins.marketError.detail.other",
-                  { count: failure.attempts.length },
-                )
+              ? t("plugins.marketError.detail", { count: failure.attempts.length })
               : t("plugins.marketError.raw")}
           </summary>
           <ul className="mt-2 space-y-0.5">

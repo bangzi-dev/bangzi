@@ -110,7 +110,7 @@ export function StatusPagesPage() {
                     <span className="font-mono">{page.url}</span>
                     <span className="num">
                       {" · "}
-                      {t(`statusPages.monitorCount.${monitorCount(page) === 1 ? "one" : "other"}`, {
+                      {t("statusPages.monitorCount", {
                         count: monitorCount(page),
                       })}
                     </span>
@@ -142,7 +142,7 @@ export function StatusPagesPage() {
                     <MoreHorizontal />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => navigate({ name: "status-page", id: page.id })}>
+                    <DropdownMenuItem onClick={() => navigate({ name: "status-page", id: page.id })}>
                       <Pencil />
                       {t("action.edit")}
                     </DropdownMenuItem>
@@ -151,7 +151,7 @@ export function StatusPagesPage() {
                       {t("statusPages.open")}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(page)}>
+                    <DropdownMenuItem variant="destructive" onClick={() => setDeleting(page)}>
                       <Trash2 />
                       {t("action.delete")}
                     </DropdownMenuItem>

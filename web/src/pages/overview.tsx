@@ -73,19 +73,19 @@ function StatCard({
   value,
   status,
   active,
-  onSelect,
+  onClick,
 }: {
   label: string;
   value: number;
   status?: Status;
   active?: boolean;
-  onSelect?: () => void;
+  onClick?: () => void;
 }) {
   return (
     <Panel
       className={cn(
         "relative gap-2 p-5 transition",
-        onSelect && "cursor-pointer hover:-translate-y-0.5 hover:ring-brand/40",
+        onClick && "cursor-pointer hover:-translate-y-0.5 hover:ring-brand/40",
         active && "bg-brand-soft ring-brand",
       )}
     >
@@ -94,12 +94,12 @@ function StatCard({
         {label}
       </span>
       <span className="stat-num text-2xl font-semibold">{value}</span>
-      {onSelect ? (
+      {onClick ? (
         <button
           type="button"
           aria-pressed={active}
           aria-label={label}
-          onClick={onSelect}
+          onClick={onClick}
           className="absolute inset-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       ) : null}
@@ -132,7 +132,7 @@ function StatusSummary({
   const headlineText =
     headline.count === undefined
       ? t(headline.key as TranslationKey)
-      : t(`${headline.key}.${headline.count === 1 ? "one" : "other"}` as TranslationKey, { count: headline.count });
+      : t(headline.key as TranslationKey, { count: headline.count });
 
   const toggle = (next: Filter) => onFilter(filter === next ? null : next);
 
@@ -155,7 +155,7 @@ function StatusSummary({
         </p>
         <p className="text-xs text-muted-foreground">
           {t("overview.uptime24h")} <span className="num">{formatPercent(meanUptime, 2, locale)}</span> ·{" "}
-          {t(total === 1 ? "overview.monitorCount.one" : "overview.monitorCount.other", { count: total })}
+          {t("overview.monitorCount", { count: total })}
         </p>
       </div>
 
@@ -165,40 +165,40 @@ function StatusSummary({
           value={counts.up}
           status="up"
           active={filter === "up"}
-          onSelect={() => toggle("up")}
+          onClick={() => toggle("up")}
         />
         <StatCard
           label={t("status.degraded")}
           value={counts.degraded}
           status="degraded"
           active={filter === "degraded"}
-          onSelect={() => toggle("degraded")}
+          onClick={() => toggle("degraded")}
         />
         <StatCard
           label={t("status.down")}
           value={counts.down}
           status="down"
           active={filter === "down"}
-          onSelect={() => toggle("down")}
+          onClick={() => toggle("down")}
         />
         <StatCard
           label={t("status.pending")}
           value={counts.pending}
           status="pending"
           active={filter === "pending"}
-          onSelect={() => toggle("pending")}
+          onClick={() => toggle("pending")}
         />
         <StatCard
           label={t("monitors.paused")}
           value={paused}
           status="pending"
           active={filter === "paused"}
-          onSelect={() => toggle("paused")}
+          onClick={() => toggle("paused")}
         />
         <StatCard
           label={t("overview.openIncidents")}
           value={openIncidents}
-          onSelect={() =>
+          onClick={() =>
             document.getElementById("overview-incidents")?.scrollIntoView({ behavior: "smooth", block: "start" })
           }
         />

@@ -333,7 +333,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
                 {t("monitors.moreActions")}
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem disabled={testBusy} onSelect={() => void sendTestAlert()}>
+                <DropdownMenuItem disabled={testBusy} onClick={() => void sendTestAlert()}>
                   <Send />
                   {t("monitors.sendTestAlert")}
                 </DropdownMenuItem>
