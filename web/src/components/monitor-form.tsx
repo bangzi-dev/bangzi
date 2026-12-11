@@ -461,7 +461,7 @@ export function MonitorForm({
                     invalid={numericErrors.intervalSec}
                     warning={lowIntervalWarning}
                     description={rangeDescription(INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)}
-                    presets={[30, 60, 300, 600, 1800, 3600, 21600, 43200, 86400].map((seconds) => ({ seconds }))}
+                    presets={[60, 300, 1800, 3600, 86400].map((seconds) => ({ seconds }))}
                     onChange={handleIntervalChange}
                   />
                   <DurationField
@@ -472,7 +472,7 @@ export function MonitorForm({
                     invalid={numericErrors.timeoutSec}
                     warning={timeoutWarning}
                     description={rangeDescription(TIMEOUT_MIN_SEC, TIMEOUT_MAX_SEC)}
-                    presets={[5, 10, 30, 60, 120, 300].map((seconds) => ({ seconds }))}
+                    presets={[10, 30, 60, 300].map((seconds) => ({ seconds }))}
                     onChange={setTimeoutSec}
                   />
                   <NumberField
@@ -495,7 +495,7 @@ export function MonitorForm({
                         ? t("monitors.retryIntervalDisabledHint")
                         : rangeDescription(RETRY_INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)
                     }
-                    presets={[10, 30, 60, 300, 600, 1800]
+                    presets={[30, 60, 300]
                       .filter((seconds) => seconds <= (intervalTotal ?? INTERVAL_MAX_SEC))
                       .map((seconds) => ({ seconds }))}
                     onChange={handleRetryIntervalChange}
@@ -509,7 +509,6 @@ export function MonitorForm({
                     description={t("monitors.remindAfterHint")}
                     presets={[
                       { seconds: 0, label: t("monitors.remindPresetNone") },
-                      { seconds: 1800 },
                       { seconds: 3600 },
                       { seconds: 21600 },
                       { seconds: 86400 },
