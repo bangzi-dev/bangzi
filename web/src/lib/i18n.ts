@@ -5341,7 +5341,7 @@ const es: Record<TranslationKey, string> = {
   "plugins.marketError.accessDenied": "El servidor no tiene permiso para leer el índice ({status}).",
   "plugins.marketError.invalidIndex": "La dirección respondió, pero el contenido devuelto no es un índice de plugins.",
   "plugins.marketError.unreachable":
-    "El servidor no pudo contactar con {hosts} Es la red del propio servidor — DNS, acceso saliente o proxy —, no que tu navegador esté sin conexión.",
+    "El servidor no pudo contactar con {hosts}. Es la red del propio servidor — DNS, acceso saliente o proxy —, no que tu navegador esté sin conexión.",
   "plugins.marketError.remoteError":
     "El servidor del índice no pudo responder ({status}). Inténtalo de nuevo en un momento.",
   "plugins.marketError.unknown": "El servidor no pudo cargar el índice de plugins.",
