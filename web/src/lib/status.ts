@@ -4,18 +4,48 @@ export type Status = "up" | "down" | "degraded" | "pending";
 
 const RANK: Record<Status, number> = { down: 0, degraded: 1, pending: 2, up: 3 };
 
-// Below this 24h availability a monitor that is currently up still reads as unstable.
-const FLAPPING_UPTIME = 0.999;
-
-export function aggregateStatus(states: MonitorState[], uptime24h?: number): Status {
-  if (states.length === 0) return "pending";
-  const down = states.filter((state) => state.status === "down").length;
-  const pending = states.filter((state) => state.status === "pending").length;
-  if (pending === states.length) return "pending";
-  if (down === states.length) return "down";
+// The aggregate reads the current states of the locations the monitor is
+// attached to (`probeIds`) only — a state left behind by a detached location
+// must not count, the same set the backend verdict and the 24h uptime use.
+// A bound location that has not reported yet counts as pending, again as in
+// the backend verdict. The trailing 24h uptime is history shown alongside;
+// it does not hold the badge yellow after every location is back (that
+// stuck for up to a day, until the failed checks aged out of the window).
+//
+// Partial failures read degraded under every alert policy: the policy
+// decides when a message is sent, the console still shows where a location
+// is down. The one escalation the policy does drive is quorum: once enough
+// locations are down that the aggregate alert fires, the monitor reads down
+// rather than degraded.
+export function aggregateStatus(states: MonitorState[], probeIds?: string[], probePolicy?: string): Status {
+  const bound = probeIds && probeIds.length > 0 ? probeIds : states.map((state) => state.probeId);
+  if (bound.length === 0) return "pending";
+  const byProbe = new Map(states.map((state) => [state.probeId, state]));
+  let up = 0;
+  let down = 0;
+  let pending = 0;
+  for (const id of bound) {
+    const state = byProbe.get(id);
+    if (state === undefined || state.status === "pending") pending++;
+    else if (state.status === "down") down++;
+    else up++;
+  }
+  if (up === 0 && down === 0) return "pending";
+  const quorum = quorumOf(probePolicy);
+  const downThreshold = quorum > 0 ? Math.min(quorum, bound.length) : bound.length;
+  if (down >= downThreshold) return "down";
   if (down > 0 || pending > 0) return "degraded";
-  if (uptime24h !== undefined && uptime24h < FLAPPING_UPTIME) return "degraded";
   return "up";
+}
+
+// The N of a "quorum:N" policy, or 0 for the other policies. An invalid N
+// falls back to no quorum, matching the scheduler's fallback to "any".
+function quorumOf(probePolicy?: string): number {
+  if (!probePolicy) return 0;
+  const match = /^quorum:(\d+)$/i.exec(probePolicy.trim());
+  if (!match) return 0;
+  const count = Number.parseInt(match[1], 10);
+  return count >= 2 ? count : 0;
 }
 
 export function bucketStatus(bucket: UptimeBucket): Status {
@@ -33,15 +63,23 @@ export function isOngoing(incident: { resolvedAt?: string }): boolean {
   return !incident.resolvedAt;
 }
 
-// The current up streak, meaningful only while every location is up, and as
-// long as the location that came back last.
-export function upForSeconds(states: MonitorState[], status: Status, now: number): number | undefined {
-  if (status !== "up" || states.length === 0) return undefined;
-  const since = states.map((state) => state.upSince);
-  if (since.some((value) => value === undefined)) return undefined;
-  const latest = Math.max(...since.map((value) => Date.parse(value as string)));
-  if (Number.isNaN(latest)) return undefined;
-  return (now - latest) / 1000;
+// The current up streak over the locations the monitor is attached to,
+// meaningful only while every one of them is up, and as long as the location
+// that came back last. Keyed on the locations' states rather than the
+// aggregate: the streak answers "how long has everywhere been up", which is
+// exactly what the aggregate summarises.
+export function upForSeconds(states: MonitorState[], probeIds: string[], now: number): number | undefined {
+  if (probeIds.length === 0) return undefined;
+  const byProbe = new Map(states.map((state) => [state.probeId, state]));
+  const since: number[] = [];
+  for (const id of probeIds) {
+    const state = byProbe.get(id);
+    if (state === undefined || state.status !== "up" || state.upSince === undefined) return undefined;
+    const parsed = Date.parse(state.upSince);
+    if (Number.isNaN(parsed)) return undefined;
+    since.push(parsed);
+  }
+  return (now - Math.max(...since)) / 1000;
 }
 
 export type MonitorSort = "status" | "uptime" | "latency" | "name";

@@ -72,12 +72,23 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 
 	cards := make([]monitorCard, 0, len(monitors))
 	for _, m := range monitors {
+		// Only the locations the monitor is attached to count — the same set
+		// the uptime sums below (and the backend verdict) use. A state left
+		// behind by a location that was detached or deleted must not hold the
+		// card down or degraded forever.
+		bound := make(map[string]struct{}, len(m.ProbeIDs))
+		for _, probeID := range m.ProbeIDs {
+			bound[probeID] = struct{}{}
+		}
+		states := make([]model.MonitorState, 0, len(statesByMonitor[m.ID]))
+		for _, st := range statesByMonitor[m.ID] {
+			if _, ok := bound[st.ProbeID]; ok {
+				states = append(states, st)
+			}
+		}
 		card := monitorCard{
 			monitorView: s.monitorView(ctx, m),
-			States:      statesByMonitor[m.ID],
-		}
-		if card.States == nil {
-			card.States = []model.MonitorState{}
+			States:      states,
 		}
 		var total, ok int
 		var latencySum float64

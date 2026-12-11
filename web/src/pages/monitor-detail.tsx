@@ -161,10 +161,11 @@ export function MonitorDetailPage({ id }: { id: number }) {
   const monitor = monitorQuery.data;
   const card = dashboard.data?.monitors.find((item) => item.id === id);
   const probes = probesQuery.data ?? [];
-  const status = aggregateStatus(card?.states ?? [], card?.uptime24h);
   const states = card?.states ?? [];
+  const probeIds = card?.probeIds ?? monitor?.probeIds ?? [];
+  const status = aggregateStatus(states, probeIds, card?.probePolicy ?? monitor?.probePolicy);
   const now = Date.now();
-  const upForSec = upForSeconds(states, status, now);
+  const upForSec = upForSeconds(states, probeIds, now);
   const lastCheckAt = states.reduce<string | undefined>(
     (latest, state) => (state.lastCheckAt && (!latest || state.lastCheckAt > latest) ? state.lastCheckAt : latest),
     undefined,

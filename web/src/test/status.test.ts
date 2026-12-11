@@ -19,10 +19,35 @@ test("aggregates per-location states into one status", () => {
   expect(aggregateStatus([state("up"), state("pending", "b")])).toBe("degraded");
 });
 
-test("marks a currently up monitor as degraded when it flapped in the window", () => {
-  expect(aggregateStatus([state("up")], 1)).toBe("up");
-  expect(aggregateStatus([state("up")], 0.98)).toBe("degraded");
-  expect(aggregateStatus([state("up")], 0.98)).not.toBe("down");
+test("reads as up as soon as every location is back, whatever the 24h history", () => {
+  const recovered = (iso: string, probeId = "local"): MonitorState => ({ ...state("up", probeId), upSince: iso });
+  // Just recovered at one location: up immediately. The 24h uptime is history
+  // shown alongside the status; it must not hold the badge degraded until the
+  // failed checks age out of the window (the old flapping rule).
+  expect(aggregateStatus([recovered("2026-05-06T12:09:00Z")])).toBe("up");
+  expect(aggregateStatus([recovered("2026-05-06T08:00:00Z"), recovered("2026-05-06T12:09:00Z", "b")])).toBe("up");
+});
+
+test("only the locations the monitor is attached to count", () => {
+  const probes = ["a", "b"];
+  // A down state from a detached location must not hold the monitor degraded.
+  expect(aggregateStatus([state("up", "a"), state("down", "stale")], ["a"])).toBe("up");
+  // A bound location that has not reported yet counts as pending.
+  expect(aggregateStatus([state("up", "a")], probes)).toBe("degraded");
+  expect(aggregateStatus([], probes)).toBe("pending");
+});
+
+test("a met quorum reads down, an unmet one stays degraded, as the verdict does", () => {
+  const probes = ["a", "b", "c"];
+  const twoDown = [state("down", "a"), state("down", "b"), state("up", "c")];
+  expect(aggregateStatus(twoDown, probes, "quorum:2")).toBe("down");
+  expect(aggregateStatus(twoDown, probes, "all")).toBe("degraded");
+  expect(aggregateStatus(twoDown, probes, "any")).toBe("degraded");
+  expect(aggregateStatus([state("down", "a"), state("up", "b"), state("up", "c")], probes, "quorum:2")).toBe(
+    "degraded",
+  );
+  // A quorum beyond the location count clamps to all of them, like the backend.
+  expect(aggregateStatus([state("down", "a")], ["a"], "quorum:3")).toBe("down");
 });
 
 test("classifies a bucket by how many checks passed", () => {
@@ -46,12 +71,17 @@ import { toggleValue } from "@/lib/utils";
 
 test("upForSeconds measures the streak from the last location to recover", () => {
   const now = Date.parse("2026-05-06T12:10:00Z");
-  const up = (iso?: string): MonitorState => ({ ...state("up"), upSince: iso });
-  // Every location must have an upSince, and the streak is the shortest one.
-  expect(upForSeconds([up("2026-05-06T12:00:00Z"), up("2026-05-06T12:05:00Z")], "up", now)).toBe(300);
-  expect(upForSeconds([up()], "up", now)).toBeUndefined();
-  expect(upForSeconds([up("2026-05-06T12:00:00Z")], "down", now)).toBeUndefined();
-  expect(upForSeconds([], "up", now)).toBeUndefined();
+  const up = (iso?: string, probeId = "local"): MonitorState => ({ ...state("up", probeId), upSince: iso });
+  // Every bound location must be up with an upSince, and the streak is the
+  // shortest one. Keyed on the locations' states, not the aggregate status.
+  expect(upForSeconds([up("2026-05-06T12:00:00Z", "a"), up("2026-05-06T12:05:00Z", "b")], ["a", "b"], now)).toBe(300);
+  expect(upForSeconds([up()], ["local"], now)).toBeUndefined();
+  expect(upForSeconds([state("down")], ["local"], now)).toBeUndefined();
+  expect(upForSeconds([], ["local"], now)).toBeUndefined();
+  // A bound location that has not reported breaks the streak; a detached
+  // location's state does not.
+  expect(upForSeconds([up("2026-05-06T12:00:00Z", "a")], ["a", "b"], now)).toBeUndefined();
+  expect(upForSeconds([up("2026-05-06T12:00:00Z", "a"), state("down", "stale")], ["a"], now)).toBe(600);
 });
 
 test("compareMonitors orders by status, uptime, latency and name", () => {

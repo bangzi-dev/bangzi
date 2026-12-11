@@ -541,6 +541,16 @@ func TestBeatStripShowsTheLatestChecks(t *testing.T) {
 func TestEveryProbeScopeReportsTheWorstLocation(t *testing.T) {
 	f := newFixture(t, false)
 	ctx := context.Background()
+	// The remote location belongs to the monitor; the page scope then decides
+	// whether its reading is shown.
+	seeded, err := f.store.GetMonitor(ctx, f.monitorID)
+	if err != nil {
+		t.Fatalf("load monitor: %v", err)
+	}
+	seeded.ProbeIDs = []string{model.LocalProbeID, "berlin"}
+	if err := f.store.UpdateMonitor(ctx, seeded); err != nil {
+		t.Fatalf("attach remote probe: %v", err)
+	}
 	now := time.Now().UTC()
 	latency := int64(5)
 	if err := f.store.UpsertMonitorState(ctx, model.MonitorState{
@@ -1070,5 +1080,32 @@ func TestRenderedPageIsCachedAndRevalidated(t *testing.T) {
 	}
 	if revalidateRec.Body.Len() != 0 {
 		t.Error("a 304 must not carry a body")
+	}
+}
+
+// A reading from a location the monitor is not attached to must not count
+// anywhere on the page — even when the page scope includes every location.
+func TestPageIgnoresDetachedProbeReadings(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+
+	now := time.Now().UTC()
+	if err := f.store.UpsertMonitorState(ctx, model.MonitorState{
+		MonitorID: f.monitorID, ProbeID: "probe-detached",
+		Status: model.StatusDown, LastCheckAt: &now,
+	}); err != nil {
+		t.Fatalf("seed detached state: %v", err)
+	}
+
+	f.page(t, "all", func(page *model.StatusPage) {
+		page.ProbeScope = model.ProbeScopeAll
+	})
+
+	code, body := get(t, f.handler, "/status/all")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, "All systems operational") {
+		t.Errorf("page must ignore the detached location's down reading: %s", body[:min(len(body), 400)])
 	}
 }
