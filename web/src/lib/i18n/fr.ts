@@ -718,6 +718,12 @@ export const fr: Record<TranslationKey, string> = {
   "monitors.timeoutExceedsInterval":
     "Le délai d’attente est au moins égal à l’intervalle de vérification ; les vérifications peuvent se chevaucher",
   "monitors.remindPresetNone": "Aucune répétition",
+  "monitors.sectionBasic": "Informations de base",
+  "monitors.sectionTiming": "Temporalité et réessais",
+  "monitors.sectionDelivery": "Lieux et notifications",
+  "monitors.sectionOther": "Autre",
+  "monitors.lowIntervalWarning": "Un intervalle inférieur à 20 secondes peut surcharger les sondes et ce serveur.",
+  "monitors.retryIntervalDisabledHint": "Sans effet tant que les réessais sont à 0.",
   "monitors.goPlugins": "Installez d’abord un plugin de vérification",
   "monitors.expandAll": "Tout déplier",
   "monitors.collapseAll": "Tout replier",

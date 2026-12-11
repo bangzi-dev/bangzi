@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
   Field,
   FieldLabel,
@@ -55,6 +55,16 @@ const TIMEOUT_MAX_SEC = 300;
 const RETRY_INTERVAL_MIN_SEC = 5;
 const REMIND_MAX_MIN = 10080;
 
+// Scrolls the first invalid field into view and focuses it. Submit-time
+// validation renders aria-invalid after this runs, so defer to the next frame.
+function focusFirstInvalidField() {
+  requestAnimationFrame(() => {
+    const el = document.querySelector<HTMLElement>('[aria-invalid="true"]');
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    el?.focus({ preventScroll: true });
+  });
+}
+
 function NumberField({
   id,
   label,
@@ -95,6 +105,15 @@ function NumberField({
         <FieldDescription>{description}</FieldDescription>
       ) : null}
     </Field>
+  );
+}
+
+function FormSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3">
+      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
+      {children}
+    </section>
   );
 }
 
@@ -199,6 +218,23 @@ export function MonitorForm({
     intervalTotal !== null && timeoutTotal !== null && timeoutTotal >= intervalTotal
       ? t("monitors.timeoutExceedsInterval")
       : undefined;
+  const retriesAmount = parseBoundedInteger(retries, 0, 20);
+  const retryDisabled = retriesAmount === 0;
+  const lowIntervalWarning =
+    intervalTotal !== null && intervalTotal < 20 && !numericErrors.intervalSec
+      ? t("monitors.lowIntervalWarning")
+      : undefined;
+  const retryTotal = parseBoundedInteger(retryIntervalSec, 1, INTERVAL_MAX_SEC);
+  const retryLowWarning =
+    !retryDisabled && retryTotal !== null && retryTotal < 20 && !numericErrors.retryIntervalSec
+      ? t("monitors.lowIntervalWarning")
+      : undefined;
+  // Keep a retry interval that still mirrors the old check interval in step
+  // when the check interval changes (the two were linked, not chosen apart).
+  const handleIntervalChange = (next: string) => {
+    setRetryIntervalSec((current) => (current === intervalSec ? next : current));
+    setIntervalSec(next);
+  };
   const remindAmount = Number(remindAfterMin);
   const remindSecondsValue =
     Number.isFinite(remindAmount) && remindAfterMin.trim() !== "" ? String(remindAmount * 60) : "";
@@ -209,7 +245,10 @@ export function MonitorForm({
       setPluginInvalid(true);
       return;
     }
-    if (!pluginForm.validate()) return;
+    if (!pluginForm.validate()) {
+      focusFirstInvalidField();
+      return;
+    }
 
     // Bounds mirror the server so an out-of-range value is caught here, on
     // its own field, instead of failing after a round-trip.
@@ -228,19 +267,26 @@ export function MonitorForm({
     if (intervalParsed === null) fieldErrors.intervalSec = rangeError(INTERVAL_MIN_SEC, INTERVAL_MAX_SEC);
     if (timeoutParsed === null) fieldErrors.timeoutSec = rangeError(TIMEOUT_MIN_SEC, TIMEOUT_MAX_SEC);
     if (retriesParsed === null) fieldErrors.retries = t("monitors.invalidNumber");
-    if (retryParsed === null) fieldErrors.retryIntervalSec = rangeError(RETRY_INTERVAL_MIN_SEC, INTERVAL_MAX_SEC);
-    else if (intervalParsed !== null && retryParsed > intervalParsed)
-      fieldErrors.retryIntervalSec = t("monitors.retryIntervalExceedsInterval");
+    // With retries at 0 the retry-interval field is disabled, so its value
+    // must not block the save; the payload falls back to the interval below.
+    if (retriesParsed !== 0) {
+      if (retryParsed === null) fieldErrors.retryIntervalSec = rangeError(RETRY_INTERVAL_MIN_SEC, INTERVAL_MAX_SEC);
+      else if (intervalParsed !== null && retryParsed > intervalParsed)
+        fieldErrors.retryIntervalSec = t("monitors.retryIntervalExceedsInterval");
+    }
     if (remindParsed === null) fieldErrors.remindAfterMin = rangeError(0, REMIND_MAX_MIN * 60);
     if (quorumParsed === null) fieldErrors.quorum = t("monitors.invalidNumber");
     setNumericErrors(fieldErrors);
-    if (Object.keys(fieldErrors).length > 0) return;
+    if (Object.keys(fieldErrors).length > 0) {
+      focusFirstInvalidField();
+      return;
+    }
 
     const parsedNumbers = {
       intervalSec: intervalParsed as number,
       timeoutSec: timeoutParsed as number,
       retries: retriesParsed as number,
-      retryIntervalSec: retryParsed as number,
+      retryIntervalSec: (retryParsed ?? intervalParsed) as number,
       remindAfterMin: remindParsed as number,
       quorum: quorumParsed as number,
     };
@@ -294,201 +340,76 @@ export function MonitorForm({
           <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
             <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-6 pr-1">
               {error ? <ErrorBlock error={errorMessage(error, () => t("state.networkError"))} /> : null}
-              <div className="grid gap-3 sm:grid-cols-2">
+              <FormSection title={t("monitors.sectionBasic")}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel htmlFor="monitor-name" required>
+                      {t("monitors.name")}
+                    </FieldLabel>
+                    <Input
+                      id="monitor-name"
+                      placeholder={t("monitors.namePlaceholder")}
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      required
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="monitor-kind">{t("monitors.kind")}</FieldLabel>
+                    <Select value={kind} onValueChange={(value) => setKind(value as MonitorKind)}>
+                      <SelectTrigger id="monitor-kind">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {MONITOR_KINDS.map((option) => (
+                          <SelectItem key={option} value={option}>
+                            <span className="flex items-center gap-2">
+                              <KindIcon kind={option} />
+                              {monitorKindLabel(t, option)}
+                            </span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </div>
+
+                {kind === "plugin" ? (
+                  <PluginPicker
+                    id="monitor-plugin"
+                    label={t("monitors.plugin")}
+                    value={pluginId === NO_PLUGIN ? "" : pluginId}
+                    onChange={(next) => {
+                      setPluginId(next);
+                      setPluginInvalid(false);
+                    }}
+                    plugins={checkPlugins}
+                    loading={pluginsQuery.isPending}
+                    invalid={pluginInvalid}
+                    errorText={pluginInvalid ? t("monitors.pluginRequired") : undefined}
+                    placeholder={t("monitors.selectPlugin")}
+                    emptyTitle={t("monitors.noCheckPlugins")}
+                  />
+                ) : null}
+
                 <Field>
-                  <FieldLabel htmlFor="monitor-name" required>
-                    {t("monitors.name")}
+                  <FieldLabel htmlFor="monitor-target" required={kind !== "push"}>
+                    {t("monitors.target")}
                   </FieldLabel>
                   <Input
-                    id="monitor-name"
-                    placeholder={t("monitors.namePlaceholder")}
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    required
+                    id="monitor-target"
+                    className="font-mono"
+                    placeholder={targetPlaceholder}
+                    value={target}
+                    onChange={(event) => setTarget(event.target.value)}
+                    required={kind !== "push"}
                   />
+                  <FieldDescription>{t("monitors.targetHint")}</FieldDescription>
                 </Field>
-                <Field>
-                  <FieldLabel htmlFor="monitor-kind">{t("monitors.kind")}</FieldLabel>
-                  <Select value={kind} onValueChange={(value) => setKind(value as MonitorKind)}>
-                    <SelectTrigger id="monitor-kind">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {MONITOR_KINDS.map((option) => (
-                        <SelectItem key={option} value={option}>
-                          <span className="flex items-center gap-2">
-                            <KindIcon kind={option} />
-                            {monitorKindLabel(t, option)}
-                          </span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </div>
-
-              {kind === "plugin" ? (
-                <PluginPicker
-                  id="monitor-plugin"
-                  label={t("monitors.plugin")}
-                  value={pluginId === NO_PLUGIN ? "" : pluginId}
-                  onChange={(next) => {
-                    setPluginId(next);
-                    setPluginInvalid(false);
-                  }}
-                  plugins={checkPlugins}
-                  loading={pluginsQuery.isPending}
-                  invalid={pluginInvalid}
-                  errorText={pluginInvalid ? t("monitors.pluginRequired") : undefined}
-                  placeholder={t("monitors.selectPlugin")}
-                  emptyTitle={t("monitors.noCheckPlugins")}
-                />
-              ) : null}
-
-              <Field>
-                <FieldLabel htmlFor="monitor-target" required={kind !== "push"}>
-                  {t("monitors.target")}
-                </FieldLabel>
-                <Input
-                  id="monitor-target"
-                  className="font-mono"
-                  placeholder={targetPlaceholder}
-                  value={target}
-                  onChange={(event) => setTarget(event.target.value)}
-                  required={kind !== "push"}
-                />
-                <FieldDescription>{t("monitors.targetHint")}</FieldDescription>
-              </Field>
-
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                <DurationField
-                  id="monitor-interval"
-                  label={t("monitors.interval")}
-                  value={intervalSec}
-                  invalid={numericErrors.intervalSec}
-                  description={rangeDescription(INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)}
-                  presets={[30, 60, 300, 600, 1800, 3600, 21600, 43200, 86400].map((seconds) => ({ seconds }))}
-                  onChange={setIntervalSec}
-                />
-                <DurationField
-                  id="monitor-timeout"
-                  label={t("monitors.timeout")}
-                  value={timeoutSec}
-                  units={["second", "minute"]}
-                  invalid={numericErrors.timeoutSec}
-                  warning={timeoutWarning}
-                  description={rangeDescription(TIMEOUT_MIN_SEC, TIMEOUT_MAX_SEC)}
-                  presets={[5, 10, 30, 60, 120, 300].map((seconds) => ({ seconds }))}
-                  onChange={setTimeoutSec}
-                />
-                <NumberField
-                  id="monitor-retries"
-                  label={t("monitors.retries")}
-                  value={retries}
-                  min={0}
-                  errorText={numericErrors.retries}
-                  onChange={setRetries}
-                />
-                <DurationField
-                  id="monitor-retry-interval"
-                  label={t("monitors.retryInterval")}
-                  value={retryIntervalSec}
-                  invalid={numericErrors.retryIntervalSec}
-                  description={rangeDescription(RETRY_INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)}
-                  presets={[10, 30, 60, 300, 600, 1800]
-                    .filter((seconds) => seconds <= (intervalTotal ?? INTERVAL_MAX_SEC))
-                    .map((seconds) => ({ seconds }))}
-                  onChange={setRetryIntervalSec}
-                />
-                <DurationField
-                  id="monitor-remind"
-                  label={t("monitors.remindAfter")}
-                  value={remindSecondsValue}
-                  units={["minute", "hour", "day"]}
-                  invalid={numericErrors.remindAfterMin}
-                  description={t("monitors.remindAfterHint")}
-                  presets={[
-                    { seconds: 0, label: t("monitors.remindPresetNone") },
-                    { seconds: 1800 },
-                    { seconds: 3600 },
-                    { seconds: 21600 },
-                    { seconds: 86400 },
-                  ]}
-                  className="col-span-2 sm:col-span-1"
-                  onChange={(seconds) => setRemindAfterMin(seconds === "" ? "" : String(Number(seconds) / 60))}
-                />
-                <Field className="col-span-2 sm:col-span-1">
-                  <FieldLabel htmlFor="monitor-policy">{t("monitors.probePolicy")}</FieldLabel>
-                  <Select value={policy} onValueChange={(value) => value && setPolicy(value)}>
-                    <SelectTrigger id="monitor-policy">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="any">{t("monitors.policyAny")}</SelectItem>
-                      <SelectItem value="all">{t("monitors.policyAll")}</SelectItem>
-                      <SelectItem value="quorum">{t("monitors.policyQuorum")}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  {policy === "quorum" ? (
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-muted-foreground">{t("monitors.policyQuorumLabel")}</span>
-                      <Input
-                        aria-label={t("monitors.policyQuorumCount")}
-                        className="w-20"
-                        type="number"
-                        inputMode="numeric"
-                        min={2}
-                        placeholder="2"
-                        aria-invalid={numericErrors.quorum ? true : undefined}
-                        value={quorum}
-                        onChange={(event) => setQuorum(event.target.value)}
-                      />
-                      {numericErrors.quorum ? (
-                        <FieldErrorMessage>{t("monitors.invalidNumber")}</FieldErrorMessage>
-                      ) : null}
-                    </div>
-                  ) : null}
-                  <FieldDescription>{t("monitors.probePolicyHint")}</FieldDescription>
-                </Field>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field>
-                  <FieldLabel>{t("monitors.probes")}</FieldLabel>
-                  <CheckList
-                    options={probeOptions}
-                    selected={probeIds}
-                    emptyMessage={t("state.empty")}
-                    onToggle={(value) => setProbeIds((current) => toggleValue(current, value))}
-                  />
-                  <FieldDescription>{t("monitors.probesHint")}</FieldDescription>
-                </Field>
-                <Field>
-                  <FieldLabel>{t("monitors.channels")}</FieldLabel>
-                  <CheckList
-                    options={channelOptions}
-                    selected={channelIds.map(String)}
-                    emptyMessage={t("channels.noChannels")}
-                    onToggle={(value) => setChannelIds((current) => toggleValue(current, Number(value)))}
-                  />
-                  <FieldDescription>{t("monitors.channelsHint")}</FieldDescription>
-                </Field>
-              </div>
-
-              <Field>
-                <FieldLabel htmlFor="monitor-tags">{t("monitors.tags")}</FieldLabel>
-                <Input
-                  id="monitor-tags"
-                  placeholder={t("monitors.tagsPlaceholder")}
-                  value={tagsText}
-                  onChange={(event) => setTagsText(event.target.value)}
-                />
-                <FieldDescription>{t("monitors.tagsHint")}</FieldDescription>
-              </Field>
+              </FormSection>
 
               {pluginForm.fields.length > 0 ? (
-                <div className="space-y-2">
-                  <h4 className="text-xs font-medium">{t("monitors.config")}</h4>
+                <FormSection title={t("monitors.config")}>
                   <SchemaForm
                     fields={pluginForm.fields}
                     values={pluginForm.values}
@@ -496,20 +417,160 @@ export function MonitorForm({
                     idPrefix="monitor-config"
                     onChange={pluginForm.onChange}
                   />
-                </div>
+                </FormSection>
               ) : null}
 
-              <Field orientation="horizontal">
-                <FieldContent>
-                  <FieldLabel htmlFor="monitor-enabled">{t("monitors.enabled")}</FieldLabel>
-                </FieldContent>
-                <Switch
-                  id="monitor-enabled"
-                  aria-label={t("monitors.enabled")}
-                  checked={enabled}
-                  onCheckedChange={setEnabled}
-                />
-              </Field>
+              <FormSection title={t("monitors.sectionTiming")}>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  <DurationField
+                    id="monitor-interval"
+                    label={t("monitors.interval")}
+                    value={intervalSec}
+                    invalid={numericErrors.intervalSec}
+                    warning={lowIntervalWarning}
+                    description={rangeDescription(INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)}
+                    presets={[30, 60, 300, 600, 1800, 3600, 21600, 43200, 86400].map((seconds) => ({ seconds }))}
+                    onChange={handleIntervalChange}
+                  />
+                  <DurationField
+                    id="monitor-timeout"
+                    label={t("monitors.timeout")}
+                    value={timeoutSec}
+                    units={["second", "minute"]}
+                    invalid={numericErrors.timeoutSec}
+                    warning={timeoutWarning}
+                    description={rangeDescription(TIMEOUT_MIN_SEC, TIMEOUT_MAX_SEC)}
+                    presets={[5, 10, 30, 60, 120, 300].map((seconds) => ({ seconds }))}
+                    onChange={setTimeoutSec}
+                  />
+                  <NumberField
+                    id="monitor-retries"
+                    label={t("monitors.retries")}
+                    value={retries}
+                    min={0}
+                    errorText={numericErrors.retries}
+                    onChange={setRetries}
+                  />
+                  <DurationField
+                    id="monitor-retry-interval"
+                    label={t("monitors.retryInterval")}
+                    value={retryIntervalSec}
+                    invalid={numericErrors.retryIntervalSec}
+                    warning={retryLowWarning}
+                    disabled={retryDisabled}
+                    description={
+                      retryDisabled
+                        ? t("monitors.retryIntervalDisabledHint")
+                        : rangeDescription(RETRY_INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)
+                    }
+                    presets={[10, 30, 60, 300, 600, 1800]
+                      .filter((seconds) => seconds <= (intervalTotal ?? INTERVAL_MAX_SEC))
+                      .map((seconds) => ({ seconds }))}
+                    onChange={setRetryIntervalSec}
+                  />
+                  <DurationField
+                    id="monitor-remind"
+                    label={t("monitors.remindAfter")}
+                    value={remindSecondsValue}
+                    units={["minute", "hour", "day"]}
+                    invalid={numericErrors.remindAfterMin}
+                    description={t("monitors.remindAfterHint")}
+                    presets={[
+                      { seconds: 0, label: t("monitors.remindPresetNone") },
+                      { seconds: 1800 },
+                      { seconds: 3600 },
+                      { seconds: 21600 },
+                      { seconds: 86400 },
+                    ]}
+                    className="col-span-2 sm:col-span-1"
+                    onChange={(seconds) => setRemindAfterMin(seconds === "" ? "" : String(Number(seconds) / 60))}
+                  />
+                  <Field className="col-span-2 sm:col-span-1">
+                    <FieldLabel htmlFor="monitor-policy">{t("monitors.probePolicy")}</FieldLabel>
+                    <Select value={policy} onValueChange={(value) => value && setPolicy(value)}>
+                      <SelectTrigger id="monitor-policy">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="any">{t("monitors.policyAny")}</SelectItem>
+                        <SelectItem value="all">{t("monitors.policyAll")}</SelectItem>
+                        <SelectItem value="quorum">{t("monitors.policyQuorum")}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    {policy === "quorum" ? (
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-muted-foreground">{t("monitors.policyQuorumLabel")}</span>
+                        <Input
+                          id="monitor-quorum"
+                          aria-label={t("monitors.policyQuorumCount")}
+                          className="w-20"
+                          type="number"
+                          inputMode="numeric"
+                          min={2}
+                          placeholder="2"
+                          aria-invalid={numericErrors.quorum ? true : undefined}
+                          value={quorum}
+                          onChange={(event) => setQuorum(event.target.value)}
+                        />
+                        {numericErrors.quorum ? (
+                          <FieldErrorMessage>{t("monitors.invalidNumber")}</FieldErrorMessage>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    <FieldDescription>{t("monitors.probePolicyHint")}</FieldDescription>
+                  </Field>
+                </div>
+              </FormSection>
+
+              <FormSection title={t("monitors.sectionDelivery")}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel>{t("monitors.probes")}</FieldLabel>
+                    <CheckList
+                      options={probeOptions}
+                      selected={probeIds}
+                      emptyMessage={t("state.empty")}
+                      onToggle={(value) => setProbeIds((current) => toggleValue(current, value))}
+                    />
+                    <FieldDescription>{t("monitors.probesHint")}</FieldDescription>
+                  </Field>
+                  <Field>
+                    <FieldLabel>{t("monitors.channels")}</FieldLabel>
+                    <CheckList
+                      options={channelOptions}
+                      selected={channelIds.map(String)}
+                      emptyMessage={t("channels.noChannels")}
+                      onToggle={(value) => setChannelIds((current) => toggleValue(current, Number(value)))}
+                    />
+                    <FieldDescription>{t("monitors.channelsHint")}</FieldDescription>
+                  </Field>
+                </div>
+              </FormSection>
+
+              <FormSection title={t("monitors.sectionOther")}>
+                <Field>
+                  <FieldLabel htmlFor="monitor-tags">{t("monitors.tags")}</FieldLabel>
+                  <Input
+                    id="monitor-tags"
+                    placeholder={t("monitors.tagsPlaceholder")}
+                    value={tagsText}
+                    onChange={(event) => setTagsText(event.target.value)}
+                  />
+                  <FieldDescription>{t("monitors.tagsHint")}</FieldDescription>
+                </Field>
+
+                <Field orientation="horizontal" className="border-t pt-3">
+                  <FieldContent>
+                    <FieldLabel htmlFor="monitor-enabled">{t("monitors.enabled")}</FieldLabel>
+                  </FieldContent>
+                  <Switch
+                    id="monitor-enabled"
+                    aria-label={t("monitors.enabled")}
+                    checked={enabled}
+                    onCheckedChange={setEnabled}
+                  />
+                </Field>
+              </FormSection>
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" disabled={submitting} onClick={requestClose}>

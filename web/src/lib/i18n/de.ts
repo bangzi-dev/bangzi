@@ -716,6 +716,12 @@ export const de: Record<TranslationKey, string> = {
   "monitors.timeoutExceedsInterval":
     "Der Timeout ist mindestens so lang wie das Prüfintervall; Prüfungen können sich überlappen",
   "monitors.remindPresetNone": "Keine Wiederholung",
+  "monitors.sectionBasic": "Grundinformationen",
+  "monitors.sectionTiming": "Timing & Wiederholungen",
+  "monitors.sectionDelivery": "Standorte & Benachrichtigungen",
+  "monitors.sectionOther": "Sonstiges",
+  "monitors.lowIntervalWarning": "Ein Intervall unter 20 Sekunden kann die Probes und diesen Server belasten.",
+  "monitors.retryIntervalDisabledHint": "Wirkt nicht, solange die Wiederholungen 0 sind.",
   "monitors.goPlugins": "Installieren Sie zuerst ein Prüf-Plugin",
   "monitors.expandAll": "Alle aufklappen",
   "monitors.collapseAll": "Alle einklappen",

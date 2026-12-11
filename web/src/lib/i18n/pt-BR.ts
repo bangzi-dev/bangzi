@@ -711,6 +711,12 @@ export const ptBR: Record<TranslationKey, string> = {
   "monitors.timeoutExceedsInterval":
     "O tempo limite é pelo menos o intervalo de verificação; as verificações podem se sobrepor",
   "monitors.remindPresetNone": "Sem repetição",
+  "monitors.sectionBasic": "Informações básicas",
+  "monitors.sectionTiming": "Temporização e tentativas",
+  "monitors.sectionDelivery": "Locais e notificações",
+  "monitors.sectionOther": "Outro",
+  "monitors.lowIntervalWarning": "Um intervalo abaixo de 20 segundos pode sobrecarregar as sondas e este servidor.",
+  "monitors.retryIntervalDisabledHint": "Sem efeito enquanto as tentativas forem 0.",
   "monitors.goPlugins": "Instale um plugin de verificação primeiro",
   "monitors.expandAll": "Expandir tudo",
   "monitors.collapseAll": "Recolher tudo",

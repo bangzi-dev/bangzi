@@ -713,6 +713,12 @@ export const es: Record<TranslationKey, string> = {
   "monitors.timeoutExceedsInterval":
     "El tiempo de espera es al menos el intervalo de comprobación; las comprobaciones pueden solaparse",
   "monitors.remindPresetNone": "Sin repetición",
+  "monitors.sectionBasic": "Información básica",
+  "monitors.sectionTiming": "Tiempos y reintentos",
+  "monitors.sectionDelivery": "Ubicaciones y notificaciones",
+  "monitors.sectionOther": "Otro",
+  "monitors.lowIntervalWarning": "Un intervalo inferior a 20 segundos puede sobrecargar las sondas y este servidor.",
+  "monitors.retryIntervalDisabledHint": "Sin efecto mientras los reintentos sean 0.",
   "monitors.goPlugins": "Instala primero un plugin de comprobación",
   "monitors.expandAll": "Expandir todo",
   "monitors.collapseAll": "Contraer todo",
