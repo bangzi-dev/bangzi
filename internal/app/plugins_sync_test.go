@@ -4,11 +4,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/bangzi-dev/bangzi/internal/config"
 	"github.com/bangzi-dev/bangzi/internal/db"
 	"github.com/bangzi-dev/bangzi/internal/model"
+	"github.com/bangzi-dev/bangzi/internal/server"
 	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
@@ -125,5 +127,50 @@ func TestSyncDropsAGoneDirectory(t *testing.T) {
 	}
 	if _, err := st.GetPlugin(ctx, "demo"); err == nil {
 		t.Fatal("a plugin whose directory is gone loses its record")
+	}
+}
+
+// The list view carries the manifest's display labels so pickers can lead
+// with the readable name; a manifest that no longer parses keeps its record
+// and simply contributes no labels.
+func TestListCarriesManifestLabels(t *testing.T) {
+	ctx := context.Background()
+	service, _, cfg := newSyncService(t)
+
+	writeManifest(t, cfg, "dingtalk", `{"id":"dingtalk","name":"DingTalk Group Robot","version":"1.1.0",
+		"hostApiVersion":"^1.0.0","kind":"notifier","entry":"index.js",
+		"permissions":{"network":["oapi.dingtalk.com"]},
+		"i18n":{"zh":{"name":"钉钉群机器人"}}}`)
+	writeManifest(t, cfg, "demo", `{"id":"demo","name":"Demo","version":"1.0.0","hostApiVersion":"^1.0.0","kind":"notifier"}`)
+	if err := service.Sync(ctx); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	writeManifest(t, cfg, "demo", `{"idd":"demo","kind":"notifier"}`)
+	if err := service.Sync(ctx); err != nil {
+		t.Fatalf("sync over a broken manifest: %v", err)
+	}
+
+	views, err := service.List(ctx)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	byID := map[string]server.PluginView{}
+	for _, view := range views {
+		byID[view.ID] = view
+	}
+	dingtalk, ok := byID["dingtalk"]
+	if !ok {
+		t.Fatal("dingtalk missing from the list")
+	}
+	if dingtalk.Name != "DingTalk Group Robot" {
+		t.Errorf("list name = %q, want the manifest name", dingtalk.Name)
+	}
+	if !strings.Contains(string(dingtalk.I18n), "钉钉群机器人") {
+		t.Errorf("list i18n = %q, want the manifest table passed through", dingtalk.I18n)
+	}
+	if demo, ok := byID["demo"]; !ok {
+		t.Fatal("a plugin with a broken manifest must stay in the list")
+	} else if demo.Name != "" || len(demo.I18n) != 0 {
+		t.Errorf("broken manifest contributed labels %+v, want none", demo)
 	}
 }

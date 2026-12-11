@@ -33,15 +33,21 @@ const maxRequestBody = 1 << 20
 
 // PluginView is the API representation of an installed plugin.
 type PluginView struct {
-	ID           string    `json:"id"`
-	Kind         string    `json:"kind"`
-	Version      string    `json:"version"`
-	Source       string    `json:"source"`
-	Enabled      bool      `json:"enabled"`
-	FailureCount int       `json:"failureCount"`
-	LastError    string    `json:"lastError,omitempty"`
-	InstalledAt  time.Time `json:"installedAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	ID string `json:"id"`
+	// Name and I18n are the manifest's display labels, forwarded untouched so
+	// pickers can lead with the readable name and demote the id to secondary
+	// text. They are read from the manifest file at list time and stay empty
+	// when it cannot be read; the console falls back to the id.
+	Name         string          `json:"name,omitempty"`
+	I18n         json.RawMessage `json:"i18n,omitempty"`
+	Kind         string          `json:"kind"`
+	Version      string          `json:"version"`
+	Source       string          `json:"source"`
+	Enabled      bool            `json:"enabled"`
+	FailureCount int             `json:"failureCount"`
+	LastError    string          `json:"lastError,omitempty"`
+	InstalledAt  time.Time       `json:"installedAt"`
+	UpdatedAt    time.Time       `json:"updatedAt"`
 }
 
 // Permissions is the declared capability set of a plugin.
@@ -73,8 +79,7 @@ type MarketEntry struct {
 	HostApiVersion string `json:"hostApiVersion"`
 	Homepage       string `json:"homepage,omitempty"`
 	// I18n is the index's localized label table, forwarded untouched for the console
-	// to resolve. An installed plugin is localized from its manifest instead, which
-	// is why this one rides on the market entry rather than on PluginView.
+	// to resolve, mirroring the manifest labels PluginView carries for installed plugins.
 	I18n json.RawMessage `json:"i18n,omitempty"`
 	// Unverified marks an entry the index does not pin with an integrity hash.
 	Unverified bool `json:"unverified"`

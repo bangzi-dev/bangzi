@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -154,9 +155,39 @@ func (s *PluginService) List(ctx context.Context) ([]server.PluginView, error) {
 	}
 	out := make([]server.PluginView, 0, len(records))
 	for _, record := range records {
-		out = append(out, toView(record))
+		view := toView(record)
+		s.enrichLabels(&view, record)
+		out = append(out, view)
 	}
 	return out, nil
+}
+
+// enrichLabels fills a view's display labels from the manifest file. The
+// manifest package deliberately does not model the i18n table, so this is a
+// pass-through extraction from the same bytes Get forwards: the name for
+// pickers that lead with the readable label, the table for the console to
+// localize it. An unreadable manifest leaves both empty — Sync has already
+// recorded what is wrong with it, and the list must not fail over one label.
+func (s *PluginService) enrichLabels(view *server.PluginView, record model.Plugin) {
+	path := filepath.Join(s.installDir(record.Kind, record.ID), manifest.FileName)
+	file, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, manifest.MaxSizeBytes+1))
+	if err != nil || len(raw) > manifest.MaxSizeBytes {
+		return
+	}
+	var doc struct {
+		Name string          `json:"name"`
+		I18n json.RawMessage `json:"i18n"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return
+	}
+	view.Name = doc.Name
+	view.I18n = doc.I18n
 }
 
 // Get returns one plugin with its manifest and configuration schema.
@@ -185,6 +216,7 @@ func (s *PluginService) Get(ctx context.Context, id string) (server.PluginDetail
 		Permissions:       server.Permissions{Network: man.Permissions.Network, EndpointFields: man.Permissions.EndpointFields},
 		InstalledVersions: s.installer.RetainedVersions(id),
 	}
+	s.enrichLabels(&detail.PluginView, record)
 	if len(man.ConfigSchema) > 0 {
 		detail.ConfigSchema = man.ConfigSchema
 	}

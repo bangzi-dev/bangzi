@@ -109,6 +109,10 @@ export type PluginSource = "official" | "community" | "local";
 
 export type PluginInfo = {
   id: string;
+  /** The manifest's readable name; empty when the manifest cannot be read. */
+  name?: string;
+  /** The manifest's localization table, forwarded for the console to resolve. */
+  i18n?: PluginI18n;
   kind: PluginKind;
   version: string;
   source: PluginSource;
