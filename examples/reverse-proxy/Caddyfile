@@ -1,0 +1,5 @@
+monitor.example.com {
+	encode gzip zstd
+
+	reverse_proxy bangzi:8080
+}
