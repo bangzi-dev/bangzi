@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldError as FieldErrorMessage, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { api } from "@/lib/api";
+import { pickLocalized } from "@/lib/plugin-i18n";
 import type { PluginInfo } from "@/lib/types";
 import { useI18n } from "@/lib/use-i18n";
 import { cn } from "@/lib/utils";
@@ -15,13 +16,22 @@ import { cn } from "@/lib/utils";
 // the plugin's own icon so similar ids stay tellable apart.
 const NONE = "__none__";
 
-/** Icon + id + version, the one-line rendering of a plugin option used in
- * select triggers and items (this picker and the theme select alike). */
+/** Icon + readable name + id + version, the one-line rendering of a plugin
+ * option used in select triggers and items (this picker and the theme select
+ * alike). The localized name leads; the id rides along as smaller muted
+ * secondary text so similar names stay tellable apart, and drops out when
+ * the name is the id. */
 export function PluginOptionLabel({ plugin, className }: { plugin: PluginInfo; className?: string }) {
+  const { locale } = useI18n();
+  const primary = pickLocalized(plugin.i18n, locale).name ?? plugin.name ?? plugin.id;
+  const secondary = plugin.id !== primary ? plugin.id : null;
   return (
     <span className={cn("flex min-w-0 items-center gap-2", className)}>
       <PluginIcon size="xs" kind={plugin.kind} src={api.pluginIconURL(plugin.id, plugin.version)} />
-      <span className="truncate">{plugin.id}</span>
+      <span className="min-w-0 truncate">{primary}</span>
+      {secondary ? (
+        <span className="shrink-0 truncate font-mono text-[11px] text-muted-foreground">{secondary}</span>
+      ) : null}
       <span className="num shrink-0 text-xs text-muted-foreground">v{plugin.version}</span>
     </span>
   );
