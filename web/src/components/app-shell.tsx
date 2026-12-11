@@ -98,7 +98,7 @@ export function AppShell({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto min-w-44">
           {LANGUAGES.map((option) => (
-            <DropdownMenuItem key={option.code} className="whitespace-nowrap" onSelect={() => setLanguage(option.code)}>
+            <DropdownMenuItem key={option.code} className="whitespace-nowrap" onClick={() => setLanguage(option.code)}>
               <Check className={cn("size-4", option.code !== language && "opacity-0")} />
               {option.name}
             </DropdownMenuItem>
