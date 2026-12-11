@@ -1,4 +1,4 @@
-import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { LoaderCircle, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Panel } from "@/components/panel";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
@@ -317,13 +317,13 @@ function MaintenanceDialog({
           if (!next) requestClose();
         }}
       >
-        <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto">
+        <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>{window ? t("action.edit") : t("maintenance.new")}</DialogTitle>
             <DialogDescription>{t("maintenance.subtitle")}</DialogDescription>
           </DialogHeader>
 
-          <div className="flex flex-col gap-3">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-6 pr-1">
             <Field>
               <FieldLabel htmlFor="maintenance-title" required>
                 {t("maintenance.name")}
@@ -531,7 +531,14 @@ function MaintenanceDialog({
               {t("action.cancel")}
             </Button>
             <Button disabled={busy} onClick={() => void save()}>
-              {t("action.save")}
+              {busy ? (
+                <>
+                  <LoaderCircle className="animate-spin" />
+                  {t("action.save")}
+                </>
+              ) : (
+                t("action.save")
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>
