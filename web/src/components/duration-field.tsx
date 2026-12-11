@@ -179,7 +179,7 @@ export function DurationField({
         />
         <Select value={unit} disabled={disabled} onValueChange={(next) => next && handleUnit(next as DurationUnitKey)}>
           <SelectTrigger
-            aria-label={t("monitors.durationUnit")}
+            aria-label={`${label} — ${t("monitors.durationUnit")}`}
             className="w-full shrink-0 sm:w-[6.75rem]"
             disabled={disabled}
           >

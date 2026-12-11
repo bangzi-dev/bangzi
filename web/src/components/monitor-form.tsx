@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { LoaderCircle } from "lucide-react";
 import {
   Field,
   FieldLabel,
@@ -196,7 +197,9 @@ export function MonitorForm({
       name,
       kind,
       pluginId,
-      target,
+      // A kind switch into push must not turn the previous target text into
+      // the push token; fresh push monitors get a generated one.
+      target: kind === "push" ? (monitor?.kind === "push" ? target : "") : target,
       intervalSec,
       timeoutSec,
       retries,
@@ -258,6 +261,40 @@ export function MonitorForm({
     lowIntervalConfirmed.current = true;
     (document.getElementById("monitor-form") as HTMLFormElement | null)?.requestSubmit();
   };
+  const targetWarning = (() => {
+    const value = target.trim();
+    if (value === "") return undefined;
+    if (kind === "http") {
+      try {
+        const url = new URL(value);
+        if (url.protocol === "http:" || url.protocol === "https:") return undefined;
+      } catch {
+        // fall through to the warning
+      }
+      return t("monitors.targetWarnUrl");
+    }
+    if (kind === "tcp") {
+      const match = /^(.+):(\d+)$/.exec(value);
+      const port = match ? Number(match[2]) : Number.NaN;
+      if (match && match[1]?.trim() && port >= 1 && port <= 65535) return undefined;
+      return t("monitors.targetWarnHostPort");
+    }
+    if (kind === "dns" || kind === "icmp") {
+      if (/^\S+$/.test(value) && !/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return undefined;
+      return t("monitors.targetWarnHost");
+    }
+    return undefined;
+  })();
+  const policyPreview =
+    policy === "quorum"
+      ? t("monitors.policyPreviewQuorum", { count: quorum.trim() === "" ? "?" : quorum.trim() })
+      : policy === "all"
+        ? t("monitors.policyPreviewAll")
+        : t("monitors.policyPreviewAny");
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [error]);
   const remindAmount = Number(remindAfterMin);
   const remindSecondsValue =
     Number.isFinite(remindAmount) && remindAfterMin.trim() !== "" ? String(remindAmount * 60) : "";
@@ -371,7 +408,11 @@ export function MonitorForm({
           </DialogHeader>
           <form id="monitor-form" className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
             <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-6 pr-1">
-              {error ? <ErrorBlock error={errorMessage(error, () => t("state.networkError"))} /> : null}
+              {error ? (
+                <div ref={errorRef}>
+                  <ErrorBlock error={errorMessage(error, () => t("state.networkError"))} />
+                </div>
+              ) : null}
               <FormSection title={t("monitors.sectionBasic")}>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field>
@@ -379,6 +420,7 @@ export function MonitorForm({
                       {t("monitors.name")}
                     </FieldLabel>
                     <Input
+                      autoFocus={!monitor}
                       id="monitor-name"
                       placeholder={t("monitors.namePlaceholder")}
                       value={name}
@@ -428,15 +470,35 @@ export function MonitorForm({
                   <FieldLabel htmlFor="monitor-target" required={kind !== "push"}>
                     {t("monitors.target")}
                   </FieldLabel>
-                  <Input
-                    id="monitor-target"
-                    className="font-mono"
-                    placeholder={targetPlaceholder}
-                    value={target}
-                    onChange={(event) => setTarget(event.target.value)}
-                    required={kind !== "push"}
-                  />
-                  <FieldDescription>{t("monitors.targetHint")}</FieldDescription>
+                  {kind === "push" ? (
+                    <Input
+                      id="monitor-target"
+                      className="font-mono"
+                      placeholder={targetPlaceholder}
+                      value={target}
+                      readOnly
+                    />
+                  ) : (
+                    <Input
+                      id="monitor-target"
+                      className="font-mono"
+                      inputMode={kind === "http" ? "url" : "text"}
+                      placeholder={targetPlaceholder}
+                      value={target}
+                      onChange={(event) => setTarget(event.target.value)}
+                      required
+                    />
+                  )}
+                  {kind === "push" ? (
+                    <FieldDescription>{t("monitors.pushTargetHint")}</FieldDescription>
+                  ) : (
+                    <>
+                      {targetWarning ? (
+                        <p className="text-xs leading-normal text-amber-700 dark:text-amber-400">{targetWarning}</p>
+                      ) : null}
+                      <FieldDescription>{t("monitors.targetHint")}</FieldDescription>
+                    </>
+                  )}
                 </Field>
               </FormSection>
 
@@ -548,7 +610,7 @@ export function MonitorForm({
                         ) : null}
                       </div>
                     ) : null}
-                    <FieldDescription>{t("monitors.probePolicyHint")}</FieldDescription>
+                    <FieldDescription>{policyPreview}</FieldDescription>
                   </Field>
                 </div>
               </FormSection>
@@ -606,7 +668,14 @@ export function MonitorForm({
                 {t("action.cancel")}
               </Button>
               <Button type="submit" disabled={submitting}>
-                {t("action.save")}
+                {submitting ? (
+                  <>
+                    <LoaderCircle className="animate-spin" />
+                    {t("action.save")}
+                  </>
+                ) : (
+                  t("action.save")
+                )}
               </Button>
             </DialogFooter>
           </form>
