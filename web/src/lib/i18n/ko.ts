@@ -196,6 +196,7 @@ export const ko: Record<TranslationKey, string> = {
   "monitors.lastCheckedAt": "마지막 확인",
   "monitors.responseTimes": "응답 시간",
   "monitors.total": "합계",
+  "monitors.failedAfter": "만에 실패",
   "monitors.phase.dns": "이름 확인",
   "monitors.phase.connect": "연결",
   "monitors.phase.tls": "TLS 핸드셰이크",

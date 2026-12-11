@@ -196,6 +196,7 @@ export const ptBR: Record<TranslationKey, string> = {
   "monitors.lastCheckedAt": "Última verificação",
   "monitors.responseTimes": "Tempos de resposta",
   "monitors.total": "Total",
+  "monitors.failedAfter": "antes de falhar",
   "monitors.phase.dns": "Resolução de nome",
   "monitors.phase.connect": "Conexão",
   "monitors.phase.tls": "Handshake TLS",

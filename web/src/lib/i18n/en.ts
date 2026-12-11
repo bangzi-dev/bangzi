@@ -194,6 +194,7 @@ export const en = {
   "monitors.lastCheckedAt": "Last checked at",
   "monitors.responseTimes": "Response times",
   "monitors.total": "Total",
+  "monitors.failedAfter": "before failing",
   "monitors.phase.dns": "Name lookup",
   "monitors.phase.connect": "Connection",
   "monitors.phase.tls": "TLS handshake",

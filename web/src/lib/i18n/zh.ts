@@ -194,6 +194,7 @@ export const zh: Record<TranslationKey, string> = {
   "monitors.lastCheckedAt": "最近检测于",
   "monitors.responseTimes": "响应时间",
   "monitors.total": "总计",
+  "monitors.failedAfter": "后失败",
   "monitors.phase.dns": "DNS 解析",
   "monitors.phase.connect": "连接",
   "monitors.phase.tls": "TLS 握手",

@@ -317,7 +317,7 @@ export function OverviewPage() {
 
   const tiles = useMemo(() => {
     return (data?.monitors ?? [])
-      .map((card) => ({ card, status: aggregateStatus(card.states, card.uptime24h) }))
+      .map((card) => ({ card, status: aggregateStatus(card.states, card.probeIds, card.probePolicy) }))
       .sort((a, b) => statusRank(a.status) - statusRank(b.status) || a.card.name.localeCompare(b.card.name));
   }, [data]);
 

@@ -197,6 +197,7 @@ export const fr: Record<TranslationKey, string> = {
   "monitors.lastCheckedAt": "Dernière vérification",
   "monitors.responseTimes": "Temps de réponse",
   "monitors.total": "Total",
+  "monitors.failedAfter": "avant l'échec",
   "monitors.phase.dns": "Résolution de nom",
   "monitors.phase.connect": "Connexion",
   "monitors.phase.tls": "Poignée de main TLS",

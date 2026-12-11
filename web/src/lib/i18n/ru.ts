@@ -207,6 +207,7 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "monitors.lastCheckedAt": "Последняя проверка",
   "monitors.responseTimes": "Время отклика",
   "monitors.total": "Всего",
+  "monitors.failedAfter": "перед сбоем",
   "monitors.phase.dns": "Разрешение имени",
   "monitors.phase.connect": "Подключение",
   "monitors.phase.tls": "TLS-рукопожатие",

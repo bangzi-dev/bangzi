@@ -92,8 +92,8 @@ export function MonitorsPage() {
     return (monitors.data ?? [])
       .map((monitor) => {
         const card = cards.get(monitor.id);
-        const status = aggregateStatus(card?.states ?? [], card?.uptime24h);
-        return { monitor, card, status, upForSec: upForSeconds(card?.states ?? [], status, now) };
+        const status = aggregateStatus(card?.states ?? [], card?.probeIds, card?.probePolicy);
+        return { monitor, card, status, upForSec: upForSeconds(card?.states ?? [], card?.probeIds ?? [], now) };
       })
       .sort((a, b) => statusRank(a.status) - statusRank(b.status) || a.monitor.name.localeCompare(b.monitor.name));
   }, [monitors.data, dashboard.data]);

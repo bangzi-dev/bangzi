@@ -188,6 +188,7 @@ export const zhTW: Record<TranslationKey, string> = {
   "monitors.lastCheckedAt": "最近偵測於",
   "monitors.responseTimes": "回應時間",
   "monitors.total": "總計",
+  "monitors.failedAfter": "後失敗",
   "monitors.phase.dns": "DNS 解析",
   "monitors.phase.connect": "連線",
   "monitors.phase.tls": "TLS 握手",

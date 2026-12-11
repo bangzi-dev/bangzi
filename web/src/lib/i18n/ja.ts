@@ -196,6 +196,7 @@ export const ja: Record<TranslationKey, string> = {
   "monitors.lastCheckedAt": "最終チェック",
   "monitors.responseTimes": "応答時間",
   "monitors.total": "合計",
+  "monitors.failedAfter": "で失敗",
   "monitors.phase.dns": "名前解決",
   "monitors.phase.connect": "接続",
   "monitors.phase.tls": "TLS ハンドシェイク",

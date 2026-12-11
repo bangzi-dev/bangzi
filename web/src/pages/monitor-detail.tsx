@@ -1,5 +1,5 @@
 import { ChevronRight, MoreHorizontal, Pause, Pencil, Play, Send, ShieldAlert } from "lucide-react";
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { Area, ComposedChart, CartesianGrid, ReferenceArea, Scatter, XAxis, YAxis } from "recharts";
 import { useMemo, useRef, useState } from "react";
 import { MonitorForm } from "@/components/monitor-form";
 import { Panel } from "@/components/panel";
@@ -33,7 +33,16 @@ import {
   formatTime,
 } from "@/lib/format";
 import { RouteLink } from "@/components/route-link";
-import { aggregateStatus, upForSeconds } from "@/lib/status";
+import {
+  aggregateStatus,
+  failureSegments,
+  incidentSegments,
+  latencyDomainMax,
+  toResponsePoints,
+  upForSeconds,
+  type IncidentSegment,
+  type ResponsePoint,
+} from "@/lib/status";
 import { monitorKindLabel } from "@/lib/kind-label";
 import { KindIcon } from "@/components/kind-icon";
 import type { AvailabilityRow, CheckPhases, TimeRange } from "@/lib/types";
@@ -62,8 +71,6 @@ const RANGE_LABELS: Record<TimeRange, "hour" | "day" | "week" | "month"> = {
 };
 const RANGE_KEYS: TimeRange[] = ["1h", "24h", "7d", "30d"];
 
-type ResponsePoint = { at: number; ok: boolean; latencyMs: number; probeId: string; phases?: CheckPhases };
-
 const PHASES: ReadonlyArray<{
   key: keyof CheckPhases;
   label: "monitors.phase.dns" | "monitors.phase.connect" | "monitors.phase.tls" | "monitors.phase.transfer";
@@ -86,11 +93,19 @@ function ResponseTooltip({
   const point = payload?.[0]?.payload;
   if (!active || !point) return null;
   const rows = PHASES.filter((phase) => point.phases?.[phase.key] !== undefined);
+  const latency = point.ok ? point.latencyMs : point.failLatencyMs;
   return (
     <div className="min-w-52 rounded-lg bg-popover p-3 text-xs shadow-md ring-1 ring-foreground/10">
       <p className="text-muted-foreground">{formatDateTime(new Date(point.at).toISOString(), locale)}</p>
-      <p className="num mt-1 text-lg font-semibold">{formatLatency(point.latencyMs)}</p>
-      <p className="text-muted-foreground">{t("monitors.total")}</p>
+      <p className="mt-1 flex items-center gap-1.5 font-medium">
+        <span className="size-2 rounded-full" style={{ backgroundColor: point.ok ? "var(--up)" : "var(--down)" }} />
+        {point.ok ? t("status.up") : t("status.down")}
+        {point.statusCode ? <span className="num text-muted-foreground">HTTP {point.statusCode}</span> : null}
+        {point.probeLabel ? <span className="text-muted-foreground">{point.probeLabel}</span> : null}
+      </p>
+      <p className="num mt-1 text-lg font-semibold">{formatLatency(latency ?? undefined)}</p>
+      <p className="text-muted-foreground">{point.ok ? t("monitors.total") : t("monitors.failedAfter")}</p>
+      {point.message ? <p className="mt-1 break-words text-muted-foreground">{point.message}</p> : null}
       {rows.length > 0 ? (
         <dl className="mt-2 space-y-1">
           {rows.map((phase) => (
@@ -161,10 +176,11 @@ export function MonitorDetailPage({ id }: { id: number }) {
   const monitor = monitorQuery.data;
   const card = dashboard.data?.monitors.find((item) => item.id === id);
   const probes = probesQuery.data ?? [];
-  const status = aggregateStatus(card?.states ?? [], card?.uptime24h);
   const states = card?.states ?? [];
+  const probeIds = card?.probeIds ?? monitor?.probeIds ?? [];
+  const status = aggregateStatus(states, probeIds, card?.probePolicy ?? monitor?.probePolicy);
   const now = Date.now();
-  const upForSec = upForSeconds(states, status, now);
+  const upForSec = upForSeconds(states, probeIds, now);
   const lastCheckAt = states.reduce<string | undefined>(
     (latest, state) => (state.lastCheckAt && (!latest || state.lastCheckAt > latest) ? state.lastCheckAt : latest),
     undefined,
@@ -179,21 +195,20 @@ export function MonitorDetailPage({ id }: { id: number }) {
     });
   }, [monitor, states, probes]);
 
-  const points = useMemo<ResponsePoint[]>(
-    () =>
-      (results.data ?? [])
-        .filter((result) => result.latencyMs !== undefined)
-        .map((result) => ({
-          at: Date.parse(result.at),
-          ok: result.ok,
-          latencyMs: result.latencyMs as number,
-          probeId: result.probeId,
-          phases: result.phases,
-        }))
-        .filter((point) => !Number.isNaN(point.at))
-        .sort((a, b) => a.at - b.at),
-    [results.data],
-  );
+  const points = useMemo<ResponsePoint[]>(() => {
+    const labels = new Map(probeOptions.map((option) => [option.value, option.label]));
+    return toResponsePoints(results.data ?? [], labels);
+  }, [results.data, probeOptions]);
+
+  // Vertical bands over failed stretches, drawn from the points themselves
+  // so sub-threshold failures shade too, not only recorded incidents.
+  const segments = useMemo<IncidentSegment[]>(() => failureSegments(points), [points]);
+  const incidentCount = useMemo(() => {
+    if (points.length === 0) return 0;
+    return incidentSegments(incidents.data ?? [], points[0].at, points[points.length - 1].at, selectedProbe).length;
+  }, [incidents.data, points, selectedProbe]);
+  const okCount = points.filter((point) => point.ok).length;
+  const yMax = latencyDomainMax(points);
 
   const chartConfig: ChartConfig = { latencyMs: { label: t("monitors.latency"), color: "var(--chart-latency)" } };
 
@@ -377,6 +392,22 @@ export function MonitorDetailPage({ id }: { id: number }) {
                 </Tabs>
               </div>
 
+              {points.length > 0 ? (
+                <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2 rounded-full" style={{ backgroundColor: "var(--up)" }} />
+                    {t("status.up")} <span className="num">{okCount}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2 rounded-full" style={{ backgroundColor: "var(--down)" }} />
+                    {t("status.down")} <span className="num">{points.length - okCount}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    {t("monitors.incidents")} <span className="num">{incidentCount}</span>
+                  </span>
+                </p>
+              ) : null}
+
               {results.error ? <ErrorBlock error={results.error} onRetry={() => void results.refetch()} /> : null}
 
               {results.isPending ? (
@@ -387,7 +418,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
                 />
               ) : (
                 <ChartContainer config={chartConfig} className="aspect-auto h-[250px] w-full">
-                  <AreaChart data={points} margin={{ left: 12, right: 12 }}>
+                  <ComposedChart data={points} margin={{ left: 12, right: 12 }}>
                     <defs>
                       <linearGradient id="fillLatency" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor="var(--color-latencyMs)" stopOpacity={0.8} />
@@ -397,10 +428,13 @@ export function MonitorDetailPage({ id }: { id: number }) {
                     <CartesianGrid vertical={false} />
                     <XAxis
                       dataKey="at"
+                      type="number"
+                      scale="time"
+                      domain={["dataMin", "dataMax"]}
+                      tickCount={7}
                       tickLine={false}
                       axisLine={false}
                       tickMargin={8}
-                      minTickGap={32}
                       tickFormatter={(value: number) =>
                         range === "7d" || range === "30d"
                           ? new Date(value).toLocaleDateString(locale, { month: "short", day: "numeric" })
@@ -408,21 +442,44 @@ export function MonitorDetailPage({ id }: { id: number }) {
                       }
                     />
                     <YAxis
+                      yAxisId="latency"
                       width={44}
+                      domain={[0, yMax ?? 1000]}
                       tickLine={false}
                       axisLine={false}
                       tickMargin={4}
                       tickFormatter={(value: number) => formatLatency(value)}
                     />
+                    {/* The failure bands mount on this hidden axis: the latency
+                        axis has no scale in an all-failure window, which silently
+                        drops ReferenceAreas bound to it. */}
+                    <YAxis yAxisId="fail" orientation="right" hide type="number" domain={[0, 1.2]} />
                     <ChartTooltip cursor={false} content={<ResponseTooltip />} />
+                    {segments.map((segment, index) => (
+                      <ReferenceArea
+                        key={index}
+                        yAxisId="fail"
+                        ifOverflow="hidden"
+                        x1={segment.start}
+                        x2={segment.end}
+                        fill="var(--down)"
+                        fillOpacity={0.14}
+                      />
+                    ))}
                     <Area
+                      yAxisId="latency"
                       dataKey="latencyMs"
                       type="monotone"
+                      connectNulls={false}
                       fill="url(#fillLatency)"
                       stroke="var(--color-latencyMs)"
                       isAnimationActive={false}
                     />
-                  </AreaChart>
+                    {/* Invisible anchor series: without a graphical child the
+                        hidden fail axis has no scale in an all-failure window,
+                        and the bands bound to it silently vanish. */}
+                    <Scatter yAxisId="fail" dataKey="markerY" shape={() => <g />} isAnimationActive={false} />
+                  </ComposedChart>
                 </ChartContainer>
               )}
             </CardContent>
