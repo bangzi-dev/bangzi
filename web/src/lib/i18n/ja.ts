@@ -307,6 +307,7 @@ export const ja: Record<TranslationKey, string> = {
   "plugins.rollbackHint": "以前インストールされていたバージョンを再インストールします。",
   "plugins.enable": "有効",
   "plugins.id": "ID",
+  "plugins.name": "名前",
   "plugins.source": "ソース",
   "plugins.marketError.title": "マーケットインデックスを利用できません",
   "plugins.marketError.notConfigured":

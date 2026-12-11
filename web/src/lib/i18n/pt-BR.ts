@@ -305,6 +305,7 @@ export const ptBR: Record<TranslationKey, string> = {
   "plugins.rollbackHint": "Reinstala a versão instalada anteriormente.",
   "plugins.enable": "Ativado",
   "plugins.id": "ID",
+  "plugins.name": "Nome",
   "plugins.source": "Fonte",
   "plugins.marketError.title": "Índice do marketplace indisponível",
   "plugins.marketError.notConfigured":

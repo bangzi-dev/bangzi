@@ -368,6 +368,12 @@ export function PluginsPage() {
   const entryName = (entry: MarketEntry | null) =>
     entry ? (pickLocalized(entry.i18n, locale).name ?? entry.name) : "";
 
+  // The installed list leads with the manifest's readable name (localized
+  // when the plugin carries a translation) and demotes the id to secondary
+  // text, as the pickers do; the id stands in alone only when the manifest
+  // could not be read and left no name behind.
+  const pluginName = (plugin: PluginInfo) => pickLocalized(plugin.i18n, locale).name ?? plugin.name ?? plugin.id;
+
   const refreshAll = () => {
     void installed.refetch();
     void market.refetch();
@@ -477,13 +483,13 @@ export function PluginsPage() {
                           <PluginIcon size="sm" kind={plugin.kind} src={api.pluginIconURL(plugin.id, plugin.version)} />
                           <button
                             type="button"
-                            className="min-w-0 flex-1 cursor-pointer text-left font-mono text-[13px] hover:underline"
+                            className="min-w-0 flex-1 cursor-pointer truncate text-left font-medium hover:underline"
                             onClick={() => {
                               setDetailEntry(null);
                               setDetailId(plugin.id);
                             }}
                           >
-                            {plugin.id}
+                            {pluginName(plugin)}
                           </button>
                           <span className="num shrink-0 font-mono text-xs text-muted-foreground">{plugin.version}</span>
                           <Switch
@@ -493,6 +499,11 @@ export function PluginsPage() {
                             onCheckedChange={(checked) => void toggleEnabled(plugin, checked)}
                           />
                         </div>
+                        {pluginName(plugin) !== plugin.id ? (
+                          <span className="truncate pl-[2.375rem] font-mono text-[11px] text-muted-foreground">
+                            {plugin.id}
+                          </span>
+                        ) : null}
                         <div className="flex items-center gap-2 pl-[2.375rem] text-xs text-muted-foreground">
                           <span className="inline-flex shrink-0 items-center gap-1.5">
                             <PluginKindIcon kind={plugin.kind} />
@@ -536,7 +547,7 @@ export function PluginsPage() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>{t("plugins.id")}</TableHead>
+                        <TableHead>{t("plugins.name")}</TableHead>
                         <TableHead>{t("plugins.kind")}</TableHead>
                         <TableHead>{t("plugins.version")}</TableHead>
                         <TableHead>{t("plugins.source")}</TableHead>
@@ -557,14 +568,19 @@ export function PluginsPage() {
                               />
                               <button
                                 type="button"
-                                className="cursor-pointer font-mono text-xs hover:underline"
+                                className="min-w-0 cursor-pointer truncate text-left font-medium hover:underline"
                                 onClick={() => {
                                   setDetailEntry(null);
                                   setDetailId(plugin.id);
                                 }}
                               >
-                                {plugin.id}
+                                {pluginName(plugin)}
                               </button>
+                              {pluginName(plugin) !== plugin.id ? (
+                                <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                                  {plugin.id}
+                                </span>
+                              ) : null}
                             </div>
                             {plugin.lastError ? (
                               <span className="block max-w-64 truncate text-xs text-down">{plugin.lastError}</span>
@@ -775,7 +791,7 @@ export function PluginsPage() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>{t("plugins.id")}</TableHead>
+                        <TableHead>{t("plugins.name")}</TableHead>
                         <TableHead>{t("plugins.kind")}</TableHead>
                         <TableHead>{t("plugins.author")}</TableHead>
                         <TableHead>{t("plugins.version")}</TableHead>
@@ -929,7 +945,9 @@ export function PluginsPage() {
         open={uninstalling !== null}
         onCancel={() => setUninstalling(null)}
         title={t("plugins.uninstallTitle")}
-        description={t("plugins.uninstallConfirm", { name: uninstalling?.id ?? "" })}
+        description={t("plugins.uninstallConfirm", {
+          name: uninstalling ? pluginName(uninstalling) : "",
+        })}
         confirmLabel={t("action.uninstall")}
         destructive
         busy={busyKey !== null}

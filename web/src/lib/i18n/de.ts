@@ -305,6 +305,7 @@ export const de: Record<TranslationKey, string> = {
   "plugins.rollbackHint": "Installiert die zuvor installierte Version erneut.",
   "plugins.enable": "Aktiviert",
   "plugins.id": "ID",
+  "plugins.name": "Name",
   "plugins.source": "Quelle",
   "plugins.marketError.title": "Marktplatz-Index nicht verfügbar",
   "plugins.marketError.notConfigured":

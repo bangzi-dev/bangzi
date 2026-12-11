@@ -293,6 +293,7 @@ export const zhTW: Record<TranslationKey, string> = {
   "plugins.rollbackHint": "重新安裝上一個已安裝的版本。",
   "plugins.enable": "啟用",
   "plugins.id": "ID",
+  "plugins.name": "名稱",
   "plugins.source": "來源",
   "plugins.marketError.title": "外掛索引不可用",
   "plugins.marketError.notConfigured": "還沒有設定市集索引位址，請先在「設定」中填寫，否則市集無法列出外掛。",

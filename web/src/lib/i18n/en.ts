@@ -302,6 +302,7 @@ export const en = {
   "plugins.rollbackHint": "Reinstall the previously installed version.",
   "plugins.enable": "Enabled",
   "plugins.id": "ID",
+  "plugins.name": "Name",
   "plugins.source": "Source",
   "plugins.marketError.title": "Market index unavailable",
   "plugins.marketError.notConfigured":

@@ -315,6 +315,7 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "plugins.rollbackHint": "Переустанавливает ранее установленную версию.",
   "plugins.enable": "Включено",
   "plugins.id": "ID",
+  "plugins.name": "Название",
   "plugins.source": "Источник",
   "plugins.marketError.title": "Индекс рынка недоступен",
   "plugins.marketError.notConfigured":
