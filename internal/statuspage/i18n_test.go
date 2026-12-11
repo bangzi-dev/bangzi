@@ -40,10 +40,14 @@ func TestNegotiateLanguage(t *testing.T) {
 		{"fr", LanguageFR},
 		{"fr-CA,fr;q=0.9,en;q=0.5", LanguageFR},
 		{"fr;q=0.1,en;q=0.9", LanguageEN},
-		{"es-ES", LanguageEN},
+		{"ko-KR", LanguageEN},
 		{"en;q=0.9,zh-TW;q=0.8", LanguageEN},
 		{"en-US,en;q=0.9", LanguageEN},
 		{"fr-FR,fr;q=0.9", LanguageFR},
+		{"es-ES", LanguageES},
+		{"es", LanguageES},
+		{"es-MX,es;q=0.9,en;q=0.5", LanguageES},
+		{"es;q=0.1,en;q=0.9", LanguageEN},
 		{"zh;q=0.1,en;q=0.9", LanguageEN},
 		{"de;q=0.7,zh;q=0.8", LanguageZH},
 		{"*", LanguageEN},
@@ -73,12 +77,12 @@ func TestResolveLanguage(t *testing.T) {
 }
 
 func TestParseLanguage(t *testing.T) {
-	for _, value := range []string{"auto", "en", "zh", " ZH ", "zh-TW", " ZH-tw ", "ja", " JA ", "pt-BR", " PT-br ", "de", " DE ", "fr", " FR "} {
+	for _, value := range []string{"auto", "en", "zh", " ZH ", "zh-TW", " ZH-tw ", "ja", " JA ", "pt-BR", " PT-br ", "de", " DE ", "fr", " FR ", "es", " ES "} {
 		if _, err := ParseLanguage(value); err != nil {
 			t.Errorf("%q should be accepted: %v", value, err)
 		}
 	}
-	if _, err := ParseLanguage("es"); err == nil {
+	if _, err := ParseLanguage("ko"); err == nil {
 		t.Error("an unavailable language must be rejected")
 	}
 }
@@ -247,6 +251,21 @@ func TestPageLanguageFollowsTheVisitor(t *testing.T) {
 	}
 	if !strings.Contains(body, "すべてのシステムが正常に稼働しています") {
 		t.Errorf("the banner should be Japanese: %s", body[:min(len(body), 1200)])
+	}
+	if strings.Contains(body, "All systems operational") {
+		t.Errorf("no English banner should remain: %s", body[:min(len(body), 1200)])
+	}
+
+	// A Spanish visitor must get the Spanish catalog.
+	body, code = fetchWithLanguage(t, f.handler, "/status/auto", "es-ES,es;q=0.9,en;q=0.5")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if !strings.Contains(body, `lang="es"`) {
+		t.Errorf("the html element should declare es: %s", body[:min(len(body), 400)])
+	}
+	if !strings.Contains(body, "Todos los sistemas están operativos") {
+		t.Errorf("the banner should be Spanish: %s", body[:min(len(body), 1200)])
 	}
 	if strings.Contains(body, "All systems operational") {
 		t.Errorf("no English banner should remain: %s", body[:min(len(body), 1200)])
