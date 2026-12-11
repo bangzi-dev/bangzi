@@ -139,6 +139,13 @@ cd bangzi/web && bun install && cd ..
 make build     # web -> embed -> go build -o bangzi ./cmd/bangzi
 ```
 
+### Behind a reverse proxy
+
+Bangzi has no built-in TLS: terminate HTTPS at a reverse proxy in front of
+it, and set `BANGZI_COOKIE_SECURE=true`. See
+[docs/reverse-proxy.md](docs/reverse-proxy.md) for the requirements any such
+proxy must meet and copy-paste examples for Caddy and nginx.
+
 ### Multiple locations
 
 Every monitor has a `local` result from the host itself. Add a location by
@@ -267,54 +274,15 @@ update.
 ## API tokens
 
 The REST API under `/api/v1` accepts a bearer token as well as the console's
-session cookie, so a deploy script does not have to log in and hold a session:
-
-```sh
-# Create a token in the console (Settings → API tokens) and copy it once.
-curl -H "Authorization: Bearer $BANGZI_TOKEN" https://monitor.example.com/api/v1/monitors
-
-# Or from the API itself, with a session or an existing token:
-curl -X POST -H "Authorization: Bearer $BANGZI_TOKEN" \
-  -d '{"name":"deploy"}' https://monitor.example.com/api/v1/tokens
-```
-
-- `GET /api/v1/tokens` lists tokens without their secrets, `POST` creates one and
-  returns the secret exactly once, `DELETE /api/v1/tokens/{id}` revokes it.
-- Only a SHA-256 of the token is stored. A token is administrator-equivalent: it
-  can read and change everything the console can, so keep it out of browsers.
-- `last_used_at` updates at most once a minute per token.
-- A missing or malformed `Authorization` header is ignored rather than rejected:
-  the request is handled as a browser one, which is what keeps the console
-  working.
+session cookie, so a deploy script does not have to log in and hold a session.
+A token is administrator-equivalent. See [API tokens](docs/api-tokens.md)
+for creating, using, expiring, and revoking tokens.
 
 ## Metrics
 
-Enable **Settings → Prometheus metrics** and scrape `/metrics` with an API token:
-
-```yaml
-# prometheus.yml
-scrape_configs:
-  - job_name: bangzi
-    authorization:
-      credentials: <token from Settings → API tokens>
-    static_configs:
-      - targets: ["monitor.example.com"]
-```
-
-The endpoint is off by default and answers `404` while it is, because its labels
-carry monitor names. With it on, a request without a valid bearer token gets
-`401`.
-
-| Metric | Labels | Meaning |
-|---|---|---|
-| `bangzi_monitor_up` | `monitor`, `kind`, `probe` | 1 up, 0 down; absent until the first check |
-| `bangzi_monitor_uptime_ratio_24h` | `monitor`, `probe` | Availability over the last 24 hours, 0–1 |
-| `bangzi_monitor_last_check_timestamp_seconds` | `monitor`, `probe` | Unix time of the newest check |
-| `bangzi_monitor_last_latency_seconds` | `monitor`, `probe` | Latency of the newest check |
-| `bangzi_incidents_open` | — | Incidents that have not been resolved |
-| `bangzi_monitors_total` | `enabled` | Monitors by whether they are enabled |
-
-`monitor` is the display name, so renaming a monitor starts a new series.
+Enable **Settings → Prometheus metrics** and scrape `/metrics` with an API
+token (the endpoint is off by default). See [Metrics](docs/metrics.md) for
+the scrape configuration and the metric reference.
 
 ## Development
 
@@ -324,83 +292,14 @@ make check              # the fast loop over every check
 make run-bg             # http://127.0.0.1:8080
 ```
 
-### Local development login
-
-Each worktree has its own database. For local work, `make run` / `make run-bg`
-set a fixed development password (`bangzi-dev`) on the `admin` account at every
-start, so `make market-index` and `make market-failures` need no arguments
-against a `make`-started server.
-
-For no password at all, `make run-bg DEV_AUTOLOGIN=1` serves every request as
-the development account: the browser opens straight into the dashboard and
-**Sign out** does nothing.
-
-Both stay on the local network: the host refuses to start with either unless
-`BANGZI_HTTP_ADDR` is a loopback address or this machine's private-LAN address
-(e.g. `192.168.1.10:8080`), and wildcard or public binds are refused. Anyone
-who can reach that address is an administrator — keep it to trusted networks. To
-bind a reachable address without it, use `make run ADDR=0.0.0.0:8080
-DEV_PASSWORD=` and the setup screen stays in charge.
-
-Bare `make` lists the targets and `make -n <target>` shows what one would run.
-
-| Target | Usage |
-| --- | --- |
-| `web` | `make web` builds the SPA into `web/dist`. |
-| `embed` | `make embed` copies `web/dist` into `internal/server/webui/dist`, the directory the Go binary embeds. |
-| `build` | `make build` runs `web` and `embed`, then `go build -o bangzi ./cmd/bangzi`. |
-| `check` | `make check` runs gofmt, `go vet`, the backend tests, and the web typecheck and tests. |
-| `ci` | `make ci` runs what CI runs: `check` with `-race`, `go build ./...`, `build`, then the container smoke test. `make ci IMAGE=0` skips the docker step. |
-| `image` | `make image` builds `bangzi:ci` and repeats CI's healthcheck against it. Needs access to the base image registries. |
-| `run` | `make run ADDR=127.0.0.1:8080 DATA=./data` serves in the foreground; Ctrl-C stops it. |
-| `run-bg` | `make run-bg` serves in the background, records the pid in `.bangzi.pid`, logs to `.bangzi.log`, and fails if nothing answered. `DEV_AUTOLOGIN=1` drops the login screen. |
-| `stop` | `make stop` stops the pid in `.bangzi.pid` only, so it cannot reach another instance. |
-| `stop-all` | `make stop-all` stops every `bangzi serve` on the machine, including other worktrees'. |
-| `market-index` | `make market-index URL=https://example.com/registry.json` logs in and changes the market index URL, leaving the other settings alone. |
-| `market-failures` | `make market-failures URLS="url1 url2"` prints the error envelope for each index URL; the default set covers 404, DNS and a refused port. |
-
-Overridable variables: `ADDR` (`127.0.0.1:8080`), `DATA` (`./data`), `BIN`
-(`bangzi`), `PID`, `LOG`, `COOKIE` (the `.bangzi.*` scratch files), `DEV_PASSWORD`
-(`bangzi-dev`), `DEV_AUTOLOGIN` (`0`), `ADMIN_USER` (`admin`), `ADMIN_PASS` (the
-`DEV_PASSWORD`), `URL`, `URLS`, `IMAGE`, `GO_TEST_FLAGS`.
-
-The frontend build output has to be copied into `internal/server/webui/dist`
-before the Go build so the binary can embed it; `make build` keeps that order
-and the Dockerfile follows it too.
+For local development login, every `make` target, and how the frontend
+build is embedded into the binary, see [Development](docs/development.md).
 
 ## Plugin index format
 
-The market reads a `registry.json`:
-
-```json
-{
-  "version": 2,
-  "updatedAt": "2026-12-10T00:00:00.000Z",
-  "plugins": [
-    {
-      "id": "bark",
-      "npmPackage": "@bangzi-dev/plugin-bark",
-      "version": "1.1.0",
-      "integrity": "sha256:<hex digest of the packed tarball>"
-    }
-  ]
-}
-```
-
-- `version` is the schema version of the file. This host understands up to
-  **2**, and refuses anything newer with a message saying so, because silently
-  ignoring a field it has never been taught is how a schema bump weakens checks
-  on the machines that did not upgrade.
-- `integrity` pins the exact tarball bytes. From schema version 2 every entry
-  must carry it, and an entry without one is refused. Version 1 indexes predate
-  the field, so they still install, but the marketplace marks those plugins
-  **Unverified** and the install result says so.
-
-What this protects: a tampered artifact in transit, in a cache, or at a mirror.
-What it cannot protect: a compromised index, because whoever writes the catalogue
-also writes the hashes. Signing the index is the follow-up; until then, point
-the index URL at a file you control and review the digests. The full threat model
-is in the comment on `internal/plugin/market`.
+The market reads a `registry.json` index (schema version 2) whose entries
+pin tarball integrity. See [Plugin index format](docs/plugin-index.md) for
+the schema and its threat model.
 
 ## Plugin API changes
 
