@@ -46,6 +46,13 @@ Do not add your own caching for `/`, `/index.html`, or `/api/*` in the
 proxy. If a CDN sits in front, cache `/assets/*` only, and respect the
 headers above.
 
+In particular, the hashed files under `/assets/` need no proxy `header`
+rules: the app has sent their `immutable` header itself since v0.0.4.
+Proxy header directives (Caddy's `header`, nginx's `add_header`) append
+to the app's headers rather than replacing them, so setting
+`Cache-Control` at the proxy leaves a duplicated header line. Let the
+app's headers be the only ones.
+
 ### DNS before TLS
 
 ACME proxies such as Caddy can only obtain a certificate once the public
@@ -93,10 +100,14 @@ the proxy at `127.0.0.1:8080`.
 
 Caddy sets `X-Forwarded-For` and `X-Forwarded-Proto`, streams SSE without
 buffering, and obtains certificates automatically once DNS resolves, so the
-default `reverse_proxy` is all you need:
+default `reverse_proxy` covers those. Add `encode` for the responses the
+app does not compress itself (status pages, API JSON); the app already
+gzips its static assets, and Caddy will not compress those a second time:
 
 ```caddy
 monitor.example.com {
+	encode gzip zstd
+
 	reverse_proxy bangzi:8080
 }
 ```
