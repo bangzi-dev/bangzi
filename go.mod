@@ -1,6 +1,6 @@
 module github.com/bangzi-dev/bangzi
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/Masterminds/semver/v3 v3.5.0
@@ -11,7 +11,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/yuin/goldmark v1.8.7
 	golang.org/x/crypto v0.60.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	modernc.org/sqlite v1.64.0
 )
 
