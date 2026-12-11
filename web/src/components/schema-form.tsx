@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Switch } from "./ui/switch";
 import { Textarea } from "./ui/textarea";
 import { DANGER_ACTION } from "@/lib/styles";
+import { DurationField } from "./duration-field";
 
 const ERROR_KEYS: Record<FieldError, TranslationKey> = {
   required: "form.required",
@@ -230,6 +231,20 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
           <FieldDescription>{description ?? t("form.jsonHint")}</FieldDescription>
         ) : null}
       </Field>
+    );
+  }
+
+  if (field.duration) {
+    return (
+      <DurationField
+        id={id}
+        label={label}
+        required={showRequired}
+        value={value === undefined || value === null ? "" : String(value)}
+        invalid={error}
+        description={description}
+        onChange={(seconds) => onChange(field.path, seconds)}
+      />
     );
   }
 

@@ -20,6 +20,8 @@ export type FormField = {
   itemType?: FieldType;
   itemPlaceholder?: string;
   fields?: FormField[];
+  /** A numeric field declared with `format: "duration"`: edited as amount+unit, stored as seconds. */
+  duration?: boolean;
 };
 
 export type FormValues = Record<string, unknown>;
@@ -112,6 +114,7 @@ function toField(name: string, path: string, raw: unknown, required: boolean, se
     if (placeholder !== undefined) field.placeholder = placeholder;
   }
   if (typeof schema.description === "string" && schema.description.length > 0) field.description = schema.description;
+  if (schema.format === "duration" && (field.type === "integer" || field.type === "number")) field.duration = true;
   if (Array.isArray(schema.enum)) {
     const options = schema.enum.filter(
       (value): value is string | number => typeof value === "string" || typeof value === "number",

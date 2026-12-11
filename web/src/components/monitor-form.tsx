@@ -7,6 +7,7 @@ import {
   FieldContent,
 } from "@/components/ui/field";
 import { SchemaForm } from "@/components/schema-form";
+import { DurationField } from "@/components/duration-field";
 import { CheckList } from "@/components/check-list";
 import { DiscardChangesDialog, useDirtyForm } from "@/components/dirty-close-dialog";
 import { usePluginConfigForm } from "@/lib/use-plugin-config-form";
@@ -34,6 +35,7 @@ import { usePluginQuery, usePluginsQuery } from "@/lib/queries/plugins";
 import { useProbesQuery } from "@/lib/queries/settings";
 import { useI18n } from "@/lib/use-i18n";
 import { parseBoundedInteger } from "@/lib/form-validation";
+import { formatDuration } from "@/lib/format";
 import { MONITOR_KINDS, NO_PLUGIN, monitorKindLabel } from "@/lib/kind-label";
 import { errorMessage, parseTags, toggleValue } from "@/lib/utils";
 import { toast } from "sonner";
@@ -43,13 +45,23 @@ function quorumOf(policy: string | undefined): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+// Duration bounds mirror the server (internal/server/api_monitors.go) so the
+// form rejects the same values the API would, and can say the allowed range
+// on the field instead of failing only after a round-trip.
+const INTERVAL_MIN_SEC = 10;
+const INTERVAL_MAX_SEC = 86400;
+const TIMEOUT_MIN_SEC = 1;
+const TIMEOUT_MAX_SEC = 300;
+const RETRY_INTERVAL_MIN_SEC = 5;
+const REMIND_MAX_MIN = 10080;
+
 function NumberField({
   id,
   label,
   value,
   min,
   onChange,
-  invalid,
+  errorText,
   description,
   className,
 }: {
@@ -58,13 +70,12 @@ function NumberField({
   value: string;
   min: number;
   onChange: (value: string) => void;
-  invalid?: boolean;
+  errorText?: string;
   description?: string;
   className?: string;
 }) {
-  const { t } = useI18n();
   return (
-    <Field data-invalid={invalid || undefined} className={className}>
+    <Field data-invalid={errorText || undefined} className={className}>
       <FieldLabel htmlFor={id} required>
         {label}
       </FieldLabel>
@@ -74,12 +85,12 @@ function NumberField({
         inputMode="numeric"
         min={min}
         value={value}
-        aria-invalid={invalid || undefined}
+        aria-invalid={errorText ? true : undefined}
         onChange={(event) => onChange(event.target.value)}
         required
       />
-      {invalid ? (
-        <FieldErrorMessage>{t("monitors.invalidNumber")}</FieldErrorMessage>
+      {errorText ? (
+        <FieldErrorMessage>{errorText}</FieldErrorMessage>
       ) : description ? (
         <FieldDescription>{description}</FieldDescription>
       ) : null}
@@ -119,7 +130,7 @@ export function MonitorForm({
   const [enabled, setEnabled] = useState(monitor?.enabled ?? true);
   const [error, setError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [numericErrors, setNumericErrors] = useState<Record<string, boolean>>({});
+  const [numericErrors, setNumericErrors] = useState<Record<string, string>>({});
   const [pluginInvalid, setPluginInvalid] = useState(false);
 
   const channelsQuery = useChannelsQuery();
@@ -180,6 +191,18 @@ export function MonitorForm({
           ? t("monitors.targetPlaceholder.push")
           : t("monitors.targetPlaceholder.host");
 
+  const rangeDescription = (minSec: number, maxSec: number) =>
+    t("monitors.durationRange", { min: formatDuration(minSec, locale), max: formatDuration(maxSec, locale) });
+  const intervalTotal = parseBoundedInteger(intervalSec, 1, INTERVAL_MAX_SEC);
+  const timeoutTotal = parseBoundedInteger(timeoutSec, 1, TIMEOUT_MAX_SEC);
+  const timeoutWarning =
+    intervalTotal !== null && timeoutTotal !== null && timeoutTotal >= intervalTotal
+      ? t("monitors.timeoutExceedsInterval")
+      : undefined;
+  const remindAmount = Number(remindAfterMin);
+  const remindSecondsValue =
+    Number.isFinite(remindAmount) && remindAfterMin.trim() !== "" ? String(remindAmount * 60) : "";
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (kind === "plugin" && pluginId === NO_PLUGIN) {
@@ -188,21 +211,39 @@ export function MonitorForm({
     }
     if (!pluginForm.validate()) return;
 
+    // Bounds mirror the server so an out-of-range value is caught here, on
+    // its own field, instead of failing after a round-trip.
+    const rangeError = (minSec: number, maxSec: number) =>
+      t("monitors.invalidDuration", {
+        min: formatDuration(minSec, locale),
+        max: formatDuration(maxSec, locale),
+      });
+    const intervalParsed = parseBoundedInteger(intervalSec, INTERVAL_MIN_SEC, INTERVAL_MAX_SEC);
+    const timeoutParsed = parseBoundedInteger(timeoutSec, TIMEOUT_MIN_SEC, TIMEOUT_MAX_SEC);
+    const retriesParsed = parseBoundedInteger(retries, 0, 20);
+    const retryParsed = parseBoundedInteger(retryIntervalSec, RETRY_INTERVAL_MIN_SEC);
+    const remindParsed = parseBoundedInteger(remindAfterMin, 0, REMIND_MAX_MIN);
+    const quorumParsed = policy === "quorum" ? parseBoundedInteger(quorum, 2) : 2;
+    const fieldErrors: Record<string, string> = {};
+    if (intervalParsed === null) fieldErrors.intervalSec = rangeError(INTERVAL_MIN_SEC, INTERVAL_MAX_SEC);
+    if (timeoutParsed === null) fieldErrors.timeoutSec = rangeError(TIMEOUT_MIN_SEC, TIMEOUT_MAX_SEC);
+    if (retriesParsed === null) fieldErrors.retries = t("monitors.invalidNumber");
+    if (retryParsed === null) fieldErrors.retryIntervalSec = rangeError(RETRY_INTERVAL_MIN_SEC, INTERVAL_MAX_SEC);
+    else if (intervalParsed !== null && retryParsed > intervalParsed)
+      fieldErrors.retryIntervalSec = t("monitors.retryIntervalExceedsInterval");
+    if (remindParsed === null) fieldErrors.remindAfterMin = rangeError(0, REMIND_MAX_MIN * 60);
+    if (quorumParsed === null) fieldErrors.quorum = t("monitors.invalidNumber");
+    setNumericErrors(fieldErrors);
+    if (Object.keys(fieldErrors).length > 0) return;
+
     const parsedNumbers = {
-      intervalSec: parseBoundedInteger(intervalSec, 1),
-      timeoutSec: parseBoundedInteger(timeoutSec, 1),
-      retries: parseBoundedInteger(retries, 0),
-      retryIntervalSec: parseBoundedInteger(retryIntervalSec, 1),
-      remindAfterMin: parseBoundedInteger(remindAfterMin, 0),
-      quorum: policy === "quorum" ? parseBoundedInteger(quorum, 2) : 2,
+      intervalSec: intervalParsed as number,
+      timeoutSec: timeoutParsed as number,
+      retries: retriesParsed as number,
+      retryIntervalSec: retryParsed as number,
+      remindAfterMin: remindParsed as number,
+      quorum: quorumParsed as number,
     };
-    const invalid = Object.fromEntries(
-      Object.entries(parsedNumbers)
-        .filter(([, value]) => value === null)
-        .map(([key]) => [key, true]),
-    );
-    setNumericErrors(invalid);
-    if (Object.keys(invalid).length > 0) return;
 
     setSubmitting(true);
     setError(null);
@@ -245,13 +286,13 @@ export function MonitorForm({
           if (!next) requestClose();
         }}
       >
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{monitor ? t("monitors.edit") : t("monitors.new")}</DialogTitle>
             <DialogDescription>{t("monitors.subtitle")}</DialogDescription>
           </DialogHeader>
-          <form className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]" onSubmit={submit}>
-            <div className="flex flex-col gap-3">
+          <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
+            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-6 pr-1">
               {error ? <ErrorBlock error={errorMessage(error, () => t("state.networkError"))} /> : null}
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field>
@@ -320,20 +361,24 @@ export function MonitorForm({
               </Field>
 
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                <NumberField
+                <DurationField
                   id="monitor-interval"
                   label={t("monitors.interval")}
                   value={intervalSec}
-                  min={1}
                   invalid={numericErrors.intervalSec}
+                  description={rangeDescription(INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)}
+                  presets={[30, 60, 300, 600, 1800, 3600, 21600, 43200, 86400].map((seconds) => ({ seconds }))}
                   onChange={setIntervalSec}
                 />
-                <NumberField
+                <DurationField
                   id="monitor-timeout"
                   label={t("monitors.timeout")}
                   value={timeoutSec}
-                  min={1}
+                  units={["second", "minute"]}
                   invalid={numericErrors.timeoutSec}
+                  warning={timeoutWarning}
+                  description={rangeDescription(TIMEOUT_MIN_SEC, TIMEOUT_MAX_SEC)}
+                  presets={[5, 10, 30, 60, 120, 300].map((seconds) => ({ seconds }))}
                   onChange={setTimeoutSec}
                 />
                 <NumberField
@@ -341,26 +386,36 @@ export function MonitorForm({
                   label={t("monitors.retries")}
                   value={retries}
                   min={0}
-                  invalid={numericErrors.retries}
+                  errorText={numericErrors.retries}
                   onChange={setRetries}
                 />
-                <NumberField
+                <DurationField
                   id="monitor-retry-interval"
                   label={t("monitors.retryInterval")}
                   value={retryIntervalSec}
-                  min={1}
                   invalid={numericErrors.retryIntervalSec}
+                  description={rangeDescription(RETRY_INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)}
+                  presets={[10, 30, 60, 300, 600, 1800]
+                    .filter((seconds) => seconds <= (intervalTotal ?? INTERVAL_MAX_SEC))
+                    .map((seconds) => ({ seconds }))}
                   onChange={setRetryIntervalSec}
                 />
-                <NumberField
+                <DurationField
                   id="monitor-remind"
                   label={t("monitors.remindAfter")}
-                  value={remindAfterMin}
-                  min={0}
+                  value={remindSecondsValue}
+                  units={["minute", "hour", "day"]}
                   invalid={numericErrors.remindAfterMin}
                   description={t("monitors.remindAfterHint")}
+                  presets={[
+                    { seconds: 0, label: t("monitors.remindPresetNone") },
+                    { seconds: 1800 },
+                    { seconds: 3600 },
+                    { seconds: 21600 },
+                    { seconds: 86400 },
+                  ]}
                   className="col-span-2 sm:col-span-1"
-                  onChange={setRemindAfterMin}
+                  onChange={(seconds) => setRemindAfterMin(seconds === "" ? "" : String(Number(seconds) / 60))}
                 />
                 <Field className="col-span-2 sm:col-span-1">
                   <FieldLabel htmlFor="monitor-policy">{t("monitors.probePolicy")}</FieldLabel>
@@ -384,7 +439,7 @@ export function MonitorForm({
                         inputMode="numeric"
                         min={2}
                         placeholder="2"
-                        aria-invalid={numericErrors.quorum || undefined}
+                        aria-invalid={numericErrors.quorum ? true : undefined}
                         value={quorum}
                         onChange={(event) => setQuorum(event.target.value)}
                       />

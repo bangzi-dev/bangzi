@@ -164,13 +164,13 @@ export function ChannelForm({
           if (!next) requestClose();
         }}
       >
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>{channel ? t("channels.edit") : t("channels.new")}</DialogTitle>
             <DialogDescription>{t("channels.subtitle")}</DialogDescription>
           </DialogHeader>
-          <form className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]" onSubmit={submit}>
-            <div className="flex flex-col gap-3">
+          <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
+            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-6 pr-1">
               {error ? <ErrorBlock error={errorMessage(error, () => t("state.networkError"))} /> : null}
 
               <div className="grid gap-3 sm:grid-cols-2">

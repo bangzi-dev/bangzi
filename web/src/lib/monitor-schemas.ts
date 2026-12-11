@@ -83,7 +83,13 @@ export function monitorConfigSchema(kind: MonitorKind, t: Translate): JsonSchema
       return {
         type: "object",
         properties: {
-          graceSec: { type: "integer", default: 300, examples: [300], title: t("monitors.graceSec") },
+          graceSec: {
+            type: "integer",
+            format: "duration",
+            default: 300,
+            examples: [300],
+            title: t("monitors.graceSec"),
+          },
         },
       };
     case "plugin":
