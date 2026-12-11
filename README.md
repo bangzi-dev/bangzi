@@ -183,6 +183,72 @@ the web UI and stored in SQLite.
 | `BANGZI_DEV_USER` | `admin` | Account `BANGZI_DEV_PASSWORD` applies to |
 | `BANGZI_DEV_AUTOLOGIN` | `false` | Serve every request as the development account; loopback or private-LAN listener only |
 
+### Upgrading
+
+An upgrade replaces the image or binary and restarts the server; the data
+directory is not touched, and any SQLite migration the new release carries is
+applied automatically on its first start — there is no migration step to run
+by hand. The [release notes](https://github.com/bangzi-dev/bangzi/releases)
+say whether a release adds a migration and name the previous tag; this
+section is the stable procedure those notes refer back to.
+
+Before upgrading, note the current version (`bangzi version`, or
+`GET /api/v1/version` as described under [Version](#version)) and back up
+the data directory with the server stopped. A stopped copy is the simplest
+rollback point, and unlike a backup archive downloaded from the UI it
+includes `secret.key` — an archive restored without the same key comes back
+with its plugin secrets `unreadable` (see [Secrets](#secrets)). Keep the
+previous binary or image until the new version checks out.
+
+With Docker Compose, pull and recreate:
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+The repo's compose file pins `latest`, so that pair is all it takes; if yours
+pins a specific tag, change the image tag to the release you want first.
+
+With a single container, pull the new tag and recreate the container with
+the same command you first ran it with, only the tag changed:
+
+```sh
+docker pull ghcr.io/bangzi-dev/bangzi:vX.Y.Z
+docker rm -f bangzi
+docker run -d --restart=unless-stopped --name bangzi -p 8080:8080 \
+  -v ./data:/data ghcr.io/bangzi-dev/bangzi:vX.Y.Z
+```
+
+Repeat any other flags your original `docker run` carried (for example a
+loopback-only `-p 127.0.0.1:8080:8080`). On Docker Hub the same tags live
+under `docker.io/bangzidev/bangzi`.
+
+Without Docker, stop the server, set the previous `bangzi` file aside, unpack
+the new release archive in its place, and start it again with the same
+`BANGZI_DATA_DIR` — through your service manager, if that is how it is
+running. Either way, confirm the new version is the one answering:
+
+```sh
+curl -s http://localhost:8080/api/v1/version
+```
+
+Upgrade the server before the probes. The server accepts the previous probe
+protocol generation, so registered probes keep reporting while you roll the
+new `bangzi-probe` — from the same release archive, or the `bangzi-probe`
+image — out to each location. The exception is a probe whose handshake is
+answered `426 Upgrade Required`: that probe must be upgraded before the
+server will serve it again.
+
+**Rolling back.** A container deployment goes back by restarting with the
+previous tag, which the release notes name; a binary deployment by putting
+the previous `bangzi` (and `bangzi-probe`) files back and restarting. One
+condition decides whether the data directory can stay as it is: if the
+release you are leaving carries a SQLite migration, an older binary opening
+the migrated database is not verified to work, so restore the pre-upgrade
+backup first and start the old version against that. With no new migration,
+the old version can keep using the same data directory.
+
 ## Plugins
 
 Official plugins live in [bangzi-dev/plugins](https://github.com/bangzi-dev/plugins):
@@ -265,7 +331,10 @@ fails the request. With the switch off, no outbound request is made.
 
 When the check is on and a newer release exists, the version badge turns amber
 and its panel lists the release, links the notes and offers the upgrade command
-(`docker pull ghcr.io/bangzi-dev/bangzi:vX.Y.Z`) with a copy button. It is a
+(`docker pull ghcr.io/bangzi-dev/bangzi:vX.Y.Z`) with a copy button. That
+command is only the middle step, and only for a container deployment: what to
+do after pulling — recreating the container, restarting a binary, rolling
+probes — is spelled out under [Upgrading](#upgrading). It is a
 notice, never a self-updater: nothing here replaces the running binary.
 
 Source builds (`version == dev`) and builds that are already current report no

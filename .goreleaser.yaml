@@ -175,6 +175,10 @@ release:
   # conditional rather than annotated.
   header: |
     ## Upgrading
+
+    The full upgrade and rollback procedure for every install shape is in
+    the README's [Upgrading](https://github.com/bangzi-dev/bangzi#upgrading)
+    section; the rollback for this release follows.
     {{ if .Env.PREVIOUS_TAG }}
     Roll back by pinning the previous tag, `{{ .Env.PREVIOUS_TAG }}`, which is always left in place:
 

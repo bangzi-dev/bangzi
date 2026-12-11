@@ -9,10 +9,12 @@ on:
     paths-ignore:
       - "**.md"
       - LICENSE
-  # Manual runs produce the Backend/Frontend/Workflow lint checks on demand.
-  # A docs-only PR is paths-ignored above and would otherwise report no
-  # checks at all, which the protect-main ruleset rejects; dispatching this
-  # workflow on the PR branch runs them against the same commit.
+  # Manual runs produce the Backend/Frontend/Workflow lint jobs on the
+  # branch commit, but GitHub does not attach workflow_dispatch check runs
+  # to a pull request, so they do not satisfy protect-main there: a PR
+  # whose diff is all prose reports no required checks at all and cannot
+  # merge until its diff includes a non-prose change. Dispatch is still
+  # the way to prove a docs-only branch is green before merging it.
   workflow_dispatch:
   # A CVE published on a Tuesday is still unfixed until someone looks, and no
   # pull request is required to make one appear. The Monday run is the one that
