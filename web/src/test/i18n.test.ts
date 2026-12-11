@@ -8,6 +8,7 @@ test("looks a key up in the requested language", () => {
   expect(translate("ja", "nav.monitors")).toBe("監視項目");
   expect(translate("pt-BR", "nav.monitors")).toBe("Monitores");
   expect(translate("de", "nav.monitors")).toBe("Monitore");
+  expect(translate("fr", "nav.monitors")).toBe("Moniteurs");
 });
 
 // Taiwan vocabulary is not just the Traditional characters: a mechanically
@@ -34,7 +35,7 @@ test("substitutes named parameters and leaves unknown ones alone", () => {
   expect(translate("en", "monitors.deleteConfirm", {})).toContain("{name}");
 });
 
-test("every key resolves to a non-empty string in all six languages", () => {
+test("every key resolves to a non-empty string in all seven languages", () => {
   for (const key of TRANSLATION_KEYS) {
     expect(translate("en", key).length).toBeGreaterThan(0);
     expect(translate("zh", key).length).toBeGreaterThan(0);
@@ -42,6 +43,7 @@ test("every key resolves to a non-empty string in all six languages", () => {
     expect(translate("ja", key).length).toBeGreaterThan(0);
     expect(translate("pt-BR", key).length).toBeGreaterThan(0);
     expect(translate("de", key).length).toBeGreaterThan(0);
+    expect(translate("fr", key).length).toBeGreaterThan(0);
   }
 });
 
@@ -61,6 +63,7 @@ test("placeholders match across languages", () => {
     expect(placeholders(translate("ja", key))).toBe(expected);
     expect(placeholders(translate("pt-BR", key))).toBe(expected);
     expect(placeholders(translate("de", key))).toBe(expected);
+    expect(placeholders(translate("fr", key))).toBe(expected);
   }
 });
 
@@ -78,7 +81,7 @@ test("detects Traditional Chinese separately from Simplified", () => {
   expect(detectLanguage(["zh-HK", "zh-CN"])).toBe("zh-TW");
   expect(detectLanguage(["zh-MO"])).toBe("zh-TW");
   expect(detectLanguage(["zh-Hant-TW"])).toBe("zh-TW");
-  expect(detectLanguage(["fr-FR", "zh-TW"])).toBe("zh-TW");
+  expect(detectLanguage(["es-ES", "zh-TW"])).toBe("zh-TW");
   expect(detectLanguage(["en-US", "zh-TW"])).toBe("en");
 });
 
@@ -87,7 +90,7 @@ test("detects Traditional Chinese separately from Simplified", () => {
 test("detects Japanese from a language list", () => {
   expect(detectLanguage(["ja-JP"])).toBe("ja");
   expect(detectLanguage(["ja"])).toBe("ja");
-  expect(detectLanguage(["fr-FR", "ja-JP"])).toBe("ja");
+  expect(detectLanguage(["es-ES", "ja-JP"])).toBe("ja");
   expect(detectLanguage(["en-US", "ja-JP"])).toBe("en");
 });
 
@@ -99,7 +102,7 @@ test("detects Brazilian Portuguese, never European as Brazilian", () => {
   expect(detectLanguage(["pt"])).toBe("pt-BR");
   expect(detectLanguage(["pt-PT"])).toBe("en");
   expect(detectLanguage(["pt-AO", "en-US"])).toBe("en");
-  expect(detectLanguage(["fr-FR", "pt-BR"])).toBe("pt-BR");
+  expect(detectLanguage(["es-ES", "pt-BR"])).toBe("pt-BR");
   expect(detectLanguage(["en-US", "pt-BR"])).toBe("en");
 });
 
@@ -110,6 +113,17 @@ test("detects German from a language list", () => {
   expect(detectLanguage(["de"])).toBe("de");
   expect(detectLanguage(["de-AT"])).toBe("de");
   expect(detectLanguage(["de-CH"])).toBe("de");
-  expect(detectLanguage(["fr-FR", "de-DE"])).toBe("de");
+  expect(detectLanguage(["es-ES", "de-DE"])).toBe("de");
   expect(detectLanguage(["en-US", "de-DE"])).toBe("en");
+});
+
+// French: bare fr and regional tags (fr-FR, fr-CA, fr-BE) land on the French
+// dictionary; first supported language wins as usual.
+test("detects French from a language list", () => {
+  expect(detectLanguage(["fr-FR"])).toBe("fr");
+  expect(detectLanguage(["fr"])).toBe("fr");
+  expect(detectLanguage(["fr-CA"])).toBe("fr");
+  expect(detectLanguage(["fr-BE"])).toBe("fr");
+  expect(detectLanguage(["de-DE", "fr-FR"])).toBe("de");
+  expect(detectLanguage(["en-US", "fr-FR"])).toBe("en");
 });
