@@ -24,7 +24,7 @@ export function MarketError({
       ? failure.attempts.map(
           (attempt) => `${attempt.reason}${attempt.status ? ` ${attempt.status}` : ""} · ${attempt.url}`,
         )
-      : [errorMessage(error)];
+      : [errorMessage(error, () => t("state.networkError"))];
 
   return (
     <div

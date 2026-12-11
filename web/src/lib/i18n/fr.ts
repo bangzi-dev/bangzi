@@ -42,6 +42,7 @@ export const fr: Record<TranslationKey, string> = {
   "state.loading": "Chargement…",
   "state.empty": "Rien ici pour l’instant",
   "state.error": "Quelque chose s’est mal passé",
+  "state.networkError": "Erreur réseau — vérifiez votre connexion et réessayez",
   "state.saved": "Enregistré",
   "state.deleted": "Supprimé",
   "state.unknown": "Inconnu",

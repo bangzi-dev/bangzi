@@ -42,6 +42,7 @@ export const de: Record<TranslationKey, string> = {
   "state.loading": "Laden…",
   "state.empty": "Noch nichts hier",
   "state.error": "Etwas ist schiefgelaufen",
+  "state.networkError": "Netzwerkfehler — prüfen Sie Ihre Verbindung und versuchen Sie es erneut",
   "state.saved": "Gespeichert",
   "state.deleted": "Gelöscht",
   "state.unknown": "Unbekannt",

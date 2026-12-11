@@ -211,7 +211,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
       if (result.ok) toast(result.message);
       else toast.error(result.message);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setTestBusy(false);
     }
@@ -224,7 +224,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
       toast(enabled ? t("monitors.resumedToast") : t("monitors.pausedToast"));
       void invalidateMonitorQueries(queryClient, id);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setToggleBusy(false);
     }

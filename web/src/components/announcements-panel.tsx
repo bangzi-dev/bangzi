@@ -68,7 +68,7 @@ export function AnnouncementsPanel({ pageId }: { pageId: number }) {
       setDeleting(undefined);
       void invalidateAnnouncementQueries(queryClient, pageId);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusy(false);
     }
@@ -221,7 +221,7 @@ function AnnouncementDialog({
       toast(t("state.saved"));
       onSaved();
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusy(false);
     }

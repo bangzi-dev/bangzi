@@ -166,7 +166,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
       setDirty(false);
       toast(t("state.saved"));
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setSaving(false);
     }
@@ -182,7 +182,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
       setLogoVersion(saved.updatedAt);
       toast(t("state.saved"));
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       event.target.value = "";
     }
@@ -194,7 +194,7 @@ export function StatusPageEditorPage({ id }: { id: number }) {
       setHasLogo(false);
       toast(t("state.deleted"));
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     }
   };
 
