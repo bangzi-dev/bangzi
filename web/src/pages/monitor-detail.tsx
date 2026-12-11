@@ -262,85 +262,111 @@ export function MonitorDetailPage({ id }: { id: number }) {
     incidentLimit,
   );
 
+  // The header is one grouped block (breadcrumb, identity, actions) so the
+  // gaps inside it stay tight and even instead of inheriting the page-wide
+  // rhythm. Identity left, actions right on the title's baseline: the
+  // actions used to sit on their own row under the title, outside the
+  // status-dot column, as one filled, one outlined and two ghost buttons.
+  // Now every secondary action is the same outline pill, and on a narrow
+  // screen the row wraps under the title instead of squeezing it.
+  const statusTone =
+    monitor && !monitor.enabled
+      ? "text-degraded"
+      : status === "down"
+        ? "text-down"
+        : status === "degraded"
+          ? "text-degraded"
+          : status === "up"
+            ? "text-up"
+            : undefined;
+
   return (
     <>
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <RouteLink route={{ name: "monitors" }} className="transition-colors hover:text-foreground">
-          {t("monitors.title")}
-        </RouteLink>
-        <ChevronRight className="size-3.5" />
-        <span className="truncate text-foreground">{monitor?.name ?? t("monitors.details")}</span>
-      </nav>
-
       <div className="space-y-3">
-        <div className="flex items-start gap-3">
-          <StatusDot status={status} paused={monitor !== undefined && !monitor.enabled} className="mt-1.5" />
-          <div className="min-w-0 space-y-1">
-            <h1 className="truncate text-2xl font-semibold tracking-tight">{monitor?.name ?? t("monitors.details")}</h1>
-            {monitor ? (
-              <p className="text-sm text-muted-foreground">
-                <span className={cn(!monitor.enabled && "text-degraded")}>
-                  {monitor.enabled ? t(`status.${status}`) : t("monitors.paused")}
-                </span>
-                <span> · {t("monitors.checkedEvery", { interval: formatInterval(monitor.intervalSec) })}</span>
-                <span>
-                  {" "}
-                  · <KindIcon kind={monitor.kind} className="mb-0.5 inline" /> {monitorKindLabel(t, monitor.kind)}
-                </span>
-              </p>
-            ) : null}
-            {monitor?.target ? (
-              <p className="truncate font-mono text-xs text-muted-foreground" title={monitor.target}>
-                {monitor.target}
-              </p>
-            ) : null}
-            {monitor && monitor.tags.length > 0 ? (
-              <p className="flex flex-wrap gap-1">
-                {monitor.tags.map((tag) => (
-                  <Chip key={tag}>{tag}</Chip>
-                ))}
-              </p>
-            ) : null}
-          </div>
-        </div>
+        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <RouteLink route={{ name: "monitors" }} className="transition-colors hover:text-foreground">
+            {t("monitors.title")}
+          </RouteLink>
+          <ChevronRight className="size-3.5" />
+          <span className="truncate text-foreground">{monitor?.name ?? t("monitors.details")}</span>
+        </nav>
 
-        {monitor ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button size="sm" onClick={() => setFormOpen(true)}>
-              <Pencil />
-              {t("monitors.configure")}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={toggleBusy}
-              onClick={() => void toggleEnabled(!monitor.enabled)}
-            >
-              {monitor.enabled ? <Pause /> : <Play />}
-              {monitor.enabled ? t("monitors.pause") : t("monitors.resume")}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => incidentsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
-            >
-              <ShieldAlert />
-              {t("monitors.incidents")}
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="ghost" size="sm" aria-label={t("monitors.moreActions")} />}>
-                <MoreHorizontal />
-                {t("monitors.moreActions")}
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem disabled={testBusy} onClick={() => void sendTestAlert()}>
-                  <Send />
-                  {t("monitors.sendTestAlert")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <div className="flex min-w-0 items-start gap-3">
+            <StatusDot status={status} paused={monitor !== undefined && !monitor.enabled} className="mt-0.5 size-9" />
+            <div className="min-w-0">
+              <h1 className="truncate text-2xl leading-tight font-semibold tracking-tight">
+                {monitor?.name ?? t("monitors.details")}
+              </h1>
+              {monitor ? (
+                <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                  <span className={cn("font-medium", statusTone)}>
+                    {monitor.enabled ? t(`status.${status}`) : t("monitors.paused")}
+                  </span>
+                  <span aria-hidden>·</span>
+                  <span>{t("monitors.checkedEvery", { interval: formatInterval(monitor.intervalSec) })}</span>
+                  <span aria-hidden>·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <KindIcon kind={monitor.kind} />
+                    {monitorKindLabel(t, monitor.kind)}
+                  </span>
+                </p>
+              ) : null}
+              {monitor?.target ? (
+                <p className="mt-1 truncate font-mono text-xs text-muted-foreground" title={monitor.target}>
+                  {monitor.target}
+                </p>
+              ) : null}
+              {monitor && monitor.tags.length > 0 ? (
+                <p className="mt-2 flex flex-wrap gap-1">
+                  {monitor.tags.map((tag) => (
+                    <Chip key={tag}>{tag}</Chip>
+                  ))}
+                </p>
+              ) : null}
+            </div>
           </div>
-        ) : null}
+
+          {monitor ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-2 pt-1">
+              <Button size="sm" onClick={() => setFormOpen(true)}>
+                <Pencil />
+                {t("monitors.configure")}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={toggleBusy}
+                onClick={() => void toggleEnabled(!monitor.enabled)}
+              >
+                {monitor.enabled ? <Pause /> : <Play />}
+                {monitor.enabled ? t("monitors.pause") : t("monitors.resume")}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => incidentsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              >
+                <ShieldAlert />
+                {t("monitors.incidents")}
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<Button variant="outline" size="sm" aria-label={t("monitors.moreActions")} />}
+                >
+                  <MoreHorizontal />
+                  {t("monitors.moreActions")}
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem disabled={testBusy} onClick={() => void sendTestAlert()}>
+                    <Send />
+                    {t("monitors.sendTestAlert")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {detailError ? <ErrorBlock error={detailError} onRetry={refetchDetail} /> : null}

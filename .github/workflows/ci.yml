@@ -9,6 +9,11 @@ on:
     paths-ignore:
       - "**.md"
       - LICENSE
+  # Manual runs produce the Backend/Frontend/Workflow lint checks on demand.
+  # A docs-only PR is paths-ignored above and would otherwise report no
+  # checks at all, which the protect-main ruleset rejects; dispatching this
+  # workflow on the PR branch runs them against the same commit.
+  workflow_dispatch:
   # A CVE published on a Tuesday is still unfixed until someone looks, and no
   # pull request is required to make one appear. The Monday run is the one that
   # notices; a failure notifies through the repository's normal Actions

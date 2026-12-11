@@ -221,18 +221,24 @@ export function MonitorsPage() {
     const paused = !monitor.enabled;
     const statusLabel = paused ? t("monitors.paused") : t(`status.${status}`);
     const streak = upForSec === undefined ? undefined : formatUptimeDuration(upForSec);
+    // Fixed height: the meta line gains and loses the up-streak text as a
+    // monitor flips between up and degraded, and browsers wrap inline
+    // content differently at narrow widths, so a content-sized row visibly
+    // changed height from one monitor to the next. Both lines are single-
+    // line truncated, so the row can promise one height (name + meta +
+    // breathing room) and every row in both views renders exactly it.
     return (
-      <div key={monitor.id} className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40">
+      <div key={monitor.id} className="relative flex h-15 items-center gap-3 px-4 transition-colors hover:bg-muted/40">
         <StatusDot status={status} paused={paused} />
 
         <div className="min-w-0 flex-1">
           <RouteLink
             route={{ name: "monitor", id: monitor.id }}
-            className="block truncate font-medium after:absolute after:inset-0 hover:underline"
+            className="block truncate leading-5 font-medium after:absolute after:inset-0 hover:underline"
           >
             {monitor.name}
           </RouteLink>
-          <p className="truncate text-xs text-muted-foreground">
+          <p className="truncate text-xs leading-4 text-muted-foreground">
             <span
               className={
                 paused ? undefined : cn(status === "down" && "text-down", status === "degraded" && "text-degraded")
@@ -247,13 +253,13 @@ export function MonitorsPage() {
         </div>
 
         {paused ? (
-          <span className="hidden items-center gap-1.5 text-xs text-degraded sm:inline-flex">
+          <span className="hidden shrink-0 items-center gap-1.5 text-xs text-degraded sm:inline-flex">
             <Pause className="size-3.5" />
             {t("monitors.paused")}
           </span>
         ) : null}
 
-        <span className="num hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">
+        <span className="num hidden shrink-0 items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">
           <Target className="size-3.5" />
           {formatInterval(monitor.intervalSec)}
         </span>
