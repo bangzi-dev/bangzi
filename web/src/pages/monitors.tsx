@@ -92,8 +92,8 @@ export function MonitorsPage() {
     return (monitors.data ?? [])
       .map((monitor) => {
         const card = cards.get(monitor.id);
-        const status = aggregateStatus(card?.states ?? [], card?.uptime24h);
-        return { monitor, card, status, upForSec: upForSeconds(card?.states ?? [], status, now) };
+        const status = aggregateStatus(card?.states ?? [], card?.probeIds, card?.probePolicy);
+        return { monitor, card, status, upForSec: upForSeconds(card?.states ?? [], card?.probeIds ?? [], now) };
       })
       .sort((a, b) => statusRank(a.status) - statusRank(b.status) || a.monitor.name.localeCompare(b.monitor.name));
   }, [monitors.data, dashboard.data]);
@@ -147,7 +147,7 @@ export function MonitorsPage() {
       toast(enabled ? t("monitors.resumedToast") : t("monitors.pausedToast"));
       void invalidateMonitorQueries(queryClient, monitor.id);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusyId(null);
     }
@@ -159,7 +159,7 @@ export function MonitorsPage() {
       await api.checkMonitor(monitor.id);
       toast(t("monitors.checkQueued"));
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusyId(null);
     }
@@ -173,7 +173,7 @@ export function MonitorsPage() {
       setDeleting(undefined);
       void invalidateMonitorQueries(queryClient, monitor.id);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusyId(null);
     }

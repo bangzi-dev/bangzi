@@ -56,7 +56,7 @@ export function StatusPagesPage() {
       setDeleting(undefined);
       void invalidateStatusPagesQueries(queryClient);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusy(false);
     }
@@ -215,7 +215,7 @@ function CreateStatusPageDialog({
       onCreated(await api.createStatusPage(input));
       onOpenChange(false);
     } catch (cause) {
-      toast.error(errorMessage(cause));
+      toast.error(errorMessage(cause, () => t("state.networkError")));
     } finally {
       setBusy(false);
     }

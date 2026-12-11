@@ -107,7 +107,7 @@ export function ErrorBlock({
     >
       <span className="flex items-center gap-2">
         <CircleAlert className="size-4 shrink-0" />
-        {errorMessage(error)}
+        {errorMessage(error, () => t("state.networkError"))}
       </span>
       {onRetry ? (
         <Button variant="outline" size="sm" onClick={onRetry}>

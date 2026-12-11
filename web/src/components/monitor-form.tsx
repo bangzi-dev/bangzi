@@ -252,7 +252,7 @@ export function MonitorForm({
           </DialogHeader>
           <form className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]" onSubmit={submit}>
             <div className="flex flex-col gap-3">
-              {error ? <ErrorBlock error={errorMessage(error)} /> : null}
+              {error ? <ErrorBlock error={errorMessage(error, () => t("state.networkError"))} /> : null}
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field>
                   <FieldLabel htmlFor="monitor-name" required>

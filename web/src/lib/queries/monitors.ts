@@ -51,7 +51,16 @@ export const monitorResultsQueryOptions = (id: number, probeId: string | undefin
     queryFn: () => {
       const to = new Date();
       const from = new Date(to.getTime() - MONITOR_RANGE_SECONDS[range] * 1000);
-      return api.results(id, { probeId, from: from.toISOString(), to: to.toISOString(), limit: 500 });
+      // The newest-first limit must cover the whole window at the usual
+      // intervals, or a 24h chart silently shows only its last hours.
+      // Longer ranges are handled properly by the bucketed series (phase 2);
+      // until then this keeps the common cases whole.
+      return api.results(id, {
+        probeId,
+        from: from.toISOString(),
+        to: to.toISOString(),
+        limit: range === "1h" ? 500 : 2000,
+      });
     },
     gcTime: 60_000,
   });

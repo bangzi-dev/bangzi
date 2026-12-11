@@ -324,9 +324,18 @@ func (r *Renderer) handlePageBadge(w http.ResponseWriter, req *http.Request) {
 		r.fail(w, req, err)
 		return
 	}
+	monitors, err := r.store.ListMonitorsForIDs(req.Context(), ids)
+	if err != nil {
+		r.fail(w, req, err)
+		return
+	}
+	bound := boundByMonitor(monitors)
 	allowed := probeFilter(page.ProbeScope)
 	total, ok2 := 0, 0
 	for _, point := range points {
+		if _, ok := bound[point.MonitorID][point.ProbeID]; !ok {
+			continue
+		}
 		if !allowed(point.ProbeID) {
 			continue
 		}
@@ -366,7 +375,7 @@ func (r *Renderer) handleMonitorBadge(w http.ResponseWriter, req *http.Request) 
 		r.fail(w, req, err)
 		return
 	}
-	ratio, known := monitorUptime(points, probeFilter(page.ProbeScope))
+	ratio, known := monitorUptime(points, scopedProbes(probeFilter(page.ProbeScope), monitor.ProbeIDs))
 	r.writeBadge(w, monitor.Name, ratio, known)
 }
 
@@ -414,6 +423,15 @@ func (r *Renderer) handleFeed(w http.ResponseWriter, req *http.Request) {
 		r.fail(w, req, err)
 		return
 	}
+	// A detached location's incidents are not the monitor's story any more.
+	bound := boundByMonitor(monitors)
+	attached := incidents[:0]
+	for _, incident := range incidents {
+		if _, ok := bound[incident.MonitorID][incident.ProbeID]; ok {
+			attached = append(attached, incident)
+		}
+	}
+	incidents = attached
 
 	feed := buildFeed(page, absoluteURL(req, "/status/"+page.Slug), pageMonitorNames(page, monitors), incidents, now)
 	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
@@ -713,13 +731,14 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 			// The data document always carries the tags; whether the page draws
 			// them is the page's own decision.
 			row.Tags = monitor.Tags
+			scoped := scopedProbes(allowed, monitor.ProbeIDs)
 			if _, ok := underMaintenance[monitor.ID]; ok {
 				row.Maintenance = true
 				row.Status = "maintenance"
 			} else if !monitor.Enabled {
 				row.Status = "paused"
 			} else {
-				status, message := monitorStatus(statesByMonitor[monitor.ID], allowed)
+				status, message := monitorStatus(statesByMonitor[monitor.ID], scoped)
 				row.Status = string(status)
 				row.LastMessage = message
 				switch status {
@@ -738,11 +757,11 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 				row.CertSubject = subject
 				row.HasCert = true
 			}
-			row.Uptime, row.HasUptime = monitorUptime(pointsByMonitor[monitor.ID], allowed)
+			row.Uptime, row.HasUptime = monitorUptime(pointsByMonitor[monitor.ID], scoped)
 			if beatsByMonitor != nil {
-				row.Beats = beatBars(beatsByMonitor[monitor.ID], allowed, beatsShown)
+				row.Beats = beatBars(beatsByMonitor[monitor.ID], scoped, beatsShown)
 			} else {
-				row.Days = dayBars(dailyByMonitor[monitor.ID], allowed, now, barDays)
+				row.Days = dayBars(dailyByMonitor[monitor.ID], scoped, now, barDays)
 			}
 			if page.ShowOnlyLastHeartbeat {
 				row.Beats = newestOnly(row.Beats)
@@ -989,8 +1008,39 @@ func probeFilter(scope string) func(string) bool {
 	}
 }
 
-// monitorStatus reduces the readings of every probe in scope to one verdict.
-// A single location reporting down is enough to call the monitor down.
+// scopedProbes intersects a page's probe scope with the locations a monitor
+// is attached to. Readings from a location that was detached from the
+// monitor (or deleted) must not count anywhere: not on the monitor's row,
+// not in its uptime, and not in the badges.
+func scopedProbes(allowed func(string) bool, bound []string) func(string) bool {
+	set := make(map[string]struct{}, len(bound))
+	for _, id := range bound {
+		set[id] = struct{}{}
+	}
+	return func(id string) bool {
+		if _, ok := set[id]; !ok {
+			return false
+		}
+		return allowed(id)
+	}
+}
+
+// boundByMonitor maps each monitor to the set of locations it is attached to.
+func boundByMonitor(monitors []model.Monitor) map[int64]map[string]struct{} {
+	bound := make(map[int64]map[string]struct{}, len(monitors))
+	for _, m := range monitors {
+		set := make(map[string]struct{}, len(m.ProbeIDs))
+		for _, probeID := range m.ProbeIDs {
+			set[probeID] = struct{}{}
+		}
+		bound[m.ID] = set
+	}
+	return bound
+}
+
+// monitorStatus reduces the readings of the monitor's attached probes in
+// scope to one verdict. A single location reporting down is enough to call
+// the monitor down.
 func monitorStatus(states []model.MonitorState, allowed func(string) bool) (model.MonitorStatus, string) {
 	status := model.StatusPending
 	message := ""
