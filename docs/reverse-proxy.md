@@ -112,6 +112,9 @@ monitor.example.com {
 }
 ```
 
+A standalone copy is in
+[`examples/reverse-proxy/Caddyfile`](../examples/reverse-proxy/Caddyfile).
+
 With the loopback topology, use `reverse_proxy 127.0.0.1:8080` instead.
 
 ## nginx example
@@ -146,6 +149,9 @@ server {
     }
 }
 ```
+
+A standalone copy is in
+[`examples/reverse-proxy/nginx-site.conf`](../examples/reverse-proxy/nginx-site.conf).
 
 ## Verifying
 
