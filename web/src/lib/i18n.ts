@@ -2121,6 +2121,9 @@ export const LANGUAGES: ReadonlyArray<{ code: Language; name: string }> = [
 
 const DICTIONARIES: Record<Language, Record<TranslationKey, string>> = { en, zh, "zh-TW": zhTW };
 
+// Every key, for tests that must cover all dictionaries rather than a sample.
+export const TRANSLATION_KEYS = Object.keys(en) as TranslationKey[];
+
 // The first language in the list that bangzi ships wins, which is how a
 // browser reporting [fr-FR, zh-TW] ends up in English. A Traditional tag
 // (zh-TW, zh-HK, zh-MO or a Hant script tag) must never land on the
