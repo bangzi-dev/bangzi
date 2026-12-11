@@ -59,6 +59,7 @@ const en = {
   "login.createAdmin": "Create administrator",
   "login.passwordHint": "At least 8 characters.",
   "login.failed": "Sign in failed",
+  "login.copyrightSuffix": ". All rights reserved.",
 
   "overview.title": "Overview",
   "overview.subtitle": "Current state of every monitor",
@@ -772,6 +773,7 @@ const zh: Record<TranslationKey, string> = {
   "login.createAdmin": "创建管理员",
   "login.passwordHint": "至少 8 位字符。",
   "login.failed": "登录失败",
+  "login.copyrightSuffix": ". All rights reserved.",
 
   "overview.title": "总览",
   "overview.subtitle": "所有监控项的当前状态",
