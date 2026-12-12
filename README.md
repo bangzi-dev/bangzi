@@ -18,13 +18,14 @@
   <a href="go.mod"><img src="https://img.shields.io/badge/go-1.27-00ADD8" alt="Go" /></a>
 </p>
 
-Bangzi is a self-hosted uptime monitor in a single static Go binary — no runtime,
+Bangzi is a self-hosted uptime monitor in a single static Go server binary — no runtime,
 no sidecar database. Checks, incidents, alerts, status pages and probes are all
-in that file; new channels, check types and themes arrive as sandboxed
+in that binary, and plugins run in a small companion worker binary shipped
+alongside it; new channels, check types and themes arrive as sandboxed
 JavaScript plugins from the web UI. Named after the night watchman's clapper,
 which told the time and raised the alarm.
 
-**At a glance:** one binary · ≈11 MiB · checks from 10 s · status pages without
+**At a glance:** one server binary · ≈15 MiB image · checks from 10 s · status pages without
 JavaScript → [Quick start](#docker-compose-recommended)
 
 <p align="center">
@@ -62,8 +63,8 @@ Bangzi is not a clone of Uptime Kuma — the differences are structural:
 
 | | Bangzi | Uptime Kuma |
 |---|---|---|
-| Host runtime | none — one static Go binary | Node.js ≥ 20.4, and Git, npm, pm2 from source |
-| Image you pull | ≈11 MiB | ≈149 MiB |
+| Host runtime | none — one static Go server binary (plus a small plugin worker) | Node.js ≥ 20.4, and Git, npm, pm2 from source |
+| Image you pull | ≈15 MiB | ≈149 MiB |
 | Minimum check interval | 10 s | 20 s |
 | A notification channel it lacks | install a plugin from the web UI | a pull request upstream |
 | A check type or theme it lacks | a sandboxed JS plugin, npm-installed, integrity-checked | a source file and a rebuild |
@@ -130,6 +131,11 @@ BANGZI_DATA_DIR=./data ./bangzi
 
 Bangzi is now running at <http://localhost:8080>.
 
+The archive also contains `bangzi-worker`, the small binary plugin workers
+run in — keep it next to `bangzi`. Running `bangzi` on its own still works:
+workers then fall back to `bangzi`'s own `plugin-worker` subcommand, at a
+larger memory footprint per worker.
+
 To build from a clone instead, you need Bun only to produce the web UI that
 the binary embeds:
 
@@ -137,6 +143,7 @@ the binary embeds:
 git clone https://github.com/bangzi-dev/bangzi.git
 cd bangzi/web && bun install && cd ..
 make build     # web -> embed -> go build -o bangzi ./cmd/bangzi
+make worker    # optional: dedicated plugin worker binary next to bangzi
 ```
 
 ### Behind a reverse proxy
@@ -163,7 +170,9 @@ availability splits per location, the monitor page shows a status-by-location
 table, and an alert names the location that saw the failure. The probe never
 listens — every request goes out to the host — and it buffers results while
 disconnected, so a dropped link reads as a gap in that probe's row instead of an
-outage.
+outage. Keep the shipped `bangzi-worker` next to `bangzi-probe` on that
+machine as well: probe-side plugin checks use it when present and fall back
+to `bangzi-probe` itself otherwise.
 
 ### Configuration
 
@@ -227,10 +236,10 @@ Repeat any other flags your original `docker run` carried (for example a
 loopback-only `-p 127.0.0.1:8080:8080`). On Docker Hub the same tags live
 under `docker.io/bangzidev/bangzi`.
 
-Without Docker, stop the server, set the previous `bangzi` file aside, unpack
-the new release archive in its place, and start it again with the same
-`BANGZI_DATA_DIR` — through your service manager, if that is how it is
-running. Either way, confirm the new version is the one answering:
+Without Docker, stop the server, set the previous `bangzi` and `bangzi-worker`
+files aside, unpack the new release archive in its place, and start it again
+with the same `BANGZI_DATA_DIR` — through your service manager, if that is
+how it is running. Either way, confirm the new version is the one answering:
 
 ```sh
 curl -s http://localhost:8080/api/v1/version
@@ -245,7 +254,8 @@ server will serve it again.
 
 **Rolling back.** A container deployment goes back by restarting with the
 previous tag, which the release notes name; a binary deployment by putting
-the previous `bangzi` (and `bangzi-probe`) files back and restarting. One
+the previous `bangzi`/`bangzi-worker` (and `bangzi-probe`) files back and
+restarting. One
 condition decides whether the data directory can stay as it is: if the
 release you are leaving carries a SQLite migration, an older binary opening
 the migrated database is not verified to work, so restore the pre-upgrade
@@ -265,9 +275,11 @@ Many notification plugins are a webhook template away: point the built-in
 webhook channel at your chat platform's endpoint and render the body with
 `{{placeholder}}`.
 
-The isolation is a cooperative one, not a kernel one. The worker is the same
-executable running as the same user, which is exactly why it is handed an
-environment of one variable and no `require`: anything the host keeps in
+The isolation is a cooperative one, not a kernel one. Plugin code runs in a
+worker subprocess — the dedicated `bangzi-worker` binary when shipped next
+to the host, otherwise the host binary's own `plugin-worker` subcommand — as
+the same user, which is exactly why it is handed an environment of one
+variable and no `require`: anything the host keeps in
 `BANGZI_SECRET_KEY`, a database path or a proxy URL would otherwise be within
 reach of plugin code. Put Bangzi in a container if you want the boundary to be
 enforced below the process.
@@ -438,8 +450,9 @@ so it skips both the Docker Hub login and the post-publish verification.
 
 `verify` runs after a real publish and checks the published artifacts rather than
 the built ones: it pulls both images, runs the server image's own healthcheck,
-downloads the `linux_amd64` archives back from the release, and asserts every
-binary reports the tag's version. A red run names the artifact that failed.
+downloads the `linux_amd64` archives back from the release, and asserts the
+server and probe binaries report the tag's version. A red run names the
+artifact that failed.
 
 Images carry `vX.Y.Z`, `vX.Y`, `vX` and (for non-prereleases) `latest`, so pinning
 `vX` follows a major line. The release body carries the rollback command for both
