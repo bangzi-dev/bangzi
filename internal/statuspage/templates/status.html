@@ -60,21 +60,35 @@ body {
 .status-header { margin-bottom: 1.5rem; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .5rem 1rem; }
 .status-header-text { min-width: 0; }
 .status-header h1 { font-size: 1.35rem; margin: 0 0 .25rem; letter-spacing: -.01em; }
-.status-languages { display: flex; align-items: center; gap: .4rem; flex: none; }
-.status-languages select,
-.status-languages button {
+.status-languages { position: relative; flex: none; }
+.status-languages summary {
+  display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; list-style: none;
   font: inherit; font-size: .82rem; color: inherit;
   background: var(--bangzi-card, var(--fallback-card));
   border: 1px solid var(--bangzi-border, var(--fallback-border));
   border-radius: var(--bangzi-radius, var(--fallback-radius));
   padding: .3rem .5rem;
 }
-.status-languages button { cursor: pointer; display: none; }
-.status-languages button:hover { border-color: var(--bangzi-accent, var(--fallback-accent)); }
-/* The button is only the no-script fallback submit: the select submits on
-   change when JavaScript runs, so the button stays hidden by default and
-   the noscript style in <head> reveals it when scripting is off. */
-.visually-hidden { position: absolute; left: -9999px; top: 0; width: 1px; height: 1px; overflow: hidden; }
+.status-languages summary::-webkit-details-marker { display: none; }
+.status-languages summary::after { content: "▾"; font-size: .75em; transition: transform .15s; }
+.status-languages details[open] summary::after { transform: rotate(180deg); }
+.status-languages summary:hover { border-color: var(--bangzi-accent, var(--fallback-accent)); }
+.status-languages-panel { position: absolute; top: 100%; right: 0; z-index: 50; padding-top: .5rem; }
+.status-languages-panel ul {
+  list-style: none; margin: 0; padding: .35rem; min-width: 10.5rem;
+  background: var(--bangzi-card, var(--fallback-card));
+  border: 1px solid var(--bangzi-border, var(--fallback-border));
+  border-radius: var(--bangzi-radius, var(--fallback-radius));
+  box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .14);
+}
+.status-languages-panel a {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: .4rem .6rem; border-radius: .3rem;
+  color: inherit; font-size: .85rem; text-decoration: none;
+}
+.status-languages-panel a:hover { background: var(--bangzi-border, var(--fallback-border)); }
+.status-languages-panel a[aria-current="true"] { font-weight: 600; }
+.status-languages-panel a[aria-current="true"]::after { content: "✓"; color: var(--bangzi-accent, var(--fallback-accent)); }
 .status-logo { height: 2.25rem; width: auto; margin-bottom: 1rem; }
 .status-description { margin: 0 0 .25rem; }
 .status-description p { margin: 0 0 .4rem; }
@@ -226,7 +240,6 @@ body {
 .footer a { color: var(--bangzi-accent, var(--fallback-accent)); }
 .footer-text { margin: 0 0 .5rem; }
 </style>
-<noscript><style>.status-languages button { display: inline-block; }</style></noscript>
 {{if .ThemeURL}}<link rel="stylesheet" href="{{.ThemeURL}}">{{end}}
 {{if .Analytics}}{{.Analytics}}{{end}}
 </head>
@@ -240,15 +253,18 @@ body {
       {{if .Description}}<div class="status-description">{{.Description}}</div>{{end}}
       <p class="status-updated">{{$.Text "updated"}} {{stamp .Timezone .GeneratedAt}}</p>
     </div>
-    {{if .Languages}}<form class="status-languages" method="get">
-      {{if .Before}}<input type="hidden" name="before" value="{{.Before}}">{{end}}
-      <label class="visually-hidden" for="status-language">{{$.Text "language"}}</label>
-      <select id="status-language" name="lang" data-switcher>
-        {{range .Languages}}<option value="{{.Code}}"{{if .Current}} selected{{end}}>{{.Name}}</option>{{end}}
-      </select>
-      <button type="submit">{{$.Text "switchLanguage"}}</button>
-    </form>
-    {{if .SwitcherScriptURL}}<script defer src="{{.SwitcherScriptURL}}"></script>{{end}}{{end}}
+    {{if .Languages}}<nav class="status-languages" aria-label="{{$.Text "language"}}">
+      <details class="status-languages-details">
+        <summary aria-label="{{$.Text "language"}}: {{range .Languages}}{{if .Current}}{{.Name}}{{end}}{{end}}">
+          <span lang="{{$.Lang}}">{{range .Languages}}{{if .Current}}{{.Name}}{{end}}{{end}}</span>
+        </summary>
+        <div class="status-languages-panel">
+          <ul>
+            {{range .Languages}}<li><a href="{{.Href}}" lang="{{.Code}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a></li>{{end}}
+          </ul>
+        </div>
+      </details>
+    </nav>{{end}}
   </header>
 
   <p class="status-banner {{.Overall}}">

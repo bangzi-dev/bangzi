@@ -196,40 +196,28 @@ func TestPageLanguageSwitcher(t *testing.T) {
 	if !strings.Contains(body, `lang="ja"`) || !strings.Contains(body, "すべてのシステムが正常に稼働しています") {
 		t.Errorf("?lang=ja should render Japanese: %s", body[:min(len(body), 1200)])
 	}
-	if !strings.Contains(body, `<select id="status-language" name="lang" data-switcher>`) {
-		t.Errorf("the language switcher should render: %s", body[:min(len(body), 1200)])
+	// The switcher is a disclosure of plain links: no form, no script, so
+	// it works exactly the same with JavaScript off.
+	if !strings.Contains(body, `<details class="status-languages-details">`) {
+		t.Errorf("the language switcher should render as a disclosure: %s", body[:min(len(body), 1200)])
 	}
-	if !strings.Contains(body, `<script defer src="/status/auto/switcher.js"></script>`) {
-		t.Errorf("the auto-submit enhancement should load: %s", body[:min(len(body), 1200)])
+	if strings.Contains(body, "<form") || strings.Contains(body, "<script") {
+		t.Errorf("the switcher should need neither a form nor a script: %s", body[:min(len(body), 1200)])
 	}
-	// The switcher script itself is served same-origin and submits on change.
-	_, scriptBody := fetchWithRaw(t, f.handler, "/status/auto/switcher.js", "")
-	if !strings.Contains(scriptBody, "data-switcher") || !strings.Contains(scriptBody, "submit()") {
-		t.Errorf("the switcher script should submit on change: %s", scriptBody[:min(len(scriptBody), 600)])
-	}
-	// The manual button is not part of the scripted experience: it stays
-	// hidden by default and only the noscript style reveals it, so a plain
-	// GET form still works without JavaScript.
-	if !strings.Contains(body, `<noscript><style>.status-languages button { display: inline-block; }</style></noscript>`) {
-		t.Errorf("the no-script fallback should reveal the button only without scripting: %s", body[:min(len(body), 1200)])
-	}
-	if !strings.Contains(body, `<button type="submit">切り替え</button>`) {
-		t.Errorf("the switcher should keep its no-script submit button: %s", body[:min(len(body), 1200)])
-	}
-	if !strings.Contains(body, `<option value="ja" selected>日本語</option>`) {
-		t.Errorf("the current language should be selected: %s", body[:min(len(body), 1200)])
+	if !strings.Contains(body, `<a href="?lang=ja" lang="ja" aria-current="true">日本語</a>`) {
+		t.Errorf("the current language should be marked current: %s", body[:min(len(body), 1200)])
 	}
 	// All ten switchable languages are offered, each under its own name.
 	for _, option := range []string{
-		`<option value="en">English</option>`,
-		`<option value="zh">简体中文</option>`,
-		`<option value="zh-TW">繁體中文（台灣）</option>`,
-		`<option value="pt-BR">Português (Brasil)</option>`,
-		`<option value="de">Deutsch</option>`,
-		`<option value="fr">Français</option>`,
-		`<option value="es">Español</option>`,
-		`<option value="ko">한국어</option>`,
-		`<option value="ru">Русский</option>`,
+		`<a href="?lang=en" lang="en">English</a>`,
+		`<a href="?lang=zh" lang="zh">简体中文</a>`,
+		`<a href="?lang=zh-TW" lang="zh-TW">繁體中文（台灣）</a>`,
+		`<a href="?lang=pt-BR" lang="pt-BR">Português (Brasil)</a>`,
+		`<a href="?lang=de" lang="de">Deutsch</a>`,
+		`<a href="?lang=fr" lang="fr">Français</a>`,
+		`<a href="?lang=es" lang="es">Español</a>`,
+		`<a href="?lang=ko" lang="ko">한국어</a>`,
+		`<a href="?lang=ru" lang="ru">Русский</a>`,
 	} {
 		if !strings.Contains(body, option) {
 			t.Errorf("the switcher is missing %s", option)
@@ -250,8 +238,8 @@ func TestPageLanguageSwitcher(t *testing.T) {
 	if vary := rec.Header().Get("Vary"); !strings.Contains(vary, "Accept-Language") || !strings.Contains(vary, "Cookie") {
 		t.Errorf("the response must declare its language inputs: %q", vary)
 	}
-	if policy := rec.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "form-action 'self'") || !strings.Contains(policy, "script-src 'self'") {
-		t.Errorf("the switcher needs same-origin form-action and script-src: %q", policy)
+	if policy := rec.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "form-action 'none'") || strings.Contains(policy, "script-src") {
+		t.Errorf("a page without analytics must allow neither forms nor scripts: %q", policy)
 	}
 
 	// The remembered cookie alone keeps the page in Japanese on the next
@@ -284,11 +272,11 @@ func TestPageLanguageSwitcher(t *testing.T) {
 		}
 	}
 
-	// A history cursor rides along in the switcher form, so switching
+	// A history cursor rides along in the switcher links, so switching
 	// language does not jump back to the newest incidents.
 	before := "2026-01-02T15%3A04%3A05Z"
 	_, body = fetchWithRaw(t, f.handler, "/status/auto?before="+before, "en-US")
-	if !strings.Contains(body, `<input type="hidden" name="before" value="2026-01-02T15:04:05Z">`) {
+	if !strings.Contains(body, `href="?before=2026-01-02T15%3A04%3A05Z&amp;lang=en"`) {
 		t.Errorf("the switcher should carry the history cursor: %s", body[:min(len(body), 1200)])
 	}
 
@@ -379,8 +367,8 @@ func TestPageLanguageCacheSeparatesExplicitChoice(t *testing.T) {
 }
 
 // With analytics configured, the page policy must carry exactly one
-// script-src directive holding both the switcher's own 'self' and the
-// provider's origin: browsers honour only the first directive of a kind.
+// script-src directive for the provider: browsers honour only the first
+// directive of a kind, so a second one would silently shadow the first.
 func TestPagePolicyMergesAnalyticsIntoOneScriptSrc(t *testing.T) {
 	f := newFixture(t, false)
 	f.page(t, "umami", func(p *model.StatusPage) {
@@ -401,7 +389,7 @@ func TestPagePolicyMergesAnalyticsIntoOneScriptSrc(t *testing.T) {
 		t.Fatalf("the policy must carry one script-src directive: %q", policy)
 	}
 	if !strings.Contains(scriptSrc[0], "'self'") || !strings.Contains(scriptSrc[0], "https://analytics.example.com") {
-		t.Errorf("the merged script-src must allow the switcher and the provider: %q", policy)
+		t.Errorf("the merged script-src must allow the provider: %q", policy)
 	}
 	if strings.Count(scriptSrc[0], "'self'") != 1 {
 		t.Errorf("the merged script-src must not repeat a source: %q", policy)

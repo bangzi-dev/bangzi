@@ -36,9 +36,6 @@ import (
 //go:embed templates/status.html
 var defaultTemplate string
 
-//go:embed switcher.js
-var switcherScript []byte
-
 const (
 	// beatsShown is how many recent checks the beat strip draws per monitor.
 	beatsShown = 100
@@ -60,15 +57,10 @@ const (
 	// pageCacheEntries bounds the cache; keys include the history cursor, so an
 	// unbounded map would grow with every page of history somebody walks.
 	pageCacheEntries = 64
-	// pageCSP keeps a page to its own assets. Nothing on a status page needs to
-	// run code, so scripts stay blocked unless analytics asks for them.
-	// form-action allows 'self' for exactly one form, the language switcher,
-	// which submits a GET to this page; operator Markdown is rendered with
-	// raw HTML escaped, so page content cannot inject a form of its own.
-	// script-src allows 'self' for the switcher's own auto-submit script,
-	// served from /status/{slug}/switcher.js; nothing else runs unless
-	// analytics asks for it.
-	pageCSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; form-action 'self'; script-src 'self'; base-uri 'none'"
+	// pageCSP keeps a page to its own assets. Nothing on a status page needs
+	// to run code or submit a form — the language switcher is plain links —
+	// so scripts and forms stay blocked unless analytics asks for scripts.
+	pageCSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; form-action 'none'; base-uri 'none'"
 	// languageCookie remembers a visitor's explicit language choice across
 	// visits, so the switcher does not have to be used again every time.
 	languageCookie = "bangzi_status_lang"
@@ -83,10 +75,10 @@ func analyticsCSP(page model.StatusPage) string {
 	return extra
 }
 
-// pagePolicy merges the analytics additions into the base policy. Analytics
-// providers return their own script-src directive, which would shadow the
-// base one (the first directive of a kind wins), so a page that needs both
-// also needs the directives combined.
+// pagePolicy merges the analytics additions into the base policy. Where
+// both carry a directive of the same kind the later one would shadow the
+// earlier (the first directive of a kind wins), so same-kind directives
+// are combined instead of appended.
 func pagePolicy(page model.StatusPage) string {
 	extra := analyticsCSP(page)
 	if extra == "" {
@@ -226,7 +218,6 @@ func (r *Renderer) Handler() *handler {
 	mux.HandleFunc("GET /status", r.handleRoot)
 	mux.HandleFunc("GET /status/{slug}", r.handlePage)
 	mux.HandleFunc("GET /status/{slug}/data.json", r.handleData)
-	mux.HandleFunc("GET /status/{slug}/switcher.js", r.handleSwitcherJS)
 	mux.HandleFunc("GET /status/{slug}/theme.css", r.handleThemeCSS)
 	mux.HandleFunc("GET /status/{slug}/logo", r.handleLogo)
 	mux.HandleFunc("GET /status/{slug}/badge", r.handlePageBadge)
@@ -340,22 +331,6 @@ func (r *Renderer) handleData(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	rememberLanguage(w, req)
 	writeJSON(w, http.StatusOK, data)
-}
-
-// handleSwitcherJS serves the switcher's progressive-enhancement script: it
-// hides the manual button and submits the form as soon as a language is
-// picked. The script is static and same-origin; it follows the page's own
-// access rules like the theme stylesheet does.
-func (r *Renderer) handleSwitcherJS(w http.ResponseWriter, req *http.Request) {
-	if _, ok := r.pageForRequest(w, req); !ok {
-		return
-	}
-	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'")
-	if _, err := w.Write(switcherScript); err != nil {
-		r.logger.Error("write switcher script", "error", err)
-	}
 }
 
 func (r *Renderer) handleThemeCSS(w http.ResponseWriter, req *http.Request) {
@@ -533,17 +508,25 @@ func rememberLanguage(w http.ResponseWriter, req *http.Request) {
 }
 
 // languageOptions lists every language the switcher offers, marking the one
-// this response renders in.
-func languageOptions(current Language) []LanguageOption {
+// this response renders in. Each option links to the same page in that
+// language, carrying the history cursor along so switching does not jump
+// back to the newest page. The href is query-only, so it resolves against
+// whatever path served the page, custom domains included.
+func languageOptions(current Language, before string) []LanguageOption {
 	options := make([]LanguageOption, 0, len(Languages())-1)
 	for _, language := range Languages() {
 		if language == LanguageAuto {
 			continue
 		}
+		query := "lang=" + string(language)
+		if before != "" {
+			query = "before=" + url.QueryEscape(before) + "&" + query
+		}
 		options = append(options, LanguageOption{
 			Code:    string(language),
 			Name:    languageNames[language],
 			Current: language == current,
+			Href:    "?" + query,
 		})
 	}
 	return options
@@ -565,7 +548,7 @@ func historyCursor(req *http.Request, now time.Time) time.Time {
 }
 
 // historyCursorParam is the canonical form of the request's history cursor
-// for echoing back into the switcher form: the parsed instant, normalised,
+// for carrying into the switcher links: the parsed instant, normalised,
 // or empty when the parameter is absent or unreadable (in which case the
 // cursor resolves to the newest page anyway). Normalising keeps one cached
 // render from echoing whichever spelling of the instant arrived first.
@@ -854,9 +837,8 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 	snippet, _ := analytics(page)
 	data := pageData{
 		Lang:              string(language),
-		Languages:         languageOptions(language),
+		Languages:         languageOptions(language, beforeParam),
 		Before:            beforeParam,
-		SwitcherScriptURL: "/status/" + page.Slug + "/switcher.js",
 		translations:      translations{language: language},
 		Title:             page.Title,
 		Analytics:         snippet,
