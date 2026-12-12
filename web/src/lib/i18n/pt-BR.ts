@@ -323,6 +323,8 @@ export const ptBR: Record<TranslationKey, string> = {
   "plugins.marketError.raw": "Detalhes técnicos",
 
   "probes.title": "Sondas",
+  "probes.window": "Janela de estatísticas",
+  "probes.noMatch": "Nenhuma sonda corresponde ao filtro",
   "probes.successRate": "Taxa de sucesso",
   "probes.avgLatency": "Latência média",
   "probes.checks": "verificações",

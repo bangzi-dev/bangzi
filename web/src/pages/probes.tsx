@@ -1,5 +1,5 @@
-import { Pencil, Plus, Trash2 } from "lucide-react";
-import { lazy, Suspense, useState, type FormEvent } from "react";
+import { Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ConfirmActionDialog } from "@/components/confirm-dialog";
@@ -15,7 +15,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { formatLatency, formatPercent, formatRelativeTime } from "@/lib/format";
-import { invalidateProbeQueries, useProbesQuery } from "@/lib/queries/probes";
+import {
+  invalidateProbeQueries,
+  probeDetailQueryOptions,
+  probeTrendQueryOptions,
+  useProbesQuery,
+} from "@/lib/queries/probes";
 import { DANGER_ACTION } from "@/lib/styles";
 import type { ProbeSummary, ProbeUpdateInput, ProbeWindow } from "@/lib/types";
 import type { TranslationKey } from "@/lib/i18n";
@@ -42,9 +47,9 @@ const PROBE_WINDOWS: ReadonlyArray<{ value: ProbeWindow; label: TranslationKey }
 
 function StatCard({ label, value }: { label: string; value: number }) {
   return (
-    <Panel className="gap-2 p-5">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="stat-num text-2xl font-semibold">{value}</span>
+    <Panel className="gap-1.5 p-3 sm:gap-2 sm:p-5">
+      <span className="truncate text-xs text-muted-foreground">{label}</span>
+      <span className="stat-num text-xl font-semibold sm:text-2xl">{value}</span>
     </Panel>
   );
 }
@@ -53,8 +58,15 @@ export function ProbesPage() {
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const [window, setWindow] = useState<ProbeWindow>("24h");
-  const probes = useProbesQuery(window);
-  const now = Date.now();
+  // The fleet view is a monitoring surface: poll on the heartbeat cadence so
+  // a probe dropping offline shows up without a manual refresh. The tick
+  // only re-derives relative times and presence between polls.
+  const probes = useProbesQuery(window, 30_000);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const [probeName, setProbeName] = useState("");
   const [probeLocation, setProbeLocation] = useState("");
@@ -66,8 +78,18 @@ export function ProbesPage() {
 
   const [deleting, setDeleting] = useState<ProbeSummary | null>(null);
   const [detailID, setDetailID] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
 
   const list = probes.data ?? [];
+  const normalizedFilter = filter.trim().toLowerCase();
+  const visible =
+    normalizedFilter === ""
+      ? list
+      : list.filter(
+          (probe) =>
+            probe.name.toLowerCase().includes(normalizedFilter) ||
+            probe.location.toLowerCase().includes(normalizedFilter),
+        );
   const counts = list.reduce(
     (acc, probe) => {
       const presence = presenceOf(probe, now);
@@ -102,6 +124,18 @@ export function ProbesPage() {
 
   const openEdit = (probe: ProbeSummary) => setEditing(probe);
 
+  // Warm the cache for the dialog a row action is about to open, so the
+  // lazy chunk and its fetch race the click instead of following it. The
+  // edit dialog always reads the 24h-keyed detail; the detail dialog uses
+  // the currently selected window plus its fixed 24h trend.
+  const prefetchForEdit = (probe: ProbeSummary) => {
+    void queryClient.prefetchQuery(probeDetailQueryOptions(probe.id, "24h"));
+  };
+  const prefetchForDetail = (probe: ProbeSummary) => {
+    void queryClient.prefetchQuery(probeDetailQueryOptions(probe.id, window));
+    void queryClient.prefetchQuery(probeTrendQueryOptions(probe.id, "24h"));
+  };
+
   // The edit dialog owns its busy/error state and its form; the page only
   // applies the save. A failure throws so the dialog stays open with the
   // operator's input intact.
@@ -133,7 +167,7 @@ export function ProbesPage() {
         actions={
           <>
             <Tabs value={window} onValueChange={(value) => setWindow(value as ProbeWindow)}>
-              <TabsList>
+              <TabsList aria-label={t("probes.window")}>
                 {PROBE_WINDOWS.map((option) => (
                   <TabsTrigger key={option.value} value={option.value}>
                     {t(option.label)}
@@ -150,7 +184,7 @@ export function ProbesPage() {
         }
       />
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-3 gap-3 lg:grid-cols-6">
         <StatCard label={t("probes.statTotal")} value={list.length} />
         <StatCard label={t("probes.statOnline")} value={counts.online} />
         <StatCard label={t("probes.statOffline")} value={counts.offline} />
@@ -169,6 +203,23 @@ export function ProbesPage() {
       ) : null}
 
       <Panel className="gap-0 py-0">
+        {!probes.isPending && list.length > 0 ? (
+          <div className="flex items-center gap-2 border-b px-4 py-3">
+            <Search className="size-4 shrink-0 text-muted-foreground" />
+            <Input
+              className="max-w-xs flex-1"
+              placeholder={`${t("action.search")}…`}
+              aria-label={t("action.search")}
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            />
+            {normalizedFilter !== "" ? (
+              <span className="num text-xs text-muted-foreground">
+                {visible.length}/{list.length}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         {probes.error ? (
           <div className="p-5">
             <ErrorBlock error={probes.error} onRetry={() => void probes.refetch()} />
@@ -180,11 +231,20 @@ export function ProbesPage() {
           </div>
         ) : null}
         {!probes.isPending && list.length === 0 ? (
-          <div className="p-5">
-            <EmptyBlock message={t("probes.empty")} />
+          <div className="flex flex-col items-center gap-3 p-8 text-center">
+            <p className="text-sm text-muted-foreground">{t("probes.empty")}</p>
+            <Button size="sm" onClick={() => setCreateOpen(true)}>
+              <Plus />
+              {t("probes.newProbe")}
+            </Button>
           </div>
         ) : null}
-        {!probes.isPending && list.length > 0 ? (
+        {!probes.isPending && list.length > 0 && visible.length === 0 ? (
+          <div className="p-5">
+            <EmptyBlock message={t("probes.noMatch")} />
+          </div>
+        ) : null}
+        {!probes.isPending && visible.length > 0 ? (
           <Table>
             <TableHeader>
               <TableRow>
@@ -200,13 +260,15 @@ export function ProbesPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {list.map((probe) => (
+              {visible.map((probe) => (
                 <TableRow key={probe.id}>
                   <TableCell>
                     <button
                       type="button"
                       className="font-medium hover:underline"
                       onClick={() => setDetailID(probe.id)}
+                      onMouseEnter={() => prefetchForDetail(probe)}
+                      onFocus={() => prefetchForDetail(probe)}
                       aria-label={`${t("action.details")}: ${probe.name}`}
                     >
                       {probe.name}
@@ -257,6 +319,8 @@ export function ProbesPage() {
                       aria-label={`${t("action.edit")}: ${probe.name}`}
                       disabled={busy}
                       onClick={() => openEdit(probe)}
+                      onMouseEnter={() => prefetchForEdit(probe)}
+                      onFocus={() => prefetchForEdit(probe)}
                     >
                       <Pencil />
                     </Button>

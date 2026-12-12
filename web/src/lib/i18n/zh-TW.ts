@@ -309,6 +309,8 @@ export const zhTW: Record<TranslationKey, string> = {
   "plugins.marketError.detail.other": "已嘗試 {count} 個位址",
   "plugins.marketError.raw": "技術細節",
   "probes.title": "探測節點",
+  "probes.window": "統計視窗",
+  "probes.noMatch": "沒有符合的探針",
   "probes.successRate": "成功率",
   "probes.avgLatency": "平均延遲",
   "probes.checks": "次檢查",

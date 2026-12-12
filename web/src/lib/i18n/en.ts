@@ -319,6 +319,8 @@ export const en = {
   "plugins.marketError.raw": "Technical details",
 
   "probes.title": "Probes",
+  "probes.window": "Statistics window",
+  "probes.noMatch": "No probes match your filter",
   "probes.successRate": "Success rate",
   "probes.avgLatency": "Avg latency",
   "probes.checks": "checks",

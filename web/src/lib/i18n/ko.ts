@@ -323,6 +323,8 @@ export const ko: Record<TranslationKey, string> = {
   "plugins.marketError.raw": "기술 세부 정보",
 
   "probes.title": "프로브",
+  "probes.window": "통계 기간",
+  "probes.noMatch": "필터와 일치하는 프로브가 없어요",
   "probes.successRate": "성공률",
   "probes.avgLatency": "평균 지연",
   "probes.checks": "회 검사",

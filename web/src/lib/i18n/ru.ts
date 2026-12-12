@@ -334,6 +334,8 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "plugins.marketError.raw": "Технические подробности",
 
   "probes.title": "Пробы",
+  "probes.window": "Период статистики",
+  "probes.noMatch": "Нет проб, соответствующих фильтру",
   "probes.successRate": "Успешность",
   "probes.avgLatency": "Ср. задержка",
   "probes.checks": "проверки",

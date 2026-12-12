@@ -326,6 +326,8 @@ export const ja: Record<TranslationKey, string> = {
   "plugins.marketError.raw": "技術的な詳細",
 
   "probes.title": "プローブ",
+  "probes.window": "統計期間",
+  "probes.noMatch": "フィルターに一致するプローブがありません",
   "probes.successRate": "成功率",
   "probes.avgLatency": "平均レイテンシ",
   "probes.checks": "件のチェック",

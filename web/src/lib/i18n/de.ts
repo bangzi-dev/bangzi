@@ -323,6 +323,8 @@ export const de: Record<TranslationKey, string> = {
   "plugins.marketError.raw": "Technische Details",
 
   "probes.title": "Probes",
+  "probes.window": "Statistikzeitraum",
+  "probes.noMatch": "Keine Probe entspricht dem Filter",
   "probes.successRate": "Erfolgsquote",
   "probes.avgLatency": "Ø Latenz",
   "probes.checks": "Prüfungen",

@@ -324,6 +324,8 @@ export const es: Record<TranslationKey, string> = {
   "plugins.marketError.raw": "Detalles técnicos",
 
   "probes.title": "Sondas",
+  "probes.window": "Ventana de estadísticas",
+  "probes.noMatch": "Ninguna sonda coincide con el filtro",
   "probes.successRate": "Tasa de éxito",
   "probes.avgLatency": "Latencia media",
   "probes.checks": "comprobaciones",

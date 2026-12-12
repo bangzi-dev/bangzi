@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { QueryClientLike } from "@/lib/query-client";
 import type { ProbeWindow } from "@/lib/types";
@@ -18,6 +18,9 @@ export const probesQueryOptions = (window: ProbeWindow = "24h") =>
   queryOptions({
     queryKey: probesKeys.probes(window),
     queryFn: () => api.probes(window),
+    // Switching windows shows the previous window's numbers until the new
+    // ones land instead of flashing the list empty.
+    placeholderData: keepPreviousData,
   });
 
 export const probeDetailQueryOptions = (id: string, window: ProbeWindow = "24h") =>
@@ -32,8 +35,8 @@ export const probeTrendQueryOptions = (id: string, window: ProbeWindow = "24h") 
     queryFn: () => api.probeTrend(id, window),
   });
 
-export function useProbesQuery(window: ProbeWindow = "24h") {
-  return useQuery(probesQueryOptions(window));
+export function useProbesQuery(window: ProbeWindow = "24h", pollMs?: number) {
+  return useQuery({ ...probesQueryOptions(window), refetchInterval: pollMs });
 }
 
 export function useProbeDetailQuery(id: string | null, window: ProbeWindow = "24h") {

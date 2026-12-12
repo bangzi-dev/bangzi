@@ -318,6 +318,8 @@ export const zh: Record<TranslationKey, string> = {
   "plugins.marketError.raw": "技术细节",
 
   "probes.title": "探测节点",
+  "probes.window": "统计窗口",
+  "probes.noMatch": "没有匹配的探针",
   "probes.successRate": "成功率",
   "probes.avgLatency": "平均延迟",
   "probes.checks": "次检查",
