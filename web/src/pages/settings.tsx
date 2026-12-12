@@ -7,7 +7,6 @@ import {
   KeyRound,
   Plug,
   Plus,
-  Radio,
   SlidersHorizontal,
   Tag,
   Ticket,
@@ -38,16 +37,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api } from "@/lib/api";
 import { BUILD_REFRESH_EVENT } from "@/lib/build-info";
 import { formatDateTime, formatRelativeTime } from "@/lib/format";
-import type { APIToken, Probe, Settings } from "@/lib/types";
+import type { APIToken, Settings } from "@/lib/types";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  cacheSettings,
-  invalidateProbeQueries,
-  invalidateTokenQueries,
-  useProbesQuery,
-  useSettingsQuery,
-  useTokensQuery,
-} from "@/lib/queries/settings";
+import { cacheSettings, invalidateTokenQueries, useSettingsQuery, useTokensQuery } from "@/lib/queries/settings";
 import { useStatusPagesQuery } from "@/lib/queries/status-pages";
 import { useI18n } from "@/lib/use-i18n";
 import { SecretReveal } from "@/components/secret-reveal";
@@ -72,7 +64,6 @@ export function SettingsPage() {
   const queryClient = useQueryClient();
   const settings = useSettingsQuery();
   const pages = useStatusPagesQuery();
-  const probes = useProbesQuery();
   const tokens = useTokensQuery();
 
   const [form, setForm] = useState<Settings | null>(null);
@@ -81,15 +72,10 @@ export function SettingsPage() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [probeName, setProbeName] = useState("");
-  const [probeLocation, setProbeLocation] = useState("");
-  const [token, setToken] = useState<string | null>(null);
-  const [deletingProbe, setDeletingProbe] = useState<Probe | null>(null);
   const [newTokenName, setNewTokenName] = useState("");
   const [apiToken, setAPIToken] = useState<string | null>(null);
   const [deletingToken, setDeletingToken] = useState<APIToken | null>(null);
   const [passwordBusy, setPasswordBusy] = useState(false);
-  const [probeBusy, setProbeBusy] = useState(false);
   const [tokenBusy, setTokenBusy] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, boolean>>({});
   const [refreshConfirmOpen, setRefreshConfirmOpen] = useState(false);
@@ -164,37 +150,6 @@ export function SettingsPage() {
     }
   };
 
-  const createProbe = async (event: FormEvent) => {
-    event.preventDefault();
-    setProbeBusy(true);
-    try {
-      const created = await api.createProbe(probeName, probeLocation);
-      setToken(created.token);
-      setProbeName("");
-      setProbeLocation("");
-      toast(t("settings.probeCreated"));
-      void invalidateProbeQueries(queryClient);
-    } catch (cause) {
-      toast.error(errorMessage(cause, () => t("state.networkError")));
-    } finally {
-      setProbeBusy(false);
-    }
-  };
-
-  const removeProbe = async (probe: Probe) => {
-    setProbeBusy(true);
-    try {
-      await api.deleteProbe(probe.id);
-      toast(t("settings.probeDeleted"));
-      setDeletingProbe(null);
-      void invalidateProbeQueries(queryClient);
-    } catch (cause) {
-      toast.error(errorMessage(cause, () => t("state.networkError")));
-    } finally {
-      setProbeBusy(false);
-    }
-  };
-
   const createAPIToken = async (event: FormEvent) => {
     event.preventDefault();
     setTokenBusy(true);
@@ -230,7 +185,7 @@ export function SettingsPage() {
   // deliberately does not overwrite edits on its own). With unsaved edits
   // on screen it asks first, since adopting the fresh copy discards them.
   const refreshSettings = async () => {
-    const [fresh] = await Promise.all([settings.refetch(), pages.refetch(), probes.refetch(), tokens.refetch()]);
+    const [fresh] = await Promise.all([settings.refetch(), pages.refetch(), tokens.refetch()]);
     if (fresh.data) setForm(fresh.data);
   };
   const requestRefresh = () => {
@@ -243,7 +198,6 @@ export function SettingsPage() {
     { id: "plugins", label: t("settings.section.plugins"), icon: Plug },
     { id: "data", label: t("settings.section.data"), icon: Database },
     { id: "security", label: t("settings.section.security"), icon: KeyRound },
-    { id: "probes", label: t("settings.section.probes"), icon: Radio },
     { id: "api", label: t("settings.section.api"), icon: Ticket },
     { id: "about", label: t("settings.section.about"), icon: Info },
   ];
@@ -261,7 +215,7 @@ export function SettingsPage() {
         actions={
           <RefreshButton
             onRefresh={requestRefresh}
-            busy={settings.isFetching || pages.isFetching || probes.isFetching || tokens.isFetching}
+            busy={settings.isFetching || pages.isFetching || tokens.isFetching}
           />
         }
       />
@@ -551,109 +505,6 @@ export function SettingsPage() {
               </Panel>
             </section>
 
-            <section id="settings-probes" className="scroll-mt-6">
-              <Panel className="gap-0 py-0">
-                <CardHeader className="border-b py-4">
-                  <PanelTitle icon={Radio}>{t("settings.section.probes")}</PanelTitle>
-                  <CardDescription>{t("settings.probesHint")}</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4 py-5">
-                  {probes.error ? <ErrorBlock error={probes.error} onRetry={() => void probes.refetch()} /> : null}
-                  {probes.isPending ? <LoadingBlock rows={2} /> : null}
-
-                  {token ? (
-                    <SecretReveal
-                      title={t("settings.probeToken")}
-                      hint={t("settings.probeTokenHint")}
-                      value={token}
-                      onDismiss={() => setToken(null)}
-                    />
-                  ) : null}
-
-                  <form className="flex flex-wrap items-end gap-2" onSubmit={createProbe}>
-                    <Field className="min-w-48 flex-1">
-                      <FieldLabel htmlFor="probe-name" required>
-                        {t("settings.probeName")}
-                      </FieldLabel>
-                      <Input
-                        id="probe-name"
-                        placeholder={t("settings.probeNamePlaceholder")}
-                        value={probeName}
-                        onChange={(event) => setProbeName(event.target.value)}
-                        required
-                      />
-                    </Field>
-                    <Field className="min-w-48 flex-1">
-                      <FieldLabel htmlFor="probe-location" required>
-                        {t("settings.probeLocation")}
-                      </FieldLabel>
-                      <Input
-                        id="probe-location"
-                        placeholder={t("settings.probeLocationPlaceholder")}
-                        value={probeLocation}
-                        onChange={(event) => setProbeLocation(event.target.value)}
-                        required
-                      />
-                    </Field>
-                    <Button type="submit" variant="outline" disabled={probeBusy}>
-                      <Plus />
-                      {t("settings.newProbe")}
-                    </Button>
-                  </form>
-                  <p className="text-[11px] text-muted-foreground">{t("settings.appliesImmediately")}</p>
-
-                  {!probes.isPending && (probes.data ?? []).length === 0 ? (
-                    <EmptyBlock message={t("settings.noProbes")} />
-                  ) : null}
-                </CardContent>
-                {!probes.isPending && (probes.data ?? []).length > 0 ? (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{t("settings.probeName")}</TableHead>
-                        <TableHead className="hidden sm:table-cell">{t("settings.probeLocation")}</TableHead>
-                        <TableHead>{t("plugins.version")}</TableHead>
-                        <TableHead className="hidden sm:table-cell">{t("settings.protocol")}</TableHead>
-                        <TableHead>{t("settings.lastSeen")}</TableHead>
-                        <TableHead className="w-12" />
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {(probes.data ?? []).map((probe) => (
-                        <TableRow key={probe.id}>
-                          <TableCell className="font-medium">{probe.name}</TableCell>
-                          <TableCell className="hidden text-xs text-muted-foreground sm:table-cell">
-                            {probe.location}
-                          </TableCell>
-                          <TableCell className="num font-mono text-xs">{probe.version ?? "—"}</TableCell>
-                          <TableCell className="hidden font-mono text-xs sm:table-cell">
-                            {probe.protocolVersion}
-                          </TableCell>
-                          <TableCell className="num text-xs text-muted-foreground">
-                            {probe.lastSeenAt
-                              ? formatRelativeTime(probe.lastSeenAt, Date.now(), locale)
-                              : t("settings.never")}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              className={DANGER_ACTION}
-                              aria-label={t("action.remove")}
-                              disabled={probeBusy}
-                              onClick={() => setDeletingProbe(probe)}
-                            >
-                              <Trash2 />
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                ) : null}
-              </Panel>
-            </section>
-
             <section id="settings-api" className="scroll-mt-6">
               <Panel className="gap-0 py-0">
                 <CardHeader className="border-b py-4">
@@ -770,17 +621,6 @@ export function SettingsPage() {
           </div>
         </div>
       ) : null}
-
-      <ConfirmActionDialog
-        open={deletingProbe !== null}
-        onCancel={() => setDeletingProbe(null)}
-        title={t("action.remove")}
-        description={t("settings.probeDeleteConfirm", { name: deletingProbe?.name ?? "" })}
-        confirmLabel={t("action.remove")}
-        destructive
-        busy={probeBusy}
-        onConfirm={() => deletingProbe && void removeProbe(deletingProbe)}
-      />
 
       <ConfirmActionDialog
         open={deletingToken !== null}

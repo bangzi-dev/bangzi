@@ -4,6 +4,7 @@ export type Route =
   | { name: "monitor"; id: number }
   | { name: "channels" }
   | { name: "plugins" }
+  | { name: "probes" }
   | { name: "status-pages" }
   | { name: "maintenance" }
   | { name: "status-page"; id: number }
@@ -15,6 +16,7 @@ const STATIC: Record<string, Route["name"]> = {
   "/monitors": "monitors",
   "/channels": "channels",
   "/plugins": "plugins",
+  "/probes": "probes",
   "/status-pages": "status-pages",
   "/maintenance": "maintenance",
   "/settings": "settings",

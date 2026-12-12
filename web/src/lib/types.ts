@@ -332,6 +332,42 @@ export type Probe = {
   createdAt: string;
 };
 
+/** A probe plus the observations shown beside it in the list: assignment and
+ *  current-state counts, and the last 24h of checks it reported. The rate
+ *  and latency fields are absent when it reported nothing in the window. */
+export type ProbeSummary = Probe & {
+  assignedMonitors: number;
+  upMonitors: number;
+  downMonitors: number;
+  checks24h: number;
+  ok24h: number;
+  successRate24h?: number;
+  avgLatencyMs24h?: number;
+  lastResultAt?: string;
+};
+
+/** One monitor assigned to a probe, as that probe last reported it. */
+export type ProbeMonitor = {
+  monitorId: number;
+  name: string;
+  enabled: boolean;
+  status: CheckStatus;
+  lastCheckAt?: string;
+  lastLatencyMs?: number;
+  lastMessage?: string;
+};
+
+export type ProbeDetail = ProbeSummary & {
+  monitors: ProbeMonitor[];
+};
+
+/** A partial probe edit: absent fields keep their stored values. */
+export type ProbeUpdateInput = {
+  name?: string;
+  location?: string;
+  enabled?: boolean;
+};
+
 export type User = { id: number; username: string };
 
 export type Session = {

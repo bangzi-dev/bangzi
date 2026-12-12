@@ -24,6 +24,9 @@ import type {
   PluginInfo,
   Probe,
   ProbeCreated,
+  ProbeDetail,
+  ProbeSummary,
+  ProbeUpdateInput,
   Session,
   Settings,
   StatusPage,
@@ -232,8 +235,11 @@ export const api = {
   createToken: (name: string) => request<APITokenCreated>("tokens", { method: "POST", ...json({ name }) }),
   deleteToken: (id: number) => request<void>(`tokens/${id}`, { method: "DELETE" }),
 
-  probes: () => request<Probe[]>("probes"),
+  probes: () => request<ProbeSummary[]>("probes"),
   createProbe: (name: string, location: string) =>
     request<ProbeCreated>("probes", { method: "POST", ...json({ name, location }) }),
+  probeDetail: (id: string) => request<ProbeDetail>(`probes/${encodeURIComponent(id)}`),
+  updateProbe: (id: string, input: ProbeUpdateInput) =>
+    request<Probe>(`probes/${encodeURIComponent(id)}`, { method: "PUT", ...json(input) }),
   deleteProbe: (id: string) => request<void>(`probes/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };

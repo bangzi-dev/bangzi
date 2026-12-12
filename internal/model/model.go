@@ -219,6 +219,43 @@ type Probe struct {
 	CreatedAt       time.Time  `json:"createdAt"`
 }
 
+// ProbeSummary is a probe together with the observations the console shows
+// next to it in one list render: how many monitors are assigned to it, how
+// its monitors currently stand there, and what the last 24 hours of checks
+// it reported looked like. The 24h fields are nil/zero rather than invented
+// when the probe reported nothing in the window: a freshly registered probe
+// has no history, and a fabricated 100% would read as health.
+type ProbeSummary struct {
+	Probe
+	AssignedMonitors int        `json:"assignedMonitors"`
+	UpMonitors       int        `json:"upMonitors"`
+	DownMonitors     int        `json:"downMonitors"`
+	Checks24h        int        `json:"checks24h"`
+	OK24h            int        `json:"ok24h"`
+	SuccessRate24h   *float64   `json:"successRate24h,omitempty"`
+	AvgLatencyMs24h  *float64   `json:"avgLatencyMs24h,omitempty"`
+	LastResultAt     *time.Time `json:"lastResultAt,omitempty"`
+}
+
+// ProbeMonitor is one monitor assigned to a probe, with the state that probe
+// last reported for it. A monitor the probe has not checked yet is pending
+// with no last-check fields.
+type ProbeMonitor struct {
+	MonitorID     int64         `json:"monitorId"`
+	Name          string        `json:"name"`
+	Enabled       bool          `json:"enabled"`
+	Status        MonitorStatus `json:"status"`
+	LastCheckAt   *time.Time    `json:"lastCheckAt,omitempty"`
+	LastLatencyMs *int64        `json:"lastLatencyMs,omitempty"`
+	LastMessage   string        `json:"lastMessage,omitempty"`
+}
+
+// ProbeDetail is a probe summary plus every monitor assigned to it.
+type ProbeDetail struct {
+	ProbeSummary
+	Monitors []ProbeMonitor `json:"monitors"`
+}
+
 // EventType is the notification event kind handed to notifier plugins.
 type EventType string
 

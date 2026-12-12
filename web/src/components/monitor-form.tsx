@@ -35,7 +35,7 @@ import { localizeSchema } from "@/lib/plugin-i18n";
 import type { CheckOutcome, Monitor, MonitorInput, MonitorKind } from "@/lib/types";
 import { useChannelsQuery } from "@/lib/queries/channels";
 import { usePluginQuery, usePluginsQuery } from "@/lib/queries/plugins";
-import { useProbesQuery } from "@/lib/queries/settings";
+import { useProbesQuery } from "@/lib/queries/probes";
 import { useI18n } from "@/lib/use-i18n";
 import { parseBoundedInteger } from "@/lib/form-validation";
 import { formatDuration, formatLatency } from "@/lib/format";

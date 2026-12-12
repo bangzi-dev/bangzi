@@ -19,13 +19,12 @@ import {
 import {
   cacheSettings,
   invalidateMaintenanceQueries,
-  invalidateProbeQueries,
   invalidateTokenQueries,
   maintenancesQueryOptions,
-  probesQueryOptions,
   settingsQueryOptions,
   tokensQueryOptions,
 } from "@/lib/queries/settings";
+import { invalidateProbeQueries, probeDetailQueryOptions, probesQueryOptions } from "@/lib/queries/probes";
 import {
   announcementsQueryOptions,
   cacheStatusPage,
@@ -71,6 +70,9 @@ describe("query options", () => {
     expect(keyOf(channelDeliveriesQueryOptions(9))).toEqual(["channel-deliveries", 9]);
     expect(keyOf(settingsQueryOptions())).toEqual(["settings"]);
     expect(keyOf(probesQueryOptions())).toEqual(["probes"]);
+    // The detail hangs below the list key, so invalidateProbeQueries (a
+    // prefix invalidation) refreshes an open detail along with the list.
+    expect(keyOf(probeDetailQueryOptions("probe-1"))).toEqual(["probes", "probe-1"]);
     expect(keyOf(maintenancesQueryOptions())).toEqual(["maintenances"]);
     expect(keyOf(statusPagesQueryOptions())).toEqual(["status-pages"]);
   });

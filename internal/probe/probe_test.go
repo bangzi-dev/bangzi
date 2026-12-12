@@ -101,6 +101,75 @@ func TestHandshakeIdentifiesProbe(t *testing.T) {
 	}
 }
 
+// The version a probe reports at handshake must reach the store: the
+// heartbeat written during authentication carries the previously stored
+// values, so without recording the handshake the console would show the
+// registration-time version (empty) forever.
+func TestHandshakeRecordsReportedVersion(t *testing.T) {
+	h := newHarness(t)
+	client := NewClient(h.server.URL, h.token, nil)
+	ctx := context.Background()
+
+	if _, err := client.Handshake(ctx, HandshakeRequest{
+		Name: "Shanghai", Location: "Shanghai · Tencent Cloud", Version: "1.2.3", ProtocolVersion: ProtocolVersion,
+	}); err != nil {
+		t.Fatalf("Handshake: %v", err)
+	}
+	recorded, err := h.store.GetProbe(ctx, h.probe.ID)
+	if err != nil {
+		t.Fatalf("GetProbe: %v", err)
+	}
+	if recorded.Version != "1.2.3" {
+		t.Errorf("stored version = %q, want the reported 1.2.3", recorded.Version)
+	}
+	if recorded.ProtocolVersion != ProtocolVersion {
+		t.Errorf("stored protocol = %d, want %d", recorded.ProtocolVersion, ProtocolVersion)
+	}
+	if recorded.Name != "Shanghai" {
+		t.Errorf("handshake must not rename the probe, name = %q", recorded.Name)
+	}
+}
+
+// A probe holding the event stream open polls nothing; the keepalive tick
+// must still advance last-seen or the console reads a healthy probe offline.
+func TestStreamKeepaliveAdvancesLastSeen(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	srv := NewServer(h.cfg, h.store, h.sched, nil, "test", nil)
+	srv.keepAliveInterval = 50 * time.Millisecond
+	streamServer := httptest.NewServer(srv.Handler())
+	defer streamServer.Close()
+
+	streamCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	client := NewClient(streamServer.URL, h.token, nil)
+	done := make(chan error, 1)
+	connectedAt := time.Now().UTC()
+	go func() { done <- client.Stream(streamCtx, func(string) {}) }()
+
+	// Authentication on connect writes a heartbeat at connect time. Require
+	// one well past that (several keepalive ticks in) so this proves the tick
+	// writes, not just the connect.
+	wantAfter := connectedAt.Add(120 * time.Millisecond)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		recorded, err := h.store.GetProbe(ctx, h.probe.ID)
+		if err != nil {
+			t.Fatalf("GetProbe: %v", err)
+		}
+		if recorded.LastSeenAt != nil && recorded.LastSeenAt.After(wantAfter) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("last-seen = %v, want a keepalive heartbeat after %v while the stream was open", recorded.LastSeenAt, wantAfter)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	cancel()
+	<-done
+}
+
 func TestHandshakeRejectsUnknownToken(t *testing.T) {
 	h := newHarness(t)
 	client := NewClient(h.server.URL, "not-a-real-token", nil)

@@ -68,6 +68,7 @@ const MonitorDetailPage = lazyPage(() =>
 );
 const MonitorsPage = lazyPage(() => import("./pages/monitors").then((m) => ({ default: m.MonitorsPage })));
 const PluginsPage = lazyPage(() => import("./pages/plugins").then((m) => ({ default: m.PluginsPage })));
+const ProbesPage = lazyPage(() => import("./pages/probes").then((m) => ({ default: m.ProbesPage })));
 const SettingsPage = lazyPage(() => import("./pages/settings").then((m) => ({ default: m.SettingsPage })));
 const StatusPageEditorPage = lazyPage(() =>
   import("./pages/status-page-editor").then((m) => ({ default: m.StatusPageEditorPage })),
@@ -127,6 +128,7 @@ function Routes({ session, build, onSession }: { session: Session; build: BuildI
           {route.name === "monitor" ? <MonitorDetailPage id={route.id} /> : null}
           {route.name === "channels" ? <ChannelsPage /> : null}
           {route.name === "plugins" ? <PluginsPage /> : null}
+          {route.name === "probes" ? <ProbesPage /> : null}
           {route.name === "status-pages" ? <StatusPagesPage /> : null}
           {route.name === "maintenance" ? <MaintenancePage /> : null}
           {route.name === "status-page" ? <StatusPageEditorPage key={route.id} id={route.id} /> : null}

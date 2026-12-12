@@ -7,6 +7,7 @@ test("parses the static routes", () => {
   expect(parseRoute("#/monitors")).toEqual({ name: "monitors" });
   expect(parseRoute("#/channels")).toEqual({ name: "channels" });
   expect(parseRoute("#/plugins")).toEqual({ name: "plugins" });
+  expect(parseRoute("#/probes")).toEqual({ name: "probes" });
   expect(parseRoute("#/settings")).toEqual({ name: "settings" });
 });
 
@@ -25,6 +26,7 @@ test("round-trips routes through paths and hrefs", () => {
     { name: "overview" },
     { name: "monitors" },
     { name: "monitor", id: 7 },
+    { name: "probes" },
     { name: "settings" },
   ] as const) {
     expect(parseRoute(routeHref(route))).toEqual(route);

@@ -3,12 +3,11 @@ import { api } from "@/lib/api";
 import type { QueryClientLike } from "@/lib/query-client";
 import type { Settings } from "@/lib/types";
 
-// Settings-domain resources: the settings document itself, detection
-// locations (probes, managed on the settings page), API tokens and
-// maintenance windows (listed on their own page, edited alongside).
+// Settings-domain resources: the settings document itself, API tokens and
+// maintenance windows (listed on their own page, edited alongside). Probes
+// moved to lib/queries/probes with their own page.
 const settingsKeys = {
   settings: () => ["settings"] as const,
-  probes: () => ["probes"] as const,
   tokens: () => ["tokens"] as const,
   maintenances: () => ["maintenances"] as const,
 };
@@ -17,12 +16,6 @@ export const settingsQueryOptions = () =>
   queryOptions({
     queryKey: settingsKeys.settings(),
     queryFn: () => api.settings(),
-  });
-
-export const probesQueryOptions = () =>
-  queryOptions({
-    queryKey: settingsKeys.probes(),
-    queryFn: () => api.probes(),
   });
 
 export const tokensQueryOptions = () =>
@@ -41,10 +34,6 @@ export function useSettingsQuery() {
   return useQuery(settingsQueryOptions());
 }
 
-export function useProbesQuery() {
-  return useQuery(probesQueryOptions());
-}
-
 export function useTokensQuery() {
   return useQuery(tokensQueryOptions());
 }
@@ -58,10 +47,6 @@ export function useMaintenancesQuery() {
 // without a refetch (which would reset the form via the sync effect).
 export function cacheSettings(client: QueryClientLike, saved: Settings) {
   client.setQueryData(settingsKeys.settings(), saved);
-}
-
-export function invalidateProbeQueries(client: QueryClientLike) {
-  return client.invalidateQueries({ queryKey: settingsKeys.probes() });
 }
 
 export function invalidateTokenQueries(client: QueryClientLike) {

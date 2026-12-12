@@ -48,6 +48,9 @@ type Server struct {
 
 	mu      sync.Mutex
 	streams map[string]chan struct{}
+	// keepAliveInterval is the idle-stream comment cadence; a field so tests
+	// can shorten it instead of waiting out the production value.
+	keepAliveInterval time.Duration
 }
 
 // NewServer builds the probe-facing HTTP handler. secrets may be nil, in which
@@ -57,13 +60,14 @@ func NewServer(cfg config.Config, st *store.Store, sink ResultSink, secrets Secr
 		logger = slog.Default()
 	}
 	return &Server{
-		cfg:           cfg,
-		store:         st,
-		sink:          sink,
-		secrets:       secrets,
-		logger:        logger,
-		serverVersion: serverVersion,
-		streams:       map[string]chan struct{}{},
+		cfg:               cfg,
+		store:             st,
+		sink:              sink,
+		secrets:           secrets,
+		logger:            logger,
+		serverVersion:     serverVersion,
+		streams:           map[string]chan struct{}{},
+		keepAliveInterval: 20 * time.Second,
 	}
 }
 
@@ -140,6 +144,16 @@ func (s *Server) handleHandshake(w http.ResponseWriter, r *http.Request, probe s
 		response.Location = firstNonEmpty(probe.Location, body.Location)
 	}
 
+	// The probe reports its own version at handshake; the heartbeat written by
+	// authenticated used the stored values, so without this the console would
+	// show the registration-time version forever. Only the reported facts are
+	// recorded here — name/location/enabled keep their stored values.
+	if body.Version != "" || body.ProtocolVersion != 0 {
+		if err := s.store.UpdateProbeHeartbeat(r.Context(), probe.ID, firstNonEmpty(body.Version, probe.Version), firstNonZero(body.ProtocolVersion, probe.ProtocolVersion), time.Now().UTC()); err != nil {
+			s.logger.Warn("record probe version", "probe", probe.ID, "error", err)
+		}
+	}
+
 	writeJSON(w, http.StatusOK, response)
 }
 
@@ -178,7 +192,11 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request, probe stor
 	fmt.Fprintf(w, "event: config\ndata: %q\n\n", revision)
 	flusher.Flush()
 
-	ticker := time.NewTicker(20 * time.Second)
+	keepAlive := s.keepAliveInterval
+	if keepAlive <= 0 {
+		keepAlive = 20 * time.Second
+	}
+	ticker := time.NewTicker(keepAlive)
 	defer ticker.Stop()
 
 	for {
@@ -198,6 +216,12 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request, probe stor
 			flusher.Flush()
 		case <-ticker.C:
 			// A comment frame keeps intermediaries from closing an idle stream.
+			// The heartbeat matters as much as the frame: while the stream is
+			// open the probe polls nothing, so without this its last-seen time
+			// would freeze at connect and read as offline.
+			if err := s.store.UpdateProbeHeartbeat(r.Context(), probe.ID, probe.Version, probe.ProtocolVersion, time.Now().UTC()); err != nil {
+				s.logger.Warn("record probe heartbeat", "probe", probe.ID, "error", err)
+			}
 			fmt.Fprint(w, ": keepalive\n\n")
 			flusher.Flush()
 		}
@@ -367,6 +391,15 @@ func HashToken(token string) string {
 func sha256Sum(payload []byte) []byte {
 	sum := sha256.Sum256(payload)
 	return sum[:]
+}
+
+func firstNonZero(values ...int) int {
+	for _, value := range values {
+		if value != 0 {
+			return value
+		}
+	}
+	return 0
 }
 
 func firstNonEmpty(values ...string) string {
