@@ -24,16 +24,17 @@ services:
     image: ghcr.io/bangzi-dev/bangzi-probe:latest
     container_name: bangzi-probe
     restart: unless-stopped
+    # The image entrypoint is just the binary, so the required
+    # --server/--token flags have to be passed here; the binary reads no
+    # env vars for them. Array form, not a shell string: the distroless
+    # image has no shell. --name/--location are omitted on purpose — the
+    # probe is named at registration time in the web UI.
     command:
       - "run"
       - "--server"
       - "${BANGZI_PROBE_SERVER:?set BANGZI_PROBE_SERVER in .env (e.g. https://bangzi.example.com)}"
       - "--token"
       - "${BANGZI_PROBE_TOKEN:?set BANGZI_PROBE_TOKEN in .env (from Settings -> Detection locations)}"
-      - "--name"
-      - "${BANGZI_PROBE_NAME:-remote-probe}"
-      - "--location"
-      - "${BANGZI_PROBE_LOCATION:-remote}"
     volumes:
       - ./probe-data:/data
     # Optional knobs (see "Configuration" in the README):
