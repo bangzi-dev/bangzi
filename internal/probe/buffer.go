@@ -143,11 +143,11 @@ func (b *Buffer) scan(genPath string, offset int64) (endsWithNewline bool, err e
 	var pos int64
 	endsWithNewline = true
 	for {
-		line, tooLong, readErr := readLineLimited(reader, maxScanLineBytes)
-		if len(line) > 0 {
+		line, consumed, lineEndsWithNewline, tooLong, readErr := readLineLimited(reader, maxScanLineBytes)
+		if consumed > 0 {
 			start := pos
-			pos += int64(len(line))
-			endsWithNewline = line[len(line)-1] == '\n'
+			pos += consumed
+			endsWithNewline = lineEndsWithNewline
 			if start >= offset && !tooLong && json.Valid(line) {
 				b.lines = append(b.lines, lineRange{start: start, end: pos})
 			}
@@ -165,10 +165,13 @@ func (b *Buffer) scan(genPath string, offset int64) (endsWithNewline bool, err e
 
 // readLineLimited reads one newline-terminated line. A line past the limit is
 // consumed but reported tooLong with no payload, mirroring the old scanner's
-// refusal to hold a torn giant in memory.
-func readLineLimited(reader *bufio.Reader, limit int) (line []byte, tooLong bool, err error) {
+// refusal to hold a torn giant in memory. consumed always counts every byte
+// the line occupied in the file — including the discarded ones — because the
+// next line's offset depends on it.
+func readLineLimited(reader *bufio.Reader, limit int) (line []byte, consumed int64, endsWithNewline bool, tooLong bool, err error) {
 	for {
 		fragment, readErr := reader.ReadSlice('\n')
+		consumed += int64(len(fragment))
 		if !tooLong {
 			line = append(line, fragment...)
 			if len(line) > limit {
@@ -179,7 +182,8 @@ func readLineLimited(reader *bufio.Reader, limit int) (line []byte, tooLong bool
 		if readErr == bufio.ErrBufferFull {
 			continue
 		}
-		return line, tooLong, readErr
+		endsWithNewline = readErr == nil && len(fragment) > 0
+		return line, consumed, endsWithNewline, tooLong, readErr
 	}
 }
 

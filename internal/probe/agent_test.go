@@ -3,6 +3,10 @@ package probe
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -160,5 +164,220 @@ func TestRefreshSkipsUnchangedRevision(t *testing.T) {
 	}
 	if got := applied.Load(); got != 1 {
 		t.Fatalf("post-assignment hook ran %d times for one revision, want 1", got)
+	}
+}
+
+// A revision is only marked applied once the whole refresh succeeded. If
+// the post-assignment hook fails, the next refresh must retry the same
+// revision instead of skipping it forever.
+func TestRefreshRetriesRevisionWhenHookFails(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	if _, err := h.store.CreateMonitor(ctx, model.Monitor{
+		Name: "tcp", Kind: model.KindTCP, Target: "127.0.0.1:9",
+		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+		ProbeIDs: []string{h.probe.ID}, Enabled: true,
+	}); err != nil {
+		t.Fatalf("CreateMonitor: %v", err)
+	}
+
+	var hookFail atomic.Bool
+	hookFail.Store(true)
+	var hookRuns atomic.Int32
+	agent, err := NewAgent(AgentOptions{
+		ServerURL: h.server.URL,
+		Token:     h.token,
+		DataDir:   filepath.Join(t.TempDir(), "probe"),
+		OnConfigApplied: func(ctx context.Context) error {
+			hookRuns.Add(1)
+			if hookFail.Load() {
+				return errors.New("transient record failure")
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewAgent: %v", err)
+	}
+	defer agent.stopAll()
+
+	for i := 0; i < 2; i++ {
+		if err := agent.refresh(ctx); err != nil {
+			t.Fatalf("refresh %d: %v", i, err)
+		}
+	}
+	if got := hookRuns.Load(); got != 2 {
+		t.Fatalf("hook ran %d times while failing, want a retry per refresh (2)", got)
+	}
+
+	hookFail.Store(false)
+	if err := agent.refresh(ctx); err != nil {
+		t.Fatalf("refresh after recovery: %v", err)
+	}
+	if err := agent.refresh(ctx); err != nil {
+		t.Fatalf("refresh after applied: %v", err)
+	}
+	if got := hookRuns.Load(); got != 3 {
+		t.Fatalf("hook ran %d times, want 3 (2 failures + 1 success, then skipped)", got)
+	}
+}
+
+// blockingRunner holds its (single) call open until released, for tests that
+// need a check provably in flight.
+type blockingRunner struct {
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+	calls   atomic.Int32
+}
+
+func (r *blockingRunner) Check(ctx context.Context, pluginID, target string, cfg json.RawMessage) (model.CheckOutcome, error) {
+	r.calls.Add(1)
+	r.once.Do(func() { close(r.entered) })
+	select {
+	case <-ctx.Done():
+		return model.CheckOutcome{}, ctx.Err()
+	case <-r.release:
+		return model.CheckOutcome{OK: true}, nil
+	}
+}
+
+// A monitor queued on the concurrency cap must abandon its check when its
+// context dies instead of waiting for a slot and then running anyway.
+func TestAgentQueuedCheckHonoursCancellation(t *testing.T) {
+	runner := &blockingRunner{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	agent, err := NewAgent(AgentOptions{
+		ServerURL:           "http://127.0.0.1:1",
+		Token:               "test",
+		DataDir:             filepath.Join(t.TempDir(), "probe"),
+		Plugins:             runner,
+		MaxConcurrentChecks: 1,
+	})
+	if err != nil {
+		t.Fatalf("NewAgent: %v", err)
+	}
+	spec := func(id int64) MonitorSpec {
+		return MonitorSpec{
+			ID: id, Kind: string(model.KindPlugin), PluginID: "fake",
+			Target: "127.0.0.1:9", IntervalSec: 10, TimeoutSec: 5,
+		}
+	}
+
+	ctxA, cancelA := context.WithCancel(context.Background())
+	doneA := make(chan struct{})
+	go func() { defer close(doneA); agent.runMonitor(ctxA, spec(1), 0) }()
+	select {
+	case <-runner.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("first check never started")
+	}
+
+	ctxB, cancelB := context.WithCancel(context.Background())
+	doneB := make(chan struct{})
+	go func() { defer close(doneB); agent.runMonitor(ctxB, spec(2), 0) }()
+	// Give B its chance to queue on the semaphore, then cancel it there.
+	time.Sleep(100 * time.Millisecond)
+	cancelB()
+	select {
+	case <-doneB:
+	case <-time.After(10 * time.Second):
+		t.Fatal("queued monitor did not exit when its context was cancelled")
+	}
+	if got := runner.calls.Load(); got != 1 {
+		t.Fatalf("runner calls = %d, want 1 (the cancelled queued check never ran)", got)
+	}
+
+	close(runner.release)
+	cancelA()
+	<-doneA
+}
+
+// The event stream announces the current revision the moment it connects.
+// Since Run refreshes before connecting, that announcement must not trigger
+// a second fetch of the same assignment.
+func TestAgentRunDoesNotRefetchAssignmentOnStreamConnect(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	h := newHarness(t)
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			conn.Close()
+		}
+	}()
+
+	monitorID, err := h.store.CreateMonitor(ctx, model.Monitor{
+		Name: "tcp", Kind: model.KindTCP, Target: listener.Addr().String(),
+		IntervalSec: 60, TimeoutSec: 5, Retries: 1, RetryIntervalSec: 5,
+		ProbeIDs: []string{h.probe.ID}, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateMonitor: %v", err)
+	}
+
+	var configHits atomic.Int32
+	counting := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == PathConfig {
+			configHits.Add(1)
+		}
+		h.server.Config.Handler.ServeHTTP(w, r)
+	})
+	srv := httptest.NewServer(counting)
+	defer srv.Close()
+
+	agent, err := NewAgent(AgentOptions{
+		ServerURL:     srv.URL,
+		Token:         h.token,
+		Name:          "Shanghai",
+		Location:      "上海",
+		Version:       "test",
+		DataDir:       filepath.Join(t.TempDir(), "probe"),
+		FlushInterval: 100 * time.Millisecond,
+		PollInterval:  200 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewAgent: %v", err)
+	}
+
+	agentCtx, stopAgent := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- agent.Run(agentCtx) }()
+
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		state, err := h.store.GetMonitorState(ctx, monitorID, h.probe.ID)
+		if err == nil && state.Status == model.StatusUp {
+			break
+		}
+		if time.Now().After(deadline) {
+			stopAgent()
+			t.Fatalf("probe never reported (state err %v)", err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	// The stream connects immediately after the first fetch and announces its
+	// revision at once; give that announcement its moment to (not) land.
+	time.Sleep(750 * time.Millisecond)
+	stopAgent()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("agent did not stop")
+	}
+
+	if got := configHits.Load(); got != 1 {
+		t.Fatalf("assignment fetched %d times, want exactly 1 (stream-connect announcement must be dropped)", got)
 	}
 }

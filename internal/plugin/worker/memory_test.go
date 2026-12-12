@@ -84,3 +84,21 @@ func TestMemoryGuardDoesNotSampleWhileIdle(t *testing.T) {
 		t.Fatal("guard reports active with no watched VM")
 	}
 }
+
+// unwatch releases only the VM it is given: a stale release from an earlier
+// call must not disarm the guard while a later call is running.
+func TestMemoryGuardUnwatchOnlyReleasesWatchedVM(t *testing.T) {
+	g := newMemoryGuard(1 << 30)
+	vm, other := goja.New(), goja.New()
+
+	g.watch(vm)
+	g.unwatch(other)
+	if !g.active() {
+		t.Fatal("unwatching a different VM disarmed the guard")
+	}
+
+	g.unwatch(vm)
+	if g.active() {
+		t.Fatal("guard still active after unwatching its VM")
+	}
+}

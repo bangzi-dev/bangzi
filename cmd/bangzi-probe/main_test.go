@@ -1,8 +1,17 @@
 package main
 
 import (
+	"context"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/bangzi-dev/bangzi/internal/config"
+	"github.com/bangzi-dev/bangzi/internal/db"
+	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
 func TestParseCommand(t *testing.T) {
@@ -54,4 +63,73 @@ func TestEnvInts(t *testing.T) {
 			t.Fatalf("garbage: got %d, want fallback 7", got)
 		}
 	})
+}
+
+// syncPlugins runs on every applied assignment. Re-recording an unchanged
+// plugin must be a no-op: the unconditional upsert it replaced wrote the
+// database on every refresh and reset the plugin's failure accounting to
+// zero, disguising a plugin that keeps failing.
+func TestSyncPluginsPreservesFailureAccounting(t *testing.T) {
+	ctx := context.Background()
+	cfg := config.Defaults()
+	cfg.DataDir = t.TempDir()
+	if err := cfg.EnsureDirs(); err != nil {
+		t.Fatalf("EnsureDirs: %v", err)
+	}
+	handle, err := db.Open(ctx, cfg.DBPath())
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { handle.Close() })
+	st := store.New(handle)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	dir := filepath.Join(cfg.PluginsDir(), "demo")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatalf("mkdir plugin dir: %v", err)
+	}
+	manifest := `{"id":"demo","name":"Demo","version":"1.0.0","hostApiVersion":"^1.0.0","kind":"check","entry":"index.js","permissions":{"network":[]}}`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+
+	if err := syncPlugins(ctx, cfg, st, logger); err != nil {
+		t.Fatalf("first syncPlugins: %v", err)
+	}
+	record, err := st.GetPlugin(ctx, "demo")
+	if err != nil {
+		t.Fatalf("GetPlugin after first sync: %v", err)
+	}
+	if !record.Enabled || record.Version != "1.0.0" {
+		t.Fatalf("record after first sync = %+v, want enabled v1.0.0", record)
+	}
+
+	if err := st.SetPluginStatus(ctx, "demo", true, 3, "boom"); err != nil {
+		t.Fatalf("SetPluginStatus: %v", err)
+	}
+	if err := syncPlugins(ctx, cfg, st, logger); err != nil {
+		t.Fatalf("second syncPlugins: %v", err)
+	}
+	record, err = st.GetPlugin(ctx, "demo")
+	if err != nil {
+		t.Fatalf("GetPlugin after second sync: %v", err)
+	}
+	if record.FailureCount != 3 || record.LastError != "boom" {
+		t.Fatalf("unchanged plugin was re-recorded: failureCount=%d lastError=%q, want 3/\"boom\"", record.FailureCount, record.LastError)
+	}
+
+	// A record that diverges (here: disabled) is still rewritten by the sync.
+	if err := st.SetPluginStatus(ctx, "demo", false, 3, "boom"); err != nil {
+		t.Fatalf("SetPluginStatus disable: %v", err)
+	}
+	if err := syncPlugins(ctx, cfg, st, logger); err != nil {
+		t.Fatalf("third syncPlugins: %v", err)
+	}
+	record, err = st.GetPlugin(ctx, "demo")
+	if err != nil {
+		t.Fatalf("GetPlugin after third sync: %v", err)
+	}
+	if !record.Enabled {
+		t.Fatalf("disabled record was not re-enabled by sync: %+v", record)
+	}
 }
