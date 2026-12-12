@@ -2,6 +2,7 @@ package statuspage
 
 import (
 	"fmt"
+	"html/template"
 	"strconv"
 	"strings"
 )
@@ -184,7 +185,7 @@ var catalog = map[Language]messages{
 		"domain":            "Domain",
 		"certExpiredDays":   "expired %d days ago",
 		"certExpiresInDays": "expires in %d day(s)",
-		"poweredBy":         "Powered by",
+		"poweredBy":         "Powered by %s",
 		"refreshedEvery":    "Refreshed every %ds",
 		"statusUp":          "up",
 		"statusDown":        "down",
@@ -215,7 +216,7 @@ var catalog = map[Language]messages{
 		"domain":            "域名",
 		"certExpiredDays":   "已于 %d 天前过期",
 		"certExpiresInDays": "将在 %d 天后到期",
-		"poweredBy":         "由",
+		"poweredBy":         "由 %s 提供",
 		"refreshedEvery":    "每 %d 秒刷新",
 		"statusUp":          "正常",
 		"statusDown":        "故障",
@@ -246,7 +247,7 @@ var catalog = map[Language]messages{
 		"domain":            "網域",
 		"certExpiredDays":   "已於 %d 天前過期",
 		"certExpiresInDays": "將在 %d 天後到期",
-		"poweredBy":         "由",
+		"poweredBy":         "由 %s 提供",
 		"refreshedEvery":    "每 %d 秒重新整理",
 		"statusUp":          "正常",
 		"statusDown":        "故障",
@@ -277,7 +278,7 @@ var catalog = map[Language]messages{
 		"domain":            "ドメイン",
 		"certExpiredDays":   "%d 日前に期限切れ",
 		"certExpiresInDays": "%d 日後に期限切れ",
-		"poweredBy":         "Powered by",
+		"poweredBy":         "%s によって提供",
 		"refreshedEvery":    "%d 秒ごとに更新",
 		"statusUp":          "正常",
 		"statusDown":        "ダウン",
@@ -308,7 +309,7 @@ var catalog = map[Language]messages{
 		"domain":            "Domínio",
 		"certExpiredDays":   "venceu há %d dias",
 		"certExpiresInDays": "vence em %d dia(s)",
-		"poweredBy":         "Powered by",
+		"poweredBy":         "Desenvolvido por %s",
 		"refreshedEvery":    "Atualizado a cada %ds",
 		"statusUp":          "ativo",
 		"statusDown":        "inativo",
@@ -339,7 +340,7 @@ var catalog = map[Language]messages{
 		"domain":            "Domain",
 		"certExpiredDays":   "vor %d Tagen abgelaufen",
 		"certExpiresInDays": "läuft in %d Tag(en) ab",
-		"poweredBy":         "Bereitgestellt von",
+		"poweredBy":         "Bereitgestellt von %s",
 		"refreshedEvery":    "Alle %d s aktualisiert",
 		"statusUp":          "aktiv",
 		"statusDown":        "inaktiv",
@@ -370,7 +371,7 @@ var catalog = map[Language]messages{
 		"domain":            "Domaine",
 		"certExpiredDays":   "expiré il y a %d jours",
 		"certExpiresInDays": "expire dans %d jour(s)",
-		"poweredBy":         "Propulsé par",
+		"poweredBy":         "Propulsé par %s",
 		"refreshedEvery":    "Actualisé toutes les %d s",
 		"statusUp":          "actif",
 		"statusDown":        "inactif",
@@ -401,7 +402,7 @@ var catalog = map[Language]messages{
 		"domain":            "Dominio",
 		"certExpiredDays":   "caducó hace %d días",
 		"certExpiresInDays": "caduca en %d día(s)",
-		"poweredBy":         "Con tecnología de",
+		"poweredBy":         "Con tecnología de %s",
 		"refreshedEvery":    "Actualizado cada %d s",
 		"statusUp":          "activo",
 		"statusDown":        "inactivo",
@@ -432,7 +433,7 @@ var catalog = map[Language]messages{
 		"domain":            "도메인",
 		"certExpiredDays":   "%d일 전에 만료됐어요",
 		"certExpiresInDays": "%d일 후 만료돼요",
-		"poweredBy":         "제공:",
+		"poweredBy":         "%s 제공",
 		"refreshedEvery":    "%d초마다 새로 고침",
 		"statusUp":          "정상",
 		"statusDown":        "장애",
@@ -463,7 +464,7 @@ var catalog = map[Language]messages{
 		"domain":            "Домен",
 		"certExpiredDays":   "истёк %d дн. назад",
 		"certExpiresInDays": "истекает через %d дн.",
-		"poweredBy":         "Работает на",
+		"poweredBy":         "Работает на %s",
 		"refreshedEvery":    "Обновляется каждые %d с",
 		"statusUp":          "активен",
 		"statusDown":        "недоступен",
@@ -482,6 +483,20 @@ type translations struct{ language Language }
 // Text is the catalog lookup a template makes.
 func (t translations) Text(key string, args ...any) string {
 	return t.language.text(key, args...)
+}
+
+// poweredByLink is the brand credit every language's poweredBy sentence
+// names; the catalog string carries a %s where it belongs in that
+// language's word order (由 %s 提供, not %s 由提供).
+const poweredByLink = `<a href="https://github.com/bangzi-dev/bangzi" rel="noopener noreferrer">Bangzi</a>`
+
+// PoweredBy renders the footer credit with the brand as a link.
+func (t translations) PoweredBy() template.HTML {
+	value := t.language.text("poweredBy")
+	if strings.Contains(value, "%s") {
+		return template.HTML(fmt.Sprintf(value, poweredByLink))
+	}
+	return template.HTML(value + " " + poweredByLink)
 }
 
 // text looks a message up, falling back to the base language and then to the

@@ -130,8 +130,9 @@ func TestCatalogCoversEveryTemplateString(t *testing.T) {
 		used[match[1]] = true
 	}
 	// The status words are reached through statusKey, so they are in the
-	// catalog without appearing as literals.
-	for _, key := range []string{"statusUp", "statusDown", "statusDegraded", "statusPending", "statusMaintenance", "statusPaused"} {
+	// catalog without appearing as literals; poweredBy is likewise reached
+	// through the PoweredBy method, which inserts the brand link.
+	for _, key := range []string{"statusUp", "statusDown", "statusDegraded", "statusPending", "statusMaintenance", "statusPaused", "poweredBy"} {
 		used[key] = true
 	}
 
@@ -280,14 +281,25 @@ func TestPageLanguageSwitcher(t *testing.T) {
 		t.Errorf("the switcher should carry the history cursor: %s", body[:min(len(body), 1200)])
 	}
 
-	// The footer credit is the catalog prefix plus the brand link, so a
-	// translation must not already contain the brand name.
-	_, body = fetchWithRaw(t, f.handler, "/status/auto?lang=zh", "")
-	if !strings.Contains(body, `由 <a href="https://github.com/bangzi-dev/bangzi"`) {
-		t.Errorf("the Chinese footer should read 由 Bangzi: %s", body[:min(len(body), 1200)])
-	}
-	if strings.Contains(body, "由 Bangzi 提供 Bangzi") {
-		t.Errorf("the brand name must not repeat in the footer credit")
+	// The footer credit puts the brand link where each language's word
+	// order wants it, so no language repeats the brand, truncates its
+	// sentence, or is left rendering the English one.
+	brandLink := `<a href="https://github.com/bangzi-dev/bangzi" rel="noopener noreferrer">Bangzi</a>`
+	for lang, want := range map[string]string{
+		"en":    "Powered by " + brandLink,
+		"zh":    "由 " + brandLink + " 提供",
+		"zh-TW": "由 " + brandLink + " 提供",
+		"ja":    brandLink + " によって提供",
+		"pt-BR": "Desenvolvido por " + brandLink,
+		"ko":    brandLink + " 제공",
+	} {
+		_, body = fetchWithRaw(t, f.handler, "/status/auto?lang="+lang, "")
+		if !strings.Contains(body, want) {
+			t.Errorf("the %s footer credit should read %s: %s", lang, want, body[:min(len(body), 1200)])
+		}
+		if strings.Contains(body, "%s") {
+			t.Errorf("the %s footer credit leaked its placeholder", lang)
+		}
 	}
 
 	// The JSON document follows the same choice and exposes the same
