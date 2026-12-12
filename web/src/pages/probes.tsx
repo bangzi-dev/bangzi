@@ -9,7 +9,6 @@ import { SecretReveal } from "@/components/secret-reveal";
 import { StatusBadge } from "@/components/status-badge";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -83,6 +82,7 @@ export function ProbesPage() {
   const [probeLocation, setProbeLocation] = useState("");
   const [token, setToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const [editing, setEditing] = useState<ProbeSummary | null>(null);
   const [editName, setEditName] = useState("");
@@ -111,6 +111,7 @@ export function ProbesPage() {
       setToken(created.token);
       setProbeName("");
       setProbeLocation("");
+      setCreateOpen(false);
       toast(t("probes.createdToast"));
       void invalidateProbeQueries(queryClient);
     } catch (cause) {
@@ -166,7 +167,15 @@ export function ProbesPage() {
       <PageHeader
         title={t("probes.title")}
         description={t("probes.subtitle")}
-        actions={<RefreshButton onRefresh={() => void probes.refetch()} busy={probes.isFetching} />}
+        actions={
+          <>
+            <RefreshButton onRefresh={() => void probes.refetch()} busy={probes.isFetching} />
+            <Button size="sm" onClick={() => setCreateOpen(true)}>
+              <Plus />
+              {t("probes.newProbe")}
+            </Button>
+          </>
+        }
       />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -177,52 +186,14 @@ export function ProbesPage() {
         <StatCard label={t("probes.statAssigned")} value={counts.assigned} />
       </div>
 
-      <Panel className="gap-0 py-0">
-        <CardHeader className="border-b py-4">
-          <CardTitle>{t("probes.newProbe")}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4 py-5">
-          {token ? (
-            <SecretReveal
-              title={t("probes.token")}
-              hint={t("probes.tokenHint")}
-              value={token}
-              onDismiss={() => setToken(null)}
-            />
-          ) : null}
-          <form className="flex flex-wrap items-end gap-2" onSubmit={createProbe}>
-            <Field className="min-w-48 flex-1">
-              <FieldLabel htmlFor="probe-name" required>
-                {t("probes.name")}
-              </FieldLabel>
-              <Input
-                id="probe-name"
-                placeholder={t("probes.namePlaceholder")}
-                value={probeName}
-                onChange={(event) => setProbeName(event.target.value)}
-                required
-              />
-            </Field>
-            <Field className="min-w-48 flex-1">
-              <FieldLabel htmlFor="probe-location" required>
-                {t("probes.location")}
-              </FieldLabel>
-              <Input
-                id="probe-location"
-                placeholder={t("probes.locationPlaceholder")}
-                value={probeLocation}
-                onChange={(event) => setProbeLocation(event.target.value)}
-                required
-              />
-            </Field>
-            <Button type="submit" variant="outline" disabled={busy}>
-              <Plus />
-              {t("probes.newProbe")}
-            </Button>
-          </form>
-          <p className="text-[11px] text-muted-foreground">{t("probes.appliesImmediately")}</p>
-        </CardContent>
-      </Panel>
+      {token ? (
+        <SecretReveal
+          title={t("probes.token")}
+          hint={t("probes.tokenHint")}
+          value={token}
+          onDismiss={() => setToken(null)}
+        />
+      ) : null}
 
       <Panel className="gap-0 py-0">
         {probes.error ? (
@@ -328,6 +299,51 @@ export function ProbesPage() {
           </Table>
         ) : null}
       </Panel>
+
+      <Dialog open={createOpen} onOpenChange={(open) => !open && setCreateOpen(false)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("probes.newProbe")}</DialogTitle>
+            <DialogDescription>{t("probes.subtitle")}</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-4" onSubmit={createProbe}>
+            <Field>
+              <FieldLabel htmlFor="probe-name" required>
+                {t("probes.name")}
+              </FieldLabel>
+              <Input
+                id="probe-name"
+                placeholder={t("probes.namePlaceholder")}
+                value={probeName}
+                onChange={(event) => setProbeName(event.target.value)}
+                required
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="probe-location" required>
+                {t("probes.location")}
+              </FieldLabel>
+              <Input
+                id="probe-location"
+                placeholder={t("probes.locationPlaceholder")}
+                value={probeLocation}
+                onChange={(event) => setProbeLocation(event.target.value)}
+                required
+              />
+            </Field>
+            <p className="text-[11px] text-muted-foreground">{t("probes.appliesImmediately")}</p>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => setCreateOpen(false)}>
+                {t("action.cancel")}
+              </Button>
+              <Button type="submit" disabled={busy}>
+                <Plus />
+                {t("probes.newProbe")}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent>
