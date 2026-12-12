@@ -332,17 +332,23 @@ export type Probe = {
   createdAt: string;
 };
 
+/** The look-back windows probe aggregates support, shared by the list,
+ *  detail and trend endpoints. */
+export type ProbeWindow = "24h" | "7d" | "30d";
+
 /** A probe plus the observations shown beside it in the list: assignment and
- *  current-state counts, and the last 24h of checks it reported. The rate
- *  and latency fields are absent when it reported nothing in the window. */
+ *  current-state counts, and the checks it reported in the selected window.
+ *  The rate and latency fields are absent when it reported nothing there. */
 export type ProbeSummary = Probe & {
+  window: ProbeWindow;
+  outdated: boolean;
   assignedMonitors: number;
   upMonitors: number;
   downMonitors: number;
-  checks24h: number;
-  ok24h: number;
-  successRate24h?: number;
-  avgLatencyMs24h?: number;
+  checks: number;
+  ok: number;
+  successRate?: number;
+  avgLatencyMs?: number;
   lastResultAt?: string;
 };
 
@@ -352,6 +358,8 @@ export type ProbeMonitor = {
   name: string;
   enabled: boolean;
   status: CheckStatus;
+  /** When the open incident at this probe started; present only while down. */
+  downSince?: string;
   lastCheckAt?: string;
   lastLatencyMs?: number;
   lastMessage?: string;
@@ -359,6 +367,21 @@ export type ProbeMonitor = {
 
 export type ProbeDetail = ProbeSummary & {
   monitors: ProbeMonitor[];
+};
+
+/** One bucket of a probe's trend series; empty buckets arrive zero-filled. */
+export type ProbeTrendPoint = {
+  start: string;
+  total: number;
+  ok: number;
+  avgLatencyMs?: number;
+};
+
+export type ProbeTrend = {
+  probeId: string;
+  window: ProbeWindow;
+  bucket: "hour" | "day";
+  points: ProbeTrendPoint[];
 };
 
 /** A partial probe edit: absent fields keep their stored values. */

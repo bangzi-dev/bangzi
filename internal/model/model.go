@@ -221,30 +221,38 @@ type Probe struct {
 
 // ProbeSummary is a probe together with the observations the console shows
 // next to it in one list render: how many monitors are assigned to it, how
-// its monitors currently stand there, and what the last 24 hours of checks
-// it reported looked like. The 24h fields are nil/zero rather than invented
-// when the probe reported nothing in the window: a freshly registered probe
-// has no history, and a fabricated 100% would read as health.
+// its monitors currently stand there, and what the checks it reported in
+// the requested window (see Window) looked like. The rate and latency
+// fields are nil rather than invented when the probe reported nothing in
+// the window: a freshly registered probe has no history, and a fabricated
+// 100% would read as health. Outdated marks a probe reporting a different
+// version than the server's, so the fleet view can flag pending upgrades;
+// it stays false when either side's version is unknown.
 type ProbeSummary struct {
 	Probe
+	Window           string     `json:"window"`
+	Outdated         bool       `json:"outdated"`
 	AssignedMonitors int        `json:"assignedMonitors"`
 	UpMonitors       int        `json:"upMonitors"`
 	DownMonitors     int        `json:"downMonitors"`
-	Checks24h        int        `json:"checks24h"`
-	OK24h            int        `json:"ok24h"`
-	SuccessRate24h   *float64   `json:"successRate24h,omitempty"`
-	AvgLatencyMs24h  *float64   `json:"avgLatencyMs24h,omitempty"`
+	Checks           int        `json:"checks"`
+	OK               int        `json:"ok"`
+	SuccessRate      *float64   `json:"successRate,omitempty"`
+	AvgLatencyMs     *float64   `json:"avgLatencyMs,omitempty"`
 	LastResultAt     *time.Time `json:"lastResultAt,omitempty"`
 }
 
 // ProbeMonitor is one monitor assigned to a probe, with the state that probe
 // last reported for it. A monitor the probe has not checked yet is pending
-// with no last-check fields.
+// with no last-check fields. DownSince is when the currently open incident
+// at this probe started, set only while the monitor is down there, so the
+// console can show how long the outage has already lasted.
 type ProbeMonitor struct {
 	MonitorID     int64         `json:"monitorId"`
 	Name          string        `json:"name"`
 	Enabled       bool          `json:"enabled"`
 	Status        MonitorStatus `json:"status"`
+	DownSince     *time.Time    `json:"downSince,omitempty"`
 	LastCheckAt   *time.Time    `json:"lastCheckAt,omitempty"`
 	LastLatencyMs *int64        `json:"lastLatencyMs,omitempty"`
 	LastMessage   string        `json:"lastMessage,omitempty"`
@@ -254,6 +262,25 @@ type ProbeMonitor struct {
 type ProbeDetail struct {
 	ProbeSummary
 	Monitors []ProbeMonitor `json:"monitors"`
+}
+
+// ProbeTrendPoint is one bucket of a probe's reported checks. Buckets with
+// no checks are present with zero totals, so a chart reads gaps as silence
+// rather than skipping them.
+type ProbeTrendPoint struct {
+	Start        time.Time `json:"start"`
+	Total        int       `json:"total"`
+	OK           int       `json:"ok"`
+	AvgLatencyMs *float64  `json:"avgLatencyMs,omitempty"`
+}
+
+// ProbeTrend is a probe's check volume over a window at a fixed bucket size
+// ("hour" for the 24h window, "day" for longer ones).
+type ProbeTrend struct {
+	ProbeID string            `json:"probeId"`
+	Window  string            `json:"window"`
+	Bucket  string            `json:"bucket"`
+	Points  []ProbeTrendPoint `json:"points"`
 }
 
 // EventType is the notification event kind handed to notifier plugins.

@@ -1,39 +1,55 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { QueryClientLike } from "@/lib/query-client";
+import type { ProbeWindow } from "@/lib/types";
 
 // Detection locations (probes) live on their own page now; the monitor form,
-// monitor detail and the status-page editor still read the same list, so the
-// query key stays ["probes"] — a detail entry hangs below it and one
-// invalidation refreshes both.
+// monitor detail and the status-page editor still read the same list. Keys
+// hang below the ["probes"] prefix — list per window, detail and trend per
+// probe — so one invalidation refreshes all of them.
 const probesKeys = {
-  probes: () => ["probes"] as const,
-  probe: (id: string) => ["probes", id] as const,
+  probes: (window: ProbeWindow) => ["probes", window] as const,
+  probe: (id: string, window: ProbeWindow) => ["probes", id, window] as const,
+  trend: (id: string, window: ProbeWindow) => ["probes", id, "trend", window] as const,
+  root: () => ["probes"] as const,
 };
 
-export const probesQueryOptions = () =>
+export const probesQueryOptions = (window: ProbeWindow = "24h") =>
   queryOptions({
-    queryKey: probesKeys.probes(),
-    queryFn: () => api.probes(),
+    queryKey: probesKeys.probes(window),
+    queryFn: () => api.probes(window),
   });
 
-export const probeDetailQueryOptions = (id: string) =>
+export const probeDetailQueryOptions = (id: string, window: ProbeWindow = "24h") =>
   queryOptions({
-    queryKey: probesKeys.probe(id),
-    queryFn: () => api.probeDetail(id),
+    queryKey: probesKeys.probe(id, window),
+    queryFn: () => api.probeDetail(id, window),
   });
 
-export function useProbesQuery() {
-  return useQuery(probesQueryOptions());
+export const probeTrendQueryOptions = (id: string, window: ProbeWindow = "24h") =>
+  queryOptions({
+    queryKey: probesKeys.trend(id, window),
+    queryFn: () => api.probeTrend(id, window),
+  });
+
+export function useProbesQuery(window: ProbeWindow = "24h") {
+  return useQuery(probesQueryOptions(window));
 }
 
-export function useProbeDetailQuery(id: string | null) {
+export function useProbeDetailQuery(id: string | null, window: ProbeWindow = "24h") {
   return useQuery({
-    ...probeDetailQueryOptions(id ?? ""),
+    ...probeDetailQueryOptions(id ?? "", window),
+    enabled: id !== null,
+  });
+}
+
+export function useProbeTrendQuery(id: string | null, window: ProbeWindow = "24h") {
+  return useQuery({
+    ...probeTrendQueryOptions(id ?? "", window),
     enabled: id !== null,
   });
 }
 
 export function invalidateProbeQueries(client: QueryClientLike) {
-  return client.invalidateQueries({ queryKey: probesKeys.probes() });
+  return client.invalidateQueries({ queryKey: probesKeys.root() });
 }

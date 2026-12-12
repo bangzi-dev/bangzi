@@ -325,6 +325,13 @@ export const fr: Record<TranslationKey, string> = {
   "plugins.marketError.raw": "Détails techniques",
 
   "probes.title": "Sondes",
+  "probes.successRate": "Taux de réussite",
+  "probes.avgLatency": "Latence moy.",
+  "probes.checks": "vérifications",
+  "probes.outdated": "Mise à jour disponible",
+  "probes.statOutdated": "Mises à jour en attente",
+  "probes.downSince": "En panne depuis",
+  "probes.trend24h": "Vérifications (24 dernières heures)",
   "probes.subtitle":
     "Les sondes distantes vérifient les moniteurs depuis d’autres réseaux. Les jetons ne sont affichés qu’une fois.",
   "probes.newProbe": "Ajouter une sonde",
@@ -351,9 +358,6 @@ export const fr: Record<TranslationKey, string> = {
   "probes.lastSeen": "Vu pour la dernière fois",
   "probes.protocol": "Protocole",
   "probes.assignedMonitors": "Moniteurs assignés",
-  "probes.successRate24h": "Réussite (24 h)",
-  "probes.avgLatency24h": "Latence moy. (24 h)",
-  "probes.checks24h": "vérifications",
   "probes.statTotal": "Sondes",
   "probes.statOnline": "En ligne",
   "probes.statOffline": "Hors ligne",

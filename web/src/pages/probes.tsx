@@ -1,6 +1,7 @@
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
 import { ConfirmActionDialog } from "@/components/confirm-dialog";
 import { Panel } from "@/components/panel";
@@ -9,16 +10,19 @@ import { SecretReveal } from "@/components/secret-reveal";
 import { StatusBadge } from "@/components/status-badge";
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, RefreshButton } from "@/components/states";
 import { Button } from "@/components/ui/button";
+import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { formatDateTime, formatLatency, formatPercent, formatRelativeTime } from "@/lib/format";
-import { invalidateProbeQueries, useProbeDetailQuery, useProbesQuery } from "@/lib/queries/probes";
+import { invalidateProbeQueries, useProbeDetailQuery, useProbeTrendQuery, useProbesQuery } from "@/lib/queries/probes";
 import { DANGER_ACTION } from "@/lib/styles";
-import type { ProbeDetail, ProbeSummary } from "@/lib/types";
+import type { ProbeDetail, ProbeSummary, ProbeWindow } from "@/lib/types";
+import type { TranslationKey } from "@/lib/i18n";
 import { useI18n } from "@/lib/use-i18n";
 import { cn, errorMessage } from "@/lib/utils";
 
@@ -29,6 +33,19 @@ import { cn, errorMessage } from "@/lib/utils";
 const ONLINE_WINDOW_MS = 90_000;
 
 type ProbePresence = "online" | "offline" | "disabled";
+
+// Window labels reuse the monitor detail range words (Day/Week/Month) so the
+// two pages name the same look-backs the same way.
+const PROBE_WINDOWS: ReadonlyArray<{ value: ProbeWindow; label: TranslationKey }> = [
+  { value: "24h", label: "monitors.range.day" },
+  { value: "7d", label: "monitors.range.week" },
+  { value: "30d", label: "monitors.range.month" },
+];
+
+const trendChartConfig: ChartConfig = {
+  ok: { label: "status.up", color: "var(--up)" },
+  down: { label: "status.down", color: "var(--down)" },
+};
 
 function presenceOf(probe: ProbeSummary, now: number): ProbePresence {
   if (!probe.enabled) return "disabled";
@@ -63,6 +80,15 @@ function PresenceBadge({ presence }: { presence: ProbePresence }) {
   );
 }
 
+function OutdatedChip() {
+  const { t } = useI18n();
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-degraded-soft px-1.5 py-px text-[10px] font-medium text-degraded ring-1 ring-degraded/25 ring-inset">
+      {t("probes.outdated")}
+    </span>
+  );
+}
+
 function StatCard({ label, value }: { label: string; value: number }) {
   return (
     <Panel className="gap-2 p-5">
@@ -75,7 +101,8 @@ function StatCard({ label, value }: { label: string; value: number }) {
 export function ProbesPage() {
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
-  const probes = useProbesQuery();
+  const [window, setWindow] = useState<ProbeWindow>("24h");
+  const probes = useProbesQuery(window);
   const now = Date.now();
 
   const [probeName, setProbeName] = useState("");
@@ -98,9 +125,13 @@ export function ProbesPage() {
       const presence = presenceOf(probe, now);
       acc[presence]++;
       acc.assigned += probe.assignedMonitors;
+      if (probe.outdated) acc.outdated++;
       return acc;
     },
-    { online: 0, offline: 0, disabled: 0, assigned: 0 } as Record<ProbePresence | "assigned", number>,
+    { online: 0, offline: 0, disabled: 0, assigned: 0, outdated: 0 } as Record<
+      ProbePresence | "assigned" | "outdated",
+      number
+    >,
   );
 
   const createProbe = async (event: FormEvent) => {
@@ -169,6 +200,15 @@ export function ProbesPage() {
         description={t("probes.subtitle")}
         actions={
           <>
+            <Tabs value={window} onValueChange={(value) => setWindow(value as ProbeWindow)}>
+              <TabsList>
+                {PROBE_WINDOWS.map((option) => (
+                  <TabsTrigger key={option.value} value={option.value}>
+                    {t(option.label)}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
             <RefreshButton onRefresh={() => void probes.refetch()} busy={probes.isFetching} />
             <Button size="sm" onClick={() => setCreateOpen(true)}>
               <Plus />
@@ -178,11 +218,12 @@ export function ProbesPage() {
         }
       />
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <StatCard label={t("probes.statTotal")} value={list.length} />
         <StatCard label={t("probes.statOnline")} value={counts.online} />
         <StatCard label={t("probes.statOffline")} value={counts.offline} />
         <StatCard label={t("probes.statDisabled")} value={counts.disabled} />
+        <StatCard label={t("probes.statOutdated")} value={counts.outdated} />
         <StatCard label={t("probes.statAssigned")} value={counts.assigned} />
       </div>
 
@@ -220,8 +261,8 @@ export function ProbesPage() {
                 <TableHead>{t("probes.status")}</TableHead>
                 <TableHead>{t("probes.lastSeen")}</TableHead>
                 <TableHead className="hidden md:table-cell">{t("probes.assignedMonitors")}</TableHead>
-                <TableHead className="hidden md:table-cell">{t("probes.successRate24h")}</TableHead>
-                <TableHead className="hidden lg:table-cell">{t("probes.avgLatency24h")}</TableHead>
+                <TableHead className="hidden md:table-cell">{t("probes.successRate")}</TableHead>
+                <TableHead className="hidden lg:table-cell">{t("probes.avgLatency")}</TableHead>
                 <TableHead className="hidden xl:table-cell">{t("plugins.version")}</TableHead>
                 <TableHead className="w-24" />
               </TableRow>
@@ -256,18 +297,23 @@ export function ProbesPage() {
                     ) : null}
                   </TableCell>
                   <TableCell className="num hidden text-xs md:table-cell">
-                    {formatPercent(probe.successRate24h, 1, locale)}
-                    {probe.successRate24h !== undefined ? (
+                    {formatPercent(probe.successRate, 1, locale)}
+                    {probe.successRate !== undefined ? (
                       <span className="block text-[11px] text-muted-foreground">
-                        {probe.ok24h}/{probe.checks24h} {t("probes.checks24h")}
+                        {probe.ok}/{probe.checks} {t("probes.checks")}
                       </span>
                     ) : null}
                   </TableCell>
                   <TableCell className="num hidden text-xs lg:table-cell">
-                    {formatLatency(probe.avgLatencyMs24h)}
+                    {formatLatency(probe.avgLatencyMs)}
                   </TableCell>
                   <TableCell className="hidden xl:table-cell">
                     <span className="num font-mono text-xs">{probe.version ?? "—"}</span>
+                    {probe.outdated ? (
+                      <span className="ml-1.5 align-middle">
+                        <OutdatedChip />
+                      </span>
+                    ) : null}
                     <span className="block text-[11px] text-muted-foreground">
                       {t("probes.protocol")} {probe.protocolVersion}
                     </span>
@@ -400,6 +446,7 @@ export function ProbesPage() {
       <ProbeDetailDialog
         probeID={detailID}
         probeName={list.find((p) => p.id === detailID)?.name}
+        window={window}
         onClose={() => setDetailID(null)}
       />
 
@@ -420,14 +467,16 @@ export function ProbesPage() {
 function ProbeDetailDialog({
   probeID,
   probeName,
+  window,
   onClose,
 }: {
   probeID: string | null;
   probeName?: string;
+  window: ProbeWindow;
   onClose: () => void;
 }) {
   const { t, locale } = useI18n();
-  const detail = useProbeDetailQuery(probeID);
+  const detail = useProbeDetailQuery(probeID, window);
 
   const renderBody = (data: ProbeDetail) => (
     <div className="space-y-4">
@@ -441,6 +490,11 @@ function ProbeDetailDialog({
           <span className="text-xs text-muted-foreground">
             ({t("probes.protocol")} {data.protocolVersion})
           </span>
+          {data.outdated ? (
+            <span className="ml-1.5 align-middle">
+              <OutdatedChip />
+            </span>
+          ) : null}
         </DetailField>
         <DetailField label={t("probes.lastSeen")}>
           {data.lastSeenAt ? formatRelativeTime(data.lastSeenAt, Date.now(), locale) : t("settings.never")}
@@ -453,24 +507,26 @@ function ProbeDetailDialog({
             {data.assignedMonitors} ({data.upMonitors} {t("status.up")} · {data.downMonitors} {t("status.down")})
           </span>
         </DetailField>
-        <DetailField label={t("probes.successRate24h")}>
+        <DetailField label={t("probes.successRate")}>
           <span className="num">
-            {formatPercent(data.successRate24h, 1, locale)}
-            {data.successRate24h !== undefined ? (
+            {formatPercent(data.successRate, 1, locale)}
+            {data.successRate !== undefined ? (
               <span className="text-xs text-muted-foreground">
                 {" "}
-                ({data.ok24h}/{data.checks24h} {t("probes.checks24h")})
+                ({data.ok}/{data.checks} {t("probes.checks")})
               </span>
             ) : null}
           </span>
         </DetailField>
-        <DetailField label={t("probes.avgLatency24h")}>
-          <span className="num">{formatLatency(data.avgLatencyMs24h)}</span>
+        <DetailField label={t("probes.avgLatency")}>
+          <span className="num">{formatLatency(data.avgLatencyMs)}</span>
         </DetailField>
         <DetailField label={t("probes.lastResult")}>
           {data.lastResultAt ? formatRelativeTime(data.lastResultAt, Date.now(), locale) : t("settings.never")}
         </DetailField>
       </dl>
+
+      <ProbeTrendChart probeID={data.id} />
 
       <div>
         <h3 className="mb-2 text-sm font-medium">{t("probes.monitors")}</h3>
@@ -496,6 +552,11 @@ function ProbeDetailDialog({
                     >
                       {monitor.name}
                     </RouteLink>
+                    {monitor.status === "down" && monitor.downSince ? (
+                      <span className="block text-[11px] text-down">
+                        {t("probes.downSince")} {formatRelativeTime(monitor.downSince, Date.now(), locale)}
+                      </span>
+                    ) : null}
                     {monitor.lastMessage ? (
                       <span
                         className="block max-w-64 truncate text-[11px] text-muted-foreground"
@@ -537,6 +598,110 @@ function ProbeDetailDialog({
         {detail.data ? renderBody(detail.data) : null}
       </DialogContent>
     </Dialog>
+  );
+}
+
+type TrendChartPoint = {
+  label: string;
+  start: string;
+  ok: number;
+  down: number;
+  total: number;
+  avgLatencyMs?: number;
+};
+
+function TrendTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean;
+  payload?: ReadonlyArray<{ payload?: TrendChartPoint }>;
+}) {
+  const { t, locale } = useI18n();
+  const point = payload?.[0]?.payload;
+  if (!active || !point) return null;
+  return (
+    <div className="min-w-44 rounded-lg bg-popover p-3 text-xs shadow-md ring-1 ring-foreground/10">
+      <p className="text-muted-foreground">{formatDateTime(point.start, locale)}</p>
+      <p className="mt-1.5 flex items-center gap-1.5">
+        <span className="size-2 rounded-full" style={{ backgroundColor: "var(--up)" }} />
+        {t("status.up")} <span className="num">{point.ok}</span>
+      </p>
+      <p className="mt-0.5 flex items-center gap-1.5">
+        <span className="size-2 rounded-full" style={{ backgroundColor: "var(--down)" }} />
+        {t("status.down")} <span className="num">{point.down}</span>
+      </p>
+      {point.avgLatencyMs !== undefined ? (
+        <p className="num mt-1.5 text-muted-foreground">
+          {t("probes.avgLatency")} {formatLatency(point.avgLatencyMs)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+// Hourly check volume for the last 24 hours, stacked ok/down. Fixed at 24h
+// regardless of the list window: the question it answers (when did quality
+// change?) is a day-scale one, and longer windows use day buckets that
+// flatten exactly that signal.
+function ProbeTrendChart({ probeID }: { probeID: string }) {
+  const { t, locale } = useI18n();
+  const trend = useProbeTrendQuery(probeID, "24h");
+
+  const points: TrendChartPoint[] = (trend.data?.points ?? []).map((point) => ({
+    label: new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(new Date(point.start)),
+    start: point.start,
+    ok: point.ok,
+    down: point.total - point.ok,
+    total: point.total,
+    avgLatencyMs: point.avgLatencyMs,
+  }));
+  const totalChecks = points.reduce((sum, point) => sum + point.total, 0);
+
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">{t("probes.trend24h")}</h3>
+        <p className="flex items-center gap-x-3 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2 rounded-full" style={{ backgroundColor: "var(--up)" }} />
+            {t("status.up")}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2 rounded-full" style={{ backgroundColor: "var(--down)" }} />
+            {t("status.down")}
+          </span>
+        </p>
+      </div>
+      {trend.error ? <ErrorBlock error={trend.error} onRetry={() => void trend.refetch()} /> : null}
+      {trend.isPending ? <LoadingBlock rows={2} /> : null}
+      {!trend.isPending && totalChecks === 0 ? <EmptyBlock message={t("monitors.noResults")} /> : null}
+      {totalChecks > 0 ? (
+        <ChartContainer config={trendChartConfig} className="aspect-auto h-[180px] w-full">
+          <BarChart data={points} margin={{ left: 4, right: 4 }}>
+            <CartesianGrid vertical={false} />
+            <XAxis
+              dataKey="label"
+              tickLine={false}
+              axisLine={false}
+              tickMargin={8}
+              minTickGap={24}
+              tick={{ fontSize: 11 }}
+            />
+            <YAxis width={32} allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
+            <ChartTooltip cursor={false} content={<TrendTooltip />} />
+            <Bar dataKey="ok" stackId="checks" fill="var(--color-ok)" isAnimationActive={false} />
+            <Bar
+              dataKey="down"
+              stackId="checks"
+              fill="var(--color-down)"
+              radius={[3, 3, 0, 0]}
+              isAnimationActive={false}
+            />
+          </BarChart>
+        </ChartContainer>
+      ) : null}
+    </div>
   );
 }
 

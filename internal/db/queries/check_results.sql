@@ -108,3 +108,40 @@ FROM check_results
 WHERE monitor_id IN (sqlc.slice('monitor_ids')) AND ts >= ? AND ts < ?
 GROUP BY monitor_id, probe_id, day
 ORDER BY monitor_id, probe_id, day;
+
+-- Window totals per probe over raw results still on hand. Callers add the
+-- rolled-up days (DailyUptimeTotalsForProbes) for windows that reach past
+-- retention; a day is either raw or rolled up, never both, because the
+-- rollup deletes the raw rows it folds in.
+-- name: UptimeSummaryForProbes :many
+SELECT probe_id,
+       COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count,
+       AVG(latency_ms) AS avg_latency_ms
+FROM check_results
+WHERE ts >= ? AND ts < ?
+GROUP BY probe_id;
+
+-- Fixed-bucket series for one probe (bucket start is
+-- floor(unix_seconds / bucket_sec), as in LatencySeries).
+-- name: ProbeCheckBuckets :many
+SELECT CAST(strftime('%s', ts) AS INTEGER) / CAST(? AS INTEGER) AS bucket,
+       COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count,
+       AVG(latency_ms) AS avg_latency_ms
+FROM check_results
+WHERE probe_id = ? AND ts >= ? AND ts < ?
+GROUP BY bucket
+ORDER BY bucket;
+
+-- Per-day totals for one probe over raw results still on hand, for trend
+-- windows at day granularity.
+-- name: DailyCheckCountsForProbe :many
+SELECT substr(ts, 1, 10) AS day,
+       COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count,
+       AVG(latency_ms) AS avg_latency_ms
+FROM check_results
+WHERE probe_id = ? AND ts >= ? AND ts < ?
+GROUP BY day
+ORDER BY day;

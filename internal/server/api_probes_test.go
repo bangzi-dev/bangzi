@@ -21,10 +21,19 @@ type fakeProbes struct {
 	updatedLocation *string
 	updatedEnabled  *bool
 	updateCalls     int
+	listWindow      string
 }
 
-func (f *fakeProbes) List(context.Context) ([]model.ProbeSummary, error) {
-	return []model.ProbeSummary{{Probe: model.Probe{ID: "probe-1", Name: "A", Enabled: true}}}, nil
+func (f *fakeProbes) List(_ context.Context, window string) ([]model.ProbeSummary, error) {
+	f.listWindow = window
+	return []model.ProbeSummary{{Probe: model.Probe{ID: "probe-1", Name: "A", Enabled: true}, Window: "24h"}}, nil
+}
+
+func (f *fakeProbes) Trend(_ context.Context, id string, window string) (model.ProbeTrend, error) {
+	if id != "probe-1" {
+		return model.ProbeTrend{}, store.ErrNotFound
+	}
+	return model.ProbeTrend{ProbeID: id, Window: window, Bucket: "hour", Points: []model.ProbeTrendPoint{{Total: 2, OK: 1}}}, nil
 }
 
 func (f *fakeProbes) Register(context.Context, string, string) (model.Probe, string, error) {
@@ -50,7 +59,7 @@ func (f *fakeProbes) Update(_ context.Context, id string, name, location *string
 	return probe, nil
 }
 
-func (f *fakeProbes) Detail(_ context.Context, id string) (model.ProbeDetail, error) {
+func (f *fakeProbes) Detail(_ context.Context, id string, window string) (model.ProbeDetail, error) {
 	if id != "probe-1" {
 		return model.ProbeDetail{}, store.ErrNotFound
 	}
@@ -135,5 +144,45 @@ func TestProbeDetailHandler(t *testing.T) {
 	rec = probeRequest(t, s.handleProbeDetail, http.MethodGet, "probe-missing", "")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("missing detail: status %d, want 404", rec.Code)
+	}
+}
+
+func TestProbeWindowParamValidated(t *testing.T) {
+	fake := &fakeProbes{}
+	s := probeServer(t, fake)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/probes?window=7d", nil)
+	rec := httptest.NewRecorder()
+	s.handleListProbes(rec, req)
+	if rec.Code != http.StatusOK || fake.listWindow != "7d" {
+		t.Fatalf("7d list: status %d window %q", rec.Code, fake.listWindow)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/probes?window=90d", nil)
+	rec = httptest.NewRecorder()
+	s.handleListProbes(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("90d list: status %d, want 400", rec.Code)
+	}
+}
+
+func TestProbeTrendHandler(t *testing.T) {
+	s := probeServer(t, &fakeProbes{})
+
+	rec := probeRequest(t, s.handleProbeTrend, http.MethodGet, "probe-1", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("trend: status %d body %s", rec.Code, rec.Body.String())
+	}
+	var trend model.ProbeTrend
+	if err := json.Unmarshal(rec.Body.Bytes(), &trend); err != nil {
+		t.Fatalf("decode trend: %v", err)
+	}
+	if trend.ProbeID != "probe-1" || trend.Bucket != "hour" || len(trend.Points) != 1 || trend.Points[0].Total != 2 {
+		t.Fatalf("trend = %+v", trend)
+	}
+
+	rec = probeRequest(t, s.handleProbeTrend, http.MethodGet, "probe-missing", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("missing trend: status %d, want 404", rec.Code)
 	}
 }

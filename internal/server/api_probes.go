@@ -10,7 +10,11 @@ func (s *Server) handleListProbes(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	probes, err := service.List(r.Context())
+	window, ok := probeWindowParam(w, r)
+	if !ok {
+		return
+	}
+	probes, err := service.List(r.Context(), window)
 	if err != nil {
 		writeStoreError(w, err, "probes")
 		return
@@ -45,17 +49,51 @@ func (s *Server) handleRegisterProbe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"probe": probe, "token": token})
 }
 
+// probeWindowParam validates the shared ?window= look-back for probe
+// aggregates. An absent window means 24h, matching the service default.
+func probeWindowParam(w http.ResponseWriter, r *http.Request) (string, bool) {
+	window := r.URL.Query().Get("window")
+	switch window {
+	case "", "24h", "7d", "30d":
+		return window, true
+	default:
+		writeError(w, http.StatusBadRequest, "window must be 24h, 7d or 30d")
+		return "", false
+	}
+}
+
 func (s *Server) handleProbeDetail(w http.ResponseWriter, r *http.Request) {
 	service, ok := requireService(w, s.deps.Probes, "probe management")
 	if !ok {
 		return
 	}
-	detail, err := service.Detail(r.Context(), r.PathValue("id"))
+	window, ok := probeWindowParam(w, r)
+	if !ok {
+		return
+	}
+	detail, err := service.Detail(r.Context(), r.PathValue("id"), window)
 	if err != nil {
 		writeStoreError(w, err, "probe")
 		return
 	}
 	writeJSON(w, http.StatusOK, detail)
+}
+
+func (s *Server) handleProbeTrend(w http.ResponseWriter, r *http.Request) {
+	service, ok := requireService(w, s.deps.Probes, "probe management")
+	if !ok {
+		return
+	}
+	window, ok := probeWindowParam(w, r)
+	if !ok {
+		return
+	}
+	trend, err := service.Trend(r.Context(), r.PathValue("id"), window)
+	if err != nil {
+		writeStoreError(w, err, "probe")
+		return
+	}
+	writeJSON(w, http.StatusOK, trend)
 }
 
 // handleUpdateProbe applies a partial edit: fields absent from the body keep

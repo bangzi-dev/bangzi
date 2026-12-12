@@ -26,7 +26,9 @@ import type {
   ProbeCreated,
   ProbeDetail,
   ProbeSummary,
+  ProbeTrend,
   ProbeUpdateInput,
+  ProbeWindow,
   Session,
   Settings,
   StatusPage,
@@ -235,10 +237,13 @@ export const api = {
   createToken: (name: string) => request<APITokenCreated>("tokens", { method: "POST", ...json({ name }) }),
   deleteToken: (id: number) => request<void>(`tokens/${id}`, { method: "DELETE" }),
 
-  probes: () => request<ProbeSummary[]>("probes"),
+  probes: (window: ProbeWindow = "24h") => request<ProbeSummary[]>(`probes?window=${window}`),
   createProbe: (name: string, location: string) =>
     request<ProbeCreated>("probes", { method: "POST", ...json({ name, location }) }),
-  probeDetail: (id: string) => request<ProbeDetail>(`probes/${encodeURIComponent(id)}`),
+  probeDetail: (id: string, window: ProbeWindow = "24h") =>
+    request<ProbeDetail>(`probes/${encodeURIComponent(id)}?window=${window}`),
+  probeTrend: (id: string, window: ProbeWindow = "24h") =>
+    request<ProbeTrend>(`probes/${encodeURIComponent(id)}/trend?window=${window}`),
   updateProbe: (id: string, input: ProbeUpdateInput) =>
     request<Probe>(`probes/${encodeURIComponent(id)}`, { method: "PUT", ...json(input) }),
   deleteProbe: (id: string) => request<void>(`probes/${encodeURIComponent(id)}`, { method: "DELETE" }),
