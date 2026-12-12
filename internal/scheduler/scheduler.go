@@ -190,6 +190,13 @@ func (s *Scheduler) TriggerNow(ctx context.Context, monitorID int64) error {
 	return s.runLocal(ctx, m)
 }
 
+// TestCheck runs one check of the given monitor from the local probe and
+// returns the outcome without recording it or notifying anyone. It backs
+// the edit form's test action, where the configuration may not be saved yet.
+func (s *Scheduler) TestCheck(ctx context.Context, m model.Monitor) (model.CheckOutcome, error) {
+	return s.execute(ctx, m)
+}
+
 // runLocal performs one local check and records it.
 func (s *Scheduler) runLocal(ctx context.Context, m model.Monitor) error {
 	outcome, err := s.execute(ctx, m)

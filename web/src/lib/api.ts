@@ -6,6 +6,7 @@ import type {
   Availability,
   Channel,
   ChannelInput,
+  CheckOutcome,
   ChannelTestResult,
   CheckResult,
   Dashboard,
@@ -149,6 +150,8 @@ export const api = {
     request<Monitor>(`monitors/${id}/enabled`, { method: "PATCH", ...json({ enabled }) }),
   deleteMonitor: (id: number) => request<void>(`monitors/${id}`, { method: "DELETE" }),
   checkMonitor: (id: number) => request<void>(`monitors/${id}/check`, { method: "POST" }),
+  testMonitor: (input: MonitorInput, id?: number) =>
+    request<CheckOutcome>("monitors/test", { method: "POST", ...json({ ...input, id }) }),
   results: (id: number, params: { probeId?: string; from?: string; to?: string; limit?: number } = {}) =>
     request<CheckResult[]>(`monitors/${id}/results${query(params)}`),
   series: (id: number, params: { probeId?: string; from?: string; to?: string; bucketSec?: number } = {}) =>

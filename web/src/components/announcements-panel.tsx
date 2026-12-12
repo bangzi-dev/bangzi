@@ -1,4 +1,4 @@
-import { Pencil, Pin, Plus, Trash2 } from "lucide-react";
+import { LoaderCircle, Pencil, Pin, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Panel } from "@/components/panel";
 import { EmptyBlock, ErrorBlock, LoadingBlock } from "@/components/states";
@@ -235,12 +235,12 @@ function AnnouncementDialog({
           if (!next) requestClose();
         }}
       >
-        <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto">
+        <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{announcement ? t("action.edit") : t("announcements.new")}</DialogTitle>
             <DialogDescription>{t("announcements.description")}</DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-3">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-6 pr-1">
             <Field>
               <FieldLabel htmlFor="announcement-title" required>
                 {t("announcements.name")}
@@ -312,7 +312,14 @@ function AnnouncementDialog({
               {t("action.cancel")}
             </Button>
             <Button disabled={busy} onClick={() => void save()}>
-              {t("action.save")}
+              {busy ? (
+                <>
+                  <LoaderCircle className="animate-spin" />
+                  {t("action.save")}
+                </>
+              ) : (
+                t("action.save")
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>

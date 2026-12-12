@@ -265,6 +265,60 @@ func (s *Server) handleTriggerCheck(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
+// monitorTestInput is a monitor draft plus, when editing, the id whose
+// stored secrets a blank secret field keeps.
+type monitorTestInput struct {
+	monitorInput
+	ID int64 `json:"id"`
+}
+
+// handleTestMonitor runs one check against an unsaved monitor draft from
+// this server and returns the outcome. Nothing is stored and no alert is
+// sent; validation and secret handling mirror create/update so the result
+// is the one saving the draft would produce.
+func (s *Server) handleTestMonitor(w http.ResponseWriter, r *http.Request) {
+	if s.deps.Scheduler == nil {
+		writeError(w, http.StatusNotImplemented, "scheduler is not available in this build")
+		return
+	}
+	var body monitorTestInput
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	monitor := body.toModel()
+	monitor.ID = body.ID
+	if monitor.Kind == model.KindPush {
+		writeError(w, http.StatusBadRequest, "push monitors are checked by incoming heartbeats, not from the server")
+		return
+	}
+	public, write, err := splitSecrets(monitor.Config, s.secretPaths(r.Context(), monitor.PluginID))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	full, err := s.fullConfig(r.Context(), store.SecretOwnerMonitor, monitor.ID, public, write)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	monitor.Config = full
+	if err := s.validateMonitor(r, monitor); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	outcome, err := s.deps.Scheduler.TestCheck(r.Context(), monitor)
+	if err != nil {
+		if errors.Is(err, model.ErrCheckNotPerformed) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, outcome)
+}
+
 func (s *Server) handleMonitorResults(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {

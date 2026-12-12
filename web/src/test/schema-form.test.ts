@@ -251,3 +251,41 @@ test("does not let a schema property named __proto__ reach the prototype chain",
   expect(Object.getPrototypeOf(config)).toBe(Object.prototype);
   expect(({} as Record<string, unknown>).polluted).toBeUndefined();
 });
+
+test("maps x-advanced and duration formats onto fields", () => {
+  const fields = fieldsFromSchema({
+    type: "object",
+    properties: {
+      method: { type: "string", default: "GET" },
+      graceSec: { type: "integer", format: "duration", default: 300 },
+      insecureSkipVerify: { type: "boolean", "x-advanced": true },
+    },
+  });
+  expect(fields.find((field) => field.path === "method")?.advanced).toBeUndefined();
+  expect(fields.find((field) => field.path === "graceSec")?.duration).toBe(true);
+  expect(fields.find((field) => field.path === "insecureSkipVerify")?.advanced).toBe(true);
+});
+
+test("a headers field validates rows and builds back into an object", () => {
+  const fields = fieldsFromSchema({
+    type: "object",
+    properties: {
+      headers: { type: "object", format: "headers", title: "Headers" },
+    },
+  });
+  expect(fields[0]?.type).toBe("headers");
+
+  const values = valuesFromConfig(fields, { headers: { Accept: "application/json" } });
+  expect(validateFields(fields, values)).toEqual({});
+  expect(buildConfig(fields, values)).toEqual({ headers: { Accept: "application/json" } });
+
+  // Duplicate names (case-insensitive) and half-filled rows are rejected.
+  expect(validateFields(fields, { headers: { Accept: "a", accept: "b" } })).toEqual({ headers: "headers" });
+  expect(validateFields(fields, { headers: { Accept: "" } })).toEqual({ headers: "headers" });
+
+  // Blank keys drop out of the built config instead of being sent.
+  expect(buildConfig(fields, { headers: { "": "orphan", Accept: "x" } })).toEqual({
+    headers: { Accept: "x" },
+  });
+  expect(buildConfig(fields, { headers: {} })).toEqual({});
+});
