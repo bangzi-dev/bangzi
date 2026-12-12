@@ -32,8 +32,9 @@ export function HeaderRowsEditor({
     <div className="flex flex-col gap-1.5">
       {value.map((row, index) => (
         <div key={index} className="flex flex-col gap-1">
-          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-1.5">
             <Input
+              className="min-w-0 flex-1"
               id={index === 0 ? firstInputId : undefined}
               placeholder={t("channels.headerName")}
               aria-label={t("channels.headerNameLabel")}
@@ -42,6 +43,7 @@ export function HeaderRowsEditor({
               onChange={(event) => update(index, { key: event.target.value })}
             />
             <Input
+              className="min-w-0 flex-1"
               placeholder={t("channels.headerValue")}
               aria-label={t("channels.headerValueLabel")}
               aria-invalid={validation.errors[index] !== undefined || undefined}
