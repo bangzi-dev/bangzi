@@ -397,8 +397,9 @@ export function SchemaForm({
       {basic.map(renderField)}
       {advanced.length > 0 ? (
         <Collapsible open={advancedShown} onOpenChange={setAdvancedOpen}>
+          {/* px-0 (no negative margin) keeps the trigger text aligned with the field labels without pushing its box left of the content edge, where the dialog scroll areas (px-1) would clip its focus ring. */}
           <CollapsibleTrigger
-            render={<Button type="button" variant="ghost" size="sm" className="-ml-1 self-start gap-1 px-1" />}
+            render={<Button type="button" variant="ghost" size="sm" className="self-start gap-1 px-0" />}
           >
             <ChevronDown className={`size-4 transition-transform ${advancedShown ? "rotate-180" : ""}`} />
             {t("form.advancedOptions")}
