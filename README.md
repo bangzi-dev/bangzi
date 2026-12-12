@@ -131,10 +131,15 @@ BANGZI_DATA_DIR=./data ./bangzi
 
 Bangzi is now running at <http://localhost:8080>.
 
-The archive also contains `bangzi-worker`, the small binary plugin workers
-run in — keep it next to `bangzi`. Running `bangzi` on its own still works:
-workers then fall back to `bangzi`'s own `plugin-worker` subcommand, at a
-larger memory footprint per worker.
+The archive also contains `bangzi-worker` (`bangzi-worker.exe` on Windows),
+the small binary plugin workers run in — keep it next to `bangzi`. Running
+`bangzi` on its own still works: workers then fall back to `bangzi`'s own
+`plugin-worker` subcommand, at a larger memory footprint per worker. To
+confirm the dedicated binary is in use, trigger any plugin call and look for
+a `bangzi-worker plugin-worker` process (e.g. `ps aux | grep bangzi-worker`);
+if you see `bangzi plugin-worker` instead, no sibling was found next to the
+executable — move `bangzi-worker` next to it or set `BANGZI_WORKER_BIN`
+(see Configuration below).
 
 To build from a clone instead, you need Bun only to produce the web UI that
 the binary embeds:
