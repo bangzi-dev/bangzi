@@ -114,6 +114,11 @@ func run(args []string) error {
 	cfg := config.Defaults()
 	cfg.DataDir = absolute
 	cfg.MaxWorkerMemoryMB = 256
+	// The probe honours the same process-level memory settings as the server.
+	if err := cfg.ApplyMemoryEnv(); err != nil {
+		return err
+	}
+	cfg.SetMemoryLimit()
 	if err := cfg.EnsureDirs(); err != nil {
 		return err
 	}

@@ -6,6 +6,7 @@ package metrics
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -136,6 +137,18 @@ func Render(ctx context.Context, src Source, now time.Time) ([]byte, error) {
 			{labels: []label{{name: "enabled", value: "true"}}, value: float64(enabled)},
 			{labels: []label{{name: "enabled", value: "false"}}, value: float64(disabled)},
 		})
+
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	writeFamily(&b, "bangzi_go_heap_alloc_bytes",
+		"Bytes of Go heap holding live objects.", "gauge",
+		[]series{{value: float64(mem.HeapAlloc)}})
+	writeFamily(&b, "bangzi_go_heap_sys_bytes",
+		"Bytes obtained from the OS for the heap, including idle spans.", "gauge",
+		[]series{{value: float64(mem.HeapSys)}})
+	writeFamily(&b, "bangzi_go_heap_idle_bytes",
+		"Bytes in idle heap spans the runtime has not yet returned to the OS.", "gauge",
+		[]series{{value: float64(mem.HeapIdle)}})
 	return []byte(b.String()), nil
 }
 
