@@ -254,9 +254,17 @@ func (s *Server) withStatusPageDomains(next http.Handler) http.Handler {
 			return
 		}
 		clone := r.Clone(r.Context())
-		clone.URL.Path = "/status/" + slug
-		if r.URL.Path != "" && r.URL.Path != "/" {
-			clone.URL.Path += r.URL.Path
+		// A path that already addresses this page (the absolute asset URLs
+		// the page links to, like /status/{slug}/theme.css) is left alone;
+		// prefixing it again would double the slug and miss every route.
+		// Any other path is taken as relative to the page, as before.
+		if r.URL.Path == "/status/"+slug || strings.HasPrefix(r.URL.Path, "/status/"+slug+"/") {
+			clone.URL.Path = r.URL.Path
+		} else {
+			clone.URL.Path = "/status/" + slug
+			if r.URL.Path != "" && r.URL.Path != "/" {
+				clone.URL.Path += r.URL.Path
+			}
 		}
 		pages.ServeHTTP(w, clone)
 	})

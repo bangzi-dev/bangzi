@@ -524,6 +524,17 @@ func TestCustomDomainServesItsPage(t *testing.T) {
 		t.Fatalf("custom domain data = %d", rec.Code)
 	}
 
+	// The absolute URLs a page links to itself (assets like theme.css and
+	// logo) must be answered on the custom domain too, not rewritten into
+	// a doubled slug that misses every route.
+	req = httptest.NewRequest(http.MethodGet, "/status/public/data.json", nil)
+	req.Host = "status.example.com"
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"title"`) {
+		t.Fatalf("custom domain absolute data = %d %s", rec.Code, rec.Body.String()[:min(len(rec.Body.String()), 200)])
+	}
+
 	req = httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Host = "console.example.com"
 	rec = httptest.NewRecorder()

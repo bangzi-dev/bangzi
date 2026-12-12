@@ -57,15 +57,70 @@ const (
 	// pageCacheEntries bounds the cache; keys include the history cursor, so an
 	// unbounded map would grow with every page of history somebody walks.
 	pageCacheEntries = 64
-	// pageCSP keeps a page to its own assets. Nothing on a status page needs to
-	// run code, so scripts stay blocked unless analytics asks for them.
+	// pageCSP keeps a page to its own assets. Nothing on a status page needs
+	// to run code or submit a form — the language switcher is plain links —
+	// so scripts and forms stay blocked unless analytics asks for scripts.
 	pageCSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; form-action 'none'; base-uri 'none'"
+	// languageCookie remembers a visitor's explicit language choice across
+	// visits, so the switcher does not have to be used again every time.
+	languageCookie = "bangzi_status_lang"
+	// languageCookieMaxAge keeps the choice for a year. It is a preference,
+	// not a session, so there is nothing to rotate or revoke.
+	languageCookieMaxAge = 365 * 24 * time.Hour
 )
 
 // analyticsCSP returns the policy additions a configured provider needs.
 func analyticsCSP(page model.StatusPage) string {
 	_, extra := analytics(page)
 	return extra
+}
+
+// pagePolicy merges the analytics additions into the base policy. Where
+// both carry a directive of the same kind the later one would shadow the
+// earlier (the first directive of a kind wins), so same-kind directives
+// are combined instead of appended.
+func pagePolicy(page model.StatusPage) string {
+	extra := analyticsCSP(page)
+	if extra == "" {
+		return pageCSP
+	}
+	base := pageCSP
+	for _, directive := range strings.Split(extra, ";") {
+		directive = strings.TrimSpace(directive)
+		if directive == "" {
+			continue
+		}
+		name := strings.Fields(directive)[0]
+		base = mergeCSPDirective(base, directive, name)
+	}
+	return base
+}
+
+// mergeCSPDirective appends a directive's sources to the same-named
+// directive in policy, or adds the directive when policy has none. Sources
+// the policy already carries are not repeated.
+func mergeCSPDirective(policy, directive, name string) string {
+	parts := strings.Split(policy, "; ")
+	for i, part := range parts {
+		fields := strings.Fields(part)
+		if len(fields) == 0 || fields[0] != name {
+			continue
+		}
+		seen := make(map[string]bool, len(fields))
+		for _, field := range fields {
+			seen[field] = true
+		}
+		merged := []string{part}
+		for _, source := range strings.Fields(directive)[1:] {
+			if !seen[source] {
+				merged = append(merged, source)
+				seen[source] = true
+			}
+		}
+		parts[i] = strings.Join(merged, " ")
+		return strings.Join(parts, "; ")
+	}
+	return policy + "; " + directive
 }
 
 // Options configures a Renderer.
@@ -195,7 +250,14 @@ func (r *Renderer) handleRoot(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
-	http.Redirect(w, req, "/status/"+slug, http.StatusFound)
+	// An explicit choice on the entry address belongs to the page it lands
+	// on: carry it through the redirect instead of dropping it.
+	target := "/status/" + slug
+	if choice, ok := explicitLanguage(req); ok {
+		rememberLanguage(w, req)
+		target += "?lang=" + string(choice)
+	}
+	http.Redirect(w, req, target, http.StatusFound)
 }
 
 func (r *Renderer) handlePage(w http.ResponseWriter, req *http.Request) {
@@ -205,11 +267,17 @@ func (r *Renderer) handlePage(w http.ResponseWriter, req *http.Request) {
 	}
 	now := time.Now().UTC()
 	cursor := historyCursor(req, now)
-	key := strconv.FormatInt(page.ID, 10) + "|" + cursor.Format(time.RFC3339Nano)
+	language := effectiveLanguage(page.Language, req)
+	explicit, _ := explicitLanguage(req)
+	// The explicit choice is part of the key beside the resolved language:
+	// build stamps it into the history links, so a ?lang= render and a
+	// cookie-only render of the same language are different documents and
+	// must not share a cache entry.
+	key := strconv.FormatInt(page.ID, 10) + "|" + cursor.Format(time.RFC3339Nano) + "|" + string(language) + "|" + string(explicit)
 
 	entry, cached := r.cache.get(key, now)
 	if !cached {
-		data, err := r.build(req.Context(), page, now, cursor, req.Header.Get("Accept-Language"))
+		data, err := r.build(req.Context(), page, now, cursor, language, historyCursorParam(req), string(explicit))
 		if err != nil {
 			r.fail(w, req, err)
 			return
@@ -226,11 +294,12 @@ func (r *Renderer) handlePage(w http.ResponseWriter, req *http.Request) {
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
+	// The rendered language depends on two request inputs, so a downstream
+	// cache must key on them rather than serve one visitor's language to all.
+	w.Header().Set("Vary", "Accept-Language, Cookie")
+	rememberLanguage(w, req)
 	w.Header().Set("ETag", entry.etag)
-	w.Header().Set("Content-Security-Policy", pageCSP)
-	if extra := analyticsCSP(page); extra != "" {
-		w.Header().Set("Content-Security-Policy", pageCSP+"; "+extra)
-	}
+	w.Header().Set("Content-Security-Policy", pagePolicy(page))
 	if !page.SearchEngineIndex {
 		w.Header().Set("X-Robots-Tag", "noindex")
 	}
@@ -249,11 +318,18 @@ func (r *Renderer) handleData(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
-	data, err := r.build(req.Context(), page, now, historyCursor(req, now), req.Header.Get("Accept-Language"))
+	explicit, _ := explicitLanguage(req)
+	data, err := r.build(req.Context(), page, now, historyCursor(req, now), effectiveLanguage(page.Language, req), historyCursorParam(req), string(explicit))
 	if err != nil {
 		r.fail(w, req, err)
 		return
 	}
+	// The JSON document varies with the same inputs as the HTML one, so it
+	// declares them the same way and remembers an explicit choice too;
+	// without this a shared cache could serve one visitor's language to all.
+	w.Header().Set("Vary", "Accept-Language, Cookie")
+	w.Header().Set("Cache-Control", "no-cache")
+	rememberLanguage(w, req)
 	writeJSON(w, http.StatusOK, data)
 }
 
@@ -387,6 +463,75 @@ func (r *Renderer) writeBadge(w http.ResponseWriter, label string, ratio float64
 	}
 }
 
+// effectiveLanguage resolves the language one request renders in: an
+// explicit choice (?lang=, then the remembered cookie) wins over the page's
+// own setting, which in turn wins over negotiation.
+func effectiveLanguage(setting string, req *http.Request) Language {
+	requested := req.URL.Query().Get("lang")
+	if requested == "" {
+		if cookie, err := req.Cookie(languageCookie); err == nil {
+			requested = cookie.Value
+		}
+	}
+	return resolveLanguageForRequest(setting, requested, req.Header.Get("Accept-Language"))
+}
+
+// explicitLanguage reads and validates the visitor's explicit ?lang= choice.
+func explicitLanguage(req *http.Request) (Language, bool) {
+	choice, err := ParseLanguage(req.URL.Query().Get("lang"))
+	if err != nil || choice == LanguageAuto {
+		return "", false
+	}
+	return choice, true
+}
+
+// rememberLanguage stores an explicit ?lang= choice so later visits without
+// the parameter keep it. Cookie-sourced choices are not rewritten: the
+// cookie already carries them, and refreshing its age on every page view
+// would keep a choice alive that the visitor may have long abandoned.
+func rememberLanguage(w http.ResponseWriter, req *http.Request) {
+	choice, ok := explicitLanguage(req)
+	if !ok {
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     languageCookie,
+		Value:    string(choice),
+		Path:     "/",
+		MaxAge:   int(languageCookieMaxAge / time.Second),
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		// No Secure: instances are commonly served over plain HTTP on a
+		// LAN, where browsers would drop a Secure cookie, and the value is
+		// only a display preference.
+	})
+}
+
+// languageOptions lists every language the switcher offers, marking the one
+// this response renders in. Each option links to the same page in that
+// language, carrying the history cursor along so switching does not jump
+// back to the newest page. The href is query-only, so it resolves against
+// whatever path served the page, custom domains included.
+func languageOptions(current Language, before string) []LanguageOption {
+	options := make([]LanguageOption, 0, len(Languages())-1)
+	for _, language := range Languages() {
+		if language == LanguageAuto {
+			continue
+		}
+		query := "lang=" + string(language)
+		if before != "" {
+			query = "before=" + url.QueryEscape(before) + "&" + query
+		}
+		options = append(options, LanguageOption{
+			Code:    string(language),
+			Name:    languageNames[language],
+			Current: language == current,
+			Href:    "?" + query,
+		})
+	}
+	return options
+}
+
 // historyCursor reads where in the incident history a request wants to start.
 // An unparsable cursor is ignored rather than rejected, so a stale link still
 // shows the newest page.
@@ -400,6 +545,23 @@ func historyCursor(req *http.Request, now time.Time) time.Time {
 		return now
 	}
 	return parsed.UTC()
+}
+
+// historyCursorParam is the canonical form of the request's history cursor
+// for carrying into the switcher links: the parsed instant, normalised,
+// or empty when the parameter is absent or unreadable (in which case the
+// cursor resolves to the newest page anyway). Normalising keeps one cached
+// render from echoing whichever spelling of the instant arrived first.
+func historyCursorParam(req *http.Request) string {
+	raw := req.URL.Query().Get("before")
+	if raw == "" {
+		return ""
+	}
+	parsed, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return ""
+	}
+	return parsed.UTC().Format(time.RFC3339Nano)
 }
 
 // handleFeed serves the incidents of a page as RSS. A feed reader follows the
@@ -561,7 +723,7 @@ func isNotFound(err error) bool { return errors.Is(err, store.ErrNotFound) }
 
 // build assembles everything one page shows, in a fixed number of queries
 // however many monitors the page carries.
-func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before time.Time, acceptLanguage string) (pageData, error) {
+func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before time.Time, language Language, beforeParam, langParam string) (pageData, error) {
 	cfg, err := settings.Load(ctx, r.store)
 	if err != nil {
 		return pageData{}, err
@@ -673,9 +835,10 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 	}
 
 	snippet, _ := analytics(page)
-	language := resolveLanguage(page.Language, acceptLanguage)
 	data := pageData{
 		Lang:              string(language),
+		Languages:         languageOptions(language, beforeParam),
+		Before:            beforeParam,
 		translations:      translations{language: language},
 		Title:             page.Title,
 		Analytics:         snippet,
@@ -810,6 +973,11 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 	}
 	data.History = history
 	data.OlderURL = older
+	// A history link keeps an explicit ?lang= choice; a cookie-sourced one
+	// needs no help, because the cookie rides along on its own.
+	if data.OlderURL != "" && langParam != "" {
+		data.OlderURL += "&lang=" + langParam
+	}
 
 	incidents, err := r.store.ListIncidentsForMonitors(ctx, ids, now.AddDate(0, 0, -openIncidentWindowDays), now, 20)
 	if err != nil {

@@ -2,6 +2,7 @@ package statuspage
 
 import (
 	"fmt"
+	"html/template"
 	"strconv"
 	"strings"
 )
@@ -47,6 +48,33 @@ func ParseLanguage(value string) (Language, error) {
 		}
 	}
 	return "", fmt.Errorf("language %q must be auto, en, zh, zh-TW, ja, pt-BR, de, fr, es, ko or ru", value)
+}
+
+// languageNames is how each language names itself, for the visitor-facing
+// switcher. It mirrors the console's language list (web/src/lib/i18n.ts);
+// a JS-free page cannot share that dictionary, so the names are copied here.
+var languageNames = map[Language]string{
+	LanguageEN:   "English",
+	LanguageZH:   "简体中文",
+	LanguageZHTW: "繁體中文（台灣）",
+	LanguageJA:   "日本語",
+	LanguagePTBR: "Português (Brasil)",
+	LanguageDE:   "Deutsch",
+	LanguageFR:   "Français",
+	LanguageES:   "Español",
+	LanguageKO:   "한국어",
+	LanguageRU:   "Русский",
+}
+
+// resolveLanguageForRequest decides what one request renders in. An explicit
+// visitor choice (?lang= or the remembered cookie) wins over the page's own
+// setting, so a visitor can always leave the language an operator pinned;
+// anything unreadable falls back to the setting-based resolution.
+func resolveLanguageForRequest(setting, requested, acceptLanguage string) Language {
+	if language, err := ParseLanguage(requested); err == nil && language != LanguageAuto {
+		return language
+	}
+	return resolveLanguage(setting, acceptLanguage)
 }
 
 // resolveLanguage decides what a page renders in: the page's own setting wins,
@@ -157,7 +185,7 @@ var catalog = map[Language]messages{
 		"domain":            "Domain",
 		"certExpiredDays":   "expired %d days ago",
 		"certExpiresInDays": "expires in %d day(s)",
-		"poweredBy":         "Powered by",
+		"poweredBy":         "Powered by %s",
 		"refreshedEvery":    "Refreshed every %ds",
 		"statusUp":          "up",
 		"statusDown":        "down",
@@ -165,6 +193,7 @@ var catalog = map[Language]messages{
 		"statusPending":     "pending",
 		"statusMaintenance": "maintenance",
 		"statusPaused":      "paused",
+		"language":          "Language",
 	},
 	LanguageZH: {
 		"bannerDown":        "部分系统不可用",
@@ -187,7 +216,7 @@ var catalog = map[Language]messages{
 		"domain":            "域名",
 		"certExpiredDays":   "已于 %d 天前过期",
 		"certExpiresInDays": "将在 %d 天后到期",
-		"poweredBy":         "由 Bangzi 提供",
+		"poweredBy":         "由 %s 提供",
 		"refreshedEvery":    "每 %d 秒刷新",
 		"statusUp":          "正常",
 		"statusDown":        "故障",
@@ -195,6 +224,7 @@ var catalog = map[Language]messages{
 		"statusPending":     "待定",
 		"statusMaintenance": "维护中",
 		"statusPaused":      "已暂停",
+		"language":          "语言",
 	},
 	LanguageZHTW: {
 		"bannerDown":        "部分系統不可用",
@@ -217,7 +247,7 @@ var catalog = map[Language]messages{
 		"domain":            "網域",
 		"certExpiredDays":   "已於 %d 天前過期",
 		"certExpiresInDays": "將在 %d 天後到期",
-		"poweredBy":         "由 Bangzi 提供",
+		"poweredBy":         "由 %s 提供",
 		"refreshedEvery":    "每 %d 秒重新整理",
 		"statusUp":          "正常",
 		"statusDown":        "故障",
@@ -225,6 +255,7 @@ var catalog = map[Language]messages{
 		"statusPending":     "待偵測",
 		"statusMaintenance": "維護中",
 		"statusPaused":      "已暫停",
+		"language":          "語言",
 	},
 	LanguageJA: {
 		"bannerDown":        "一部のシステムがダウンしています",
@@ -247,7 +278,7 @@ var catalog = map[Language]messages{
 		"domain":            "ドメイン",
 		"certExpiredDays":   "%d 日前に期限切れ",
 		"certExpiresInDays": "%d 日後に期限切れ",
-		"poweredBy":         "Powered by",
+		"poweredBy":         "%s によって提供",
 		"refreshedEvery":    "%d 秒ごとに更新",
 		"statusUp":          "正常",
 		"statusDown":        "ダウン",
@@ -255,6 +286,7 @@ var catalog = map[Language]messages{
 		"statusPending":     "確認中",
 		"statusMaintenance": "メンテナンス中",
 		"statusPaused":      "一時停止中",
+		"language":          "言語",
 	},
 	LanguagePTBR: {
 		"bannerDown":        "Alguns sistemas estão inativos",
@@ -277,7 +309,7 @@ var catalog = map[Language]messages{
 		"domain":            "Domínio",
 		"certExpiredDays":   "venceu há %d dias",
 		"certExpiresInDays": "vence em %d dia(s)",
-		"poweredBy":         "Powered by",
+		"poweredBy":         "Desenvolvido por %s",
 		"refreshedEvery":    "Atualizado a cada %ds",
 		"statusUp":          "ativo",
 		"statusDown":        "inativo",
@@ -285,6 +317,7 @@ var catalog = map[Language]messages{
 		"statusPending":     "pendente",
 		"statusMaintenance": "em manutenção",
 		"statusPaused":      "pausado",
+		"language":          "Idioma",
 	},
 	LanguageDE: {
 		"bannerDown":        "Einige Systeme sind inaktiv",
@@ -307,7 +340,7 @@ var catalog = map[Language]messages{
 		"domain":            "Domain",
 		"certExpiredDays":   "vor %d Tagen abgelaufen",
 		"certExpiresInDays": "läuft in %d Tag(en) ab",
-		"poweredBy":         "Bereitgestellt von",
+		"poweredBy":         "Bereitgestellt von %s",
 		"refreshedEvery":    "Alle %d s aktualisiert",
 		"statusUp":          "aktiv",
 		"statusDown":        "inaktiv",
@@ -315,6 +348,7 @@ var catalog = map[Language]messages{
 		"statusPending":     "ausstehend",
 		"statusMaintenance": "in Wartung",
 		"statusPaused":      "pausiert",
+		"language":          "Sprache",
 	},
 	LanguageFR: {
 		"bannerDown":        "Certains systèmes sont inactifs",
@@ -337,7 +371,7 @@ var catalog = map[Language]messages{
 		"domain":            "Domaine",
 		"certExpiredDays":   "expiré il y a %d jours",
 		"certExpiresInDays": "expire dans %d jour(s)",
-		"poweredBy":         "Propulsé par",
+		"poweredBy":         "Propulsé par %s",
 		"refreshedEvery":    "Actualisé toutes les %d s",
 		"statusUp":          "actif",
 		"statusDown":        "inactif",
@@ -345,6 +379,7 @@ var catalog = map[Language]messages{
 		"statusPending":     "en attente",
 		"statusMaintenance": "en maintenance",
 		"statusPaused":      "en pause",
+		"language":          "Langue",
 	},
 	LanguageES: {
 		"bannerDown":        "Algunos sistemas están inactivos",
@@ -367,7 +402,7 @@ var catalog = map[Language]messages{
 		"domain":            "Dominio",
 		"certExpiredDays":   "caducó hace %d días",
 		"certExpiresInDays": "caduca en %d día(s)",
-		"poweredBy":         "Con tecnología de",
+		"poweredBy":         "Con tecnología de %s",
 		"refreshedEvery":    "Actualizado cada %d s",
 		"statusUp":          "activo",
 		"statusDown":        "inactivo",
@@ -375,6 +410,7 @@ var catalog = map[Language]messages{
 		"statusPending":     "pendiente",
 		"statusMaintenance": "en mantenimiento",
 		"statusPaused":      "en pausa",
+		"language":          "Idioma",
 	},
 	LanguageKO: {
 		"bannerDown":        "일부 시스템에 장애가 있어요",
@@ -397,7 +433,7 @@ var catalog = map[Language]messages{
 		"domain":            "도메인",
 		"certExpiredDays":   "%d일 전에 만료됐어요",
 		"certExpiresInDays": "%d일 후 만료돼요",
-		"poweredBy":         "제공:",
+		"poweredBy":         "%s 제공",
 		"refreshedEvery":    "%d초마다 새로 고침",
 		"statusUp":          "정상",
 		"statusDown":        "장애",
@@ -405,6 +441,7 @@ var catalog = map[Language]messages{
 		"statusPending":     "대기 중",
 		"statusMaintenance": "유지 관리 중",
 		"statusPaused":      "일시 중지됨",
+		"language":          "언어",
 	},
 	LanguageRU: {
 		"bannerDown":        "Некоторые системы недоступны",
@@ -427,7 +464,7 @@ var catalog = map[Language]messages{
 		"domain":            "Домен",
 		"certExpiredDays":   "истёк %d дн. назад",
 		"certExpiresInDays": "истекает через %d дн.",
-		"poweredBy":         "Работает на",
+		"poweredBy":         "Работает на %s",
 		"refreshedEvery":    "Обновляется каждые %d с",
 		"statusUp":          "активен",
 		"statusDown":        "недоступен",
@@ -435,6 +472,7 @@ var catalog = map[Language]messages{
 		"statusPending":     "ожидание",
 		"statusMaintenance": "на обслуживании",
 		"statusPaused":      "приостановлен",
+		"language":          "Язык",
 	},
 }
 
@@ -445,6 +483,20 @@ type translations struct{ language Language }
 // Text is the catalog lookup a template makes.
 func (t translations) Text(key string, args ...any) string {
 	return t.language.text(key, args...)
+}
+
+// poweredByLink is the brand credit every language's poweredBy sentence
+// names; the catalog string carries a %s where it belongs in that
+// language's word order (由 %s 提供, not %s 由提供).
+const poweredByLink = `<a href="https://github.com/bangzi-dev/bangzi" rel="noopener noreferrer">Bangzi</a>`
+
+// PoweredBy renders the footer credit with the brand as a link.
+func (t translations) PoweredBy() template.HTML {
+	value := t.language.text("poweredBy")
+	if strings.Contains(value, "%s") {
+		return template.HTML(fmt.Sprintf(value, poweredByLink))
+	}
+	return template.HTML(value + " " + poweredByLink)
 }
 
 // text looks a message up, falling back to the base language and then to the
