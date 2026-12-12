@@ -280,6 +280,16 @@ func TestPageLanguageSwitcher(t *testing.T) {
 		t.Errorf("the switcher should carry the history cursor: %s", body[:min(len(body), 1200)])
 	}
 
+	// The footer credit is the catalog prefix plus the brand link, so a
+	// translation must not already contain the brand name.
+	_, body = fetchWithRaw(t, f.handler, "/status/auto?lang=zh", "")
+	if !strings.Contains(body, `由 <a href="https://github.com/bangzi-dev/bangzi"`) {
+		t.Errorf("the Chinese footer should read 由 Bangzi: %s", body[:min(len(body), 1200)])
+	}
+	if strings.Contains(body, "由 Bangzi 提供 Bangzi") {
+		t.Errorf("the brand name must not repeat in the footer credit")
+	}
+
 	// The JSON document follows the same choice and exposes the same
 	// switcher list, and it declares the same cache inputs and remembers
 	// the choice just like the HTML page.
