@@ -524,6 +524,17 @@ func TestCustomDomainServesItsPage(t *testing.T) {
 		t.Fatalf("custom domain data = %d", rec.Code)
 	}
 
+	// The absolute asset URLs a page links to itself (here the language
+	// switcher's script) must be answered on the custom domain too, not
+	// rewritten into a doubled slug that misses every route.
+	req = httptest.NewRequest(http.MethodGet, "/status/public/switcher.js", nil)
+	req.Host = "status.example.com"
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "data-switcher") {
+		t.Fatalf("custom domain switcher script = %d %s", rec.Code, rec.Body.String()[:min(len(rec.Body.String()), 200)])
+	}
+
 	req = httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Host = "console.example.com"
 	rec = httptest.NewRecorder()

@@ -1,11 +1,13 @@
 package statuspage
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bangzi-dev/bangzi/internal/model"
 )
@@ -282,13 +284,29 @@ func TestPageLanguageSwitcher(t *testing.T) {
 	}
 
 	// The JSON document follows the same choice and exposes the same
-	// switcher list.
-	_, body = fetchWithRaw(t, f.handler, "/status/auto/data.json?lang=ja", "en-US")
+	// switcher list, and it declares the same cache inputs and remembers
+	// the choice just like the HTML page.
+	rec, body = fetchWithRaw(t, f.handler, "/status/auto/data.json?lang=ja", "en-US")
 	if !strings.Contains(body, `"lang":"ja"`) {
 		t.Errorf("data.json should report the chosen language: %s", body[:min(len(body), 800)])
 	}
 	if !strings.Contains(body, `"languages":[`) || !strings.Contains(body, `"code":"ja","name":"日本語","current":true`) {
 		t.Errorf("data.json should expose the switcher options: %s", body[:min(len(body), 800)])
+	}
+	if vary := rec.Header().Get("Vary"); !strings.Contains(vary, "Accept-Language") || !strings.Contains(vary, "Cookie") {
+		t.Errorf("data.json must declare its language inputs: %q", vary)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("data.json must not be stored by shared caches: %q", cc)
+	}
+	remembered := false
+	for _, raw := range rec.Header().Values("Set-Cookie") {
+		if strings.HasPrefix(raw, "bangzi_status_lang=ja") {
+			remembered = true
+		}
+	}
+	if !remembered {
+		t.Errorf("data.json should remember an explicit choice like the page does: %v", rec.Header().Values("Set-Cookie"))
 	}
 }
 
@@ -303,6 +321,84 @@ func TestPageLanguageCacheIsPerLanguage(t *testing.T) {
 	}
 	if !strings.Contains(english, `lang="en"`) || !strings.Contains(english, "All systems operational") {
 		t.Errorf("the default render must not reuse the Japanese cache entry: %s", english[:min(len(english), 1200)])
+	}
+}
+
+// An explicit ?lang= render stamps the choice into its history links, a
+// cookie-only render does not; the cache must keep the two documents apart
+// whichever of them arrives first.
+func TestPageLanguageCacheSeparatesExplicitChoice(t *testing.T) {
+	seedHistory := func(t *testing.T, f *fixture) {
+		t.Helper()
+		ctx := context.Background()
+		now := time.Now().UTC()
+		for i := 0; i < historyPageSize+2; i++ {
+			started := now.Add(-time.Duration(i+1) * time.Hour)
+			id, err := f.store.CreateIncident(ctx, model.Incident{
+				MonitorID: f.monitorID, ProbeID: model.LocalProbeID, StartedAt: started, LastError: "timeout",
+			})
+			if err != nil {
+				t.Fatalf("create incident: %v", err)
+			}
+			if err := f.store.ResolveIncident(ctx, id, started.Add(time.Minute)); err != nil {
+				t.Fatalf("resolve incident: %v", err)
+			}
+		}
+	}
+
+	f := newFixture(t, false)
+	f.page(t, "auto", nil)
+	seedHistory(t, f)
+	_, explicit := fetchWithRaw(t, f.handler, "/status/auto?lang=ja", "")
+	if !strings.Contains(explicit, "&amp;lang=ja") {
+		t.Fatalf("an explicit render should stamp the choice into its older link: %s", explicit[:min(len(explicit), 1200)])
+	}
+	_, remembered := fetchWithRaw(t, f.handler, "/status/auto", "", &http.Cookie{Name: "bangzi_status_lang", Value: "ja"})
+	if strings.Contains(remembered, "&amp;lang=ja") {
+		t.Errorf("a cookie-only render must not inherit the explicit render's older link from the cache")
+	}
+
+	// Reverse order, fresh cache: the cookie render arrives first.
+	g := newFixture(t, false)
+	g.page(t, "auto", nil)
+	seedHistory(t, g)
+	fetchWithRaw(t, g.handler, "/status/auto", "", &http.Cookie{Name: "bangzi_status_lang", Value: "ja"})
+	_, explicit = fetchWithRaw(t, g.handler, "/status/auto?lang=ja", "")
+	if !strings.Contains(explicit, "&amp;lang=ja") {
+		t.Errorf("an explicit render must stamp its older link even when a cookie render filled the cache first")
+	}
+}
+
+// With analytics configured, the page policy must carry exactly one
+// script-src directive holding both the switcher's own 'self' and the
+// provider's origin: browsers honour only the first directive of a kind.
+func TestPagePolicyMergesAnalyticsIntoOneScriptSrc(t *testing.T) {
+	f := newFixture(t, false)
+	f.page(t, "umami", func(p *model.StatusPage) {
+		p.AnalyticsType = "umami"
+		p.AnalyticsID = "site-1"
+		p.AnalyticsScriptURL = "https://analytics.example.com/script.js"
+	})
+
+	rec, _ := fetchWithRaw(t, f.handler, "/status/umami", "")
+	policy := rec.Header().Get("Content-Security-Policy")
+	var scriptSrc []string
+	for _, directive := range strings.Split(policy, ";") {
+		if strings.HasPrefix(strings.TrimSpace(directive), "script-src") {
+			scriptSrc = append(scriptSrc, directive)
+		}
+	}
+	if len(scriptSrc) != 1 {
+		t.Fatalf("the policy must carry one script-src directive: %q", policy)
+	}
+	if !strings.Contains(scriptSrc[0], "'self'") || !strings.Contains(scriptSrc[0], "https://analytics.example.com") {
+		t.Errorf("the merged script-src must allow the switcher and the provider: %q", policy)
+	}
+	if strings.Count(scriptSrc[0], "'self'") != 1 {
+		t.Errorf("the merged script-src must not repeat a source: %q", policy)
+	}
+	if strings.Contains(scriptSrc[0], "'unsafe-inline'") {
+		t.Errorf("a provider that needs no inline script must not be granted one: %q", policy)
 	}
 }
 

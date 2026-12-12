@@ -105,14 +105,28 @@ func pagePolicy(page model.StatusPage) string {
 }
 
 // mergeCSPDirective appends a directive's sources to the same-named
-// directive in policy, or adds the directive when policy has none.
+// directive in policy, or adds the directive when policy has none. Sources
+// the policy already carries are not repeated.
 func mergeCSPDirective(policy, directive, name string) string {
 	parts := strings.Split(policy, "; ")
 	for i, part := range parts {
-		if strings.Fields(part)[0] == name {
-			parts[i] = part + " " + strings.Join(strings.Fields(directive)[1:], " ")
-			return strings.Join(parts, "; ")
+		fields := strings.Fields(part)
+		if len(fields) == 0 || fields[0] != name {
+			continue
 		}
+		seen := make(map[string]bool, len(fields))
+		for _, field := range fields {
+			seen[field] = true
+		}
+		merged := []string{part}
+		for _, source := range strings.Fields(directive)[1:] {
+			if !seen[source] {
+				merged = append(merged, source)
+				seen[source] = true
+			}
+		}
+		parts[i] = strings.Join(merged, " ")
+		return strings.Join(parts, "; ")
 	}
 	return policy + "; " + directive
 }
@@ -245,7 +259,14 @@ func (r *Renderer) handleRoot(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
-	http.Redirect(w, req, "/status/"+slug, http.StatusFound)
+	// An explicit choice on the entry address belongs to the page it lands
+	// on: carry it through the redirect instead of dropping it.
+	target := "/status/" + slug
+	if choice, ok := explicitLanguage(req); ok {
+		rememberLanguage(w, req)
+		target += "?lang=" + string(choice)
+	}
+	http.Redirect(w, req, target, http.StatusFound)
 }
 
 func (r *Renderer) handlePage(w http.ResponseWriter, req *http.Request) {
@@ -257,11 +278,15 @@ func (r *Renderer) handlePage(w http.ResponseWriter, req *http.Request) {
 	cursor := historyCursor(req, now)
 	language := effectiveLanguage(page.Language, req)
 	explicit, _ := explicitLanguage(req)
-	key := strconv.FormatInt(page.ID, 10) + "|" + cursor.Format(time.RFC3339Nano) + "|" + string(language)
+	// The explicit choice is part of the key beside the resolved language:
+	// build stamps it into the history links, so a ?lang= render and a
+	// cookie-only render of the same language are different documents and
+	// must not share a cache entry.
+	key := strconv.FormatInt(page.ID, 10) + "|" + cursor.Format(time.RFC3339Nano) + "|" + string(language) + "|" + string(explicit)
 
 	entry, cached := r.cache.get(key, now)
 	if !cached {
-		data, err := r.build(req.Context(), page, now, cursor, language, req.URL.Query().Get("before"), string(explicit))
+		data, err := r.build(req.Context(), page, now, cursor, language, historyCursorParam(req), string(explicit))
 		if err != nil {
 			r.fail(w, req, err)
 			return
@@ -303,11 +328,17 @@ func (r *Renderer) handleData(w http.ResponseWriter, req *http.Request) {
 	}
 	now := time.Now().UTC()
 	explicit, _ := explicitLanguage(req)
-	data, err := r.build(req.Context(), page, now, historyCursor(req, now), effectiveLanguage(page.Language, req), req.URL.Query().Get("before"), string(explicit))
+	data, err := r.build(req.Context(), page, now, historyCursor(req, now), effectiveLanguage(page.Language, req), historyCursorParam(req), string(explicit))
 	if err != nil {
 		r.fail(w, req, err)
 		return
 	}
+	// The JSON document varies with the same inputs as the HTML one, so it
+	// declares them the same way and remembers an explicit choice too;
+	// without this a shared cache could serve one visitor's language to all.
+	w.Header().Set("Vary", "Accept-Language, Cookie")
+	w.Header().Set("Cache-Control", "no-cache")
+	rememberLanguage(w, req)
 	writeJSON(w, http.StatusOK, data)
 }
 
@@ -495,6 +526,9 @@ func rememberLanguage(w http.ResponseWriter, req *http.Request) {
 		MaxAge:   int(languageCookieMaxAge / time.Second),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
+		// No Secure: instances are commonly served over plain HTTP on a
+		// LAN, where browsers would drop a Secure cookie, and the value is
+		// only a display preference.
 	})
 }
 
@@ -528,6 +562,23 @@ func historyCursor(req *http.Request, now time.Time) time.Time {
 		return now
 	}
 	return parsed.UTC()
+}
+
+// historyCursorParam is the canonical form of the request's history cursor
+// for echoing back into the switcher form: the parsed instant, normalised,
+// or empty when the parameter is absent or unreadable (in which case the
+// cursor resolves to the newest page anyway). Normalising keeps one cached
+// render from echoing whichever spelling of the instant arrived first.
+func historyCursorParam(req *http.Request) string {
+	raw := req.URL.Query().Get("before")
+	if raw == "" {
+		return ""
+	}
+	parsed, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return ""
+	}
+	return parsed.UTC().Format(time.RFC3339Nano)
 }
 
 // handleFeed serves the incidents of a page as RSS. A feed reader follows the
