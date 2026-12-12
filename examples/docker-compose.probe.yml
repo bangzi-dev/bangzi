@@ -1,0 +1,41 @@
+# A Bangzi probe on its own machine, deployed with Docker Compose.
+#
+# Quick start
+# -----------
+#   1. Register the probe in the Bangzi web UI under
+#      Settings -> Detection locations and copy the one-time token.
+#   2. cp probe.env.example .env   # then paste the token (and server URL)
+#   3. mkdir -p probe-data && chown -R 65532:65532 probe-data
+#   4. docker compose -f docker-compose.probe.yml up -d
+#
+# The probe dials out to the server only — it publishes no ports, so it can
+# live on a machine with no inbound exposure. The server URL must be an
+# https address reachable from this machine: the probe token and any plugin
+# secrets travel over it, and the server-sent-event stream must not be
+# buffered by a proxy in between (see docs/reverse-proxy.md).
+#
+# The image runs as uid/gid 65532 and writes its buffer, plugins and local
+# database under /data — hence the chown in step 3. Keep the .env file out
+# of version control: it holds the probe token. Pin the image tag (vX.Y.Z)
+# once you know the release you are running; latest follows new releases.
+
+services:
+  probe:
+    image: ghcr.io/bangzi-dev/bangzi-probe:latest
+    container_name: bangzi-probe
+    restart: unless-stopped
+    # BANGZI_PROBE_SERVER / BANGZI_PROBE_TOKEN enter the container through
+    # env_file below; the probe reads them from its environment
+    # (--server/--token flags, when given, still win). A plain .env in the
+    # project directory would only feed Compose interpolation and never
+    # reach the container.
+    env_file:
+      - .env
+    volumes:
+      - ./probe-data:/data
+    # Optional knobs (see "Configuration" in the README):
+    # environment:
+    #   BANGZI_WORKER_MEMORY_MB: "256"      # heap budget per plugin worker
+    #   BANGZI_WORKER_IDLE_TIMEOUT: "5m"    # reap workers idle longer than this
+    #   BANGZI_MEMORY_LIMIT_MB: "32"        # soft heap limit for the probe itself
+    # mem_limit: 512m
