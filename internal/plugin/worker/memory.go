@@ -67,11 +67,35 @@ func (g *memoryGuard) loop() {
 		case <-g.done:
 			return
 		case <-ticker.C:
+			// ReadMemStats stops the world, so an idle worker must not pay
+			// it twenty times a second for nothing: sampling only matters
+			// while a call is actually running on a watched VM, and the
+			// memory limit remains as the always-on backstop.
+			if !g.active() {
+				continue
+			}
 			runtime.ReadMemStats(&stats)
 			if stats.HeapAlloc > g.limit {
 				g.trip()
 			}
 		}
+	}
+}
+
+func (g *memoryGuard) active() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.vm != nil
+}
+
+// unwatch releases a finished call's VM. Without it the guard (and the
+// worker) would pin the last call's runtime alive until the next call,
+// and the sampler would keep treating an idle worker as busy.
+func (g *memoryGuard) unwatch(vm *goja.Runtime) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.vm == vm {
+		g.vm = nil
 	}
 }
 

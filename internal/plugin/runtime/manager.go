@@ -34,6 +34,11 @@ import (
 const (
 	// MaxConsecutiveFailures disables a plugin once reached.
 	MaxConsecutiveFailures = 5
+	// defaultWorkerIdleTTL bounds how long an unused worker process is kept
+	// resident. Every distinct plugin otherwise accumulates a whole spare Go
+	// process for the life of the host, long after its last check rotated
+	// away; respawning on the next call costs one worker start and compile.
+	defaultWorkerIdleTTL = 10 * time.Minute
 	// workerGrace is the extra time the host grants a worker to answer after its own interrupt fired.
 	workerGrace = 5 * time.Second
 	// defaultSleepMaxMs caps host.sleep when the caller passes nothing.
@@ -89,6 +94,10 @@ type Manager struct {
 	// accountMu serializes the read-modify-write of a plugin's failure state.
 	accountMu sync.Mutex
 	closed    bool
+	// idleTTL is WorkerIdleTTL resolved at construction: zero after
+	// resolution means reaping is disabled.
+	idleTTL time.Duration
+	stopCh  chan struct{}
 }
 
 // NewManager resolves the worker executable and prepares the pool.
@@ -104,7 +113,11 @@ func NewManager(cfg config.Config, st *store.Store, logger *slog.Logger) (*Manag
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	return &Manager{
+	idleTTL := cfg.WorkerIdleTTL
+	if idleTTL == 0 {
+		idleTTL = defaultWorkerIdleTTL
+	}
+	m := &Manager{
 		cfg:       cfg,
 		st:        st,
 		logger:    logger,
@@ -112,7 +125,57 @@ func NewManager(cfg config.Config, st *store.Store, logger *slog.Logger) (*Manag
 		http:      &http.Client{},
 		workers:   map[string]*workerProc{},
 		callLocks: map[string]*sync.Mutex{},
-	}, nil
+		idleTTL:   idleTTL,
+		stopCh:    make(chan struct{}),
+	}
+	if idleTTL > 0 {
+		go m.idleReaper()
+	}
+	return m, nil
+}
+
+// idleReaper periodically drops workers past their idle TTL. It outlives
+// individual calls, so a plugin whose monitors were unassigned still gets
+// its process back instead of squatting until the host exits.
+func (m *Manager) idleReaper() {
+	interval := m.idleTTL / 4
+	if interval > time.Minute {
+		interval = time.Minute
+	}
+	if interval < 10*time.Millisecond {
+		interval = 10 * time.Millisecond
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-m.stopCh:
+			return
+		case <-ticker.C:
+			m.reapIdle(time.Now())
+		}
+	}
+}
+
+// reapIdle kills every worker that is not mid-call and has been idle longer
+// than the TTL. Workers in a call are never touched: their lastUsed only
+// counts once the call ends.
+func (m *Manager) reapIdle(now time.Time) {
+	if m.idleTTL <= 0 {
+		return
+	}
+	m.mu.Lock()
+	var dead []*workerProc
+	for id, proc := range m.workers {
+		if proc.idleExpired(now, m.idleTTL) {
+			delete(m.workers, id)
+			dead = append(dead, proc)
+		}
+	}
+	m.mu.Unlock()
+	for _, proc := range dead {
+		proc.kill()
+	}
 }
 
 // SetHTTPClient replaces the client used for host.http calls, which is how an
@@ -130,13 +193,19 @@ func (m *Manager) SetHTTPClient(client *http.Client) {
 // Close kills every worker. The manager is unusable afterwards.
 func (m *Manager) Close() {
 	m.mu.Lock()
+	alreadyClosed := m.closed
 	m.closed = true
 	procs := make([]*workerProc, 0, len(m.workers))
 	for id, p := range m.workers {
 		procs = append(procs, p)
 		delete(m.workers, id)
 	}
+	stopCh := m.stopCh
 	m.mu.Unlock()
+
+	if !alreadyClosed && stopCh != nil {
+		close(stopCh)
+	}
 
 	for _, p := range procs {
 		p.kill()
@@ -350,6 +419,9 @@ func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest
 	if err != nil {
 		return nil, err
 	}
+	// worker() marked the call active; clearing it here restarts the idle
+	// clock the reaper measures from when this call actually finished.
+	defer proc.endCall()
 
 	// The worker outlives the call, so its redactor keeps every secret it has
 	// ever seen; the per-call logger only needs the secrets of this config.
@@ -425,13 +497,18 @@ func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest
 }
 
 // worker returns a loaded worker for the plugin, spawning one if needed.
+// A returned worker has its active-call count raised; the caller must pair
+// it with endCall so the idle reaper can tell a serving worker from a
+// squatting one.
 func (m *Manager) worker(ctx context.Context, pluginID, dir string, man manifest.Manifest) (*workerProc, error) {
 	m.mu.Lock()
 	proc := m.workers[pluginID]
-	m.mu.Unlock()
 	if proc != nil && proc.alive() {
+		proc.beginCall()
+		m.mu.Unlock()
 		return proc, nil
 	}
+	m.mu.Unlock()
 
 	proc, err := m.spawn(ctx, pluginID)
 	if err != nil {
@@ -452,9 +529,11 @@ func (m *Manager) worker(ctx context.Context, pluginID, dir string, man manifest
 	if existing := m.workers[pluginID]; existing != nil && existing.alive() {
 		m.mu.Unlock()
 		proc.kill()
+		existing.beginCall()
 		return existing, nil
 	}
 	m.workers[pluginID] = proc
+	proc.beginCall()
 	m.mu.Unlock()
 	return proc, nil
 }
@@ -720,6 +799,37 @@ type workerProc struct {
 	ids     uint64
 	killed  bool
 	exitErr error
+	// calls counts invocations currently running on this worker and
+	// lastUsed stamps the last begin/end of one; both are guarded by mu and
+	// together tell the idle reaper what may be dropped.
+	calls    int
+	lastUsed time.Time
+}
+
+// beginCall marks a worker active. It is called under the manager mutex when
+// the worker is handed out, so the reaper (which also takes that mutex to
+// collect victims) cannot kill it in the hand-out window.
+func (p *workerProc) beginCall() {
+	p.mu.Lock()
+	p.calls++
+	p.lastUsed = time.Now()
+	p.mu.Unlock()
+}
+
+// endCall marks an invocation finished and restarts its idle clock.
+func (p *workerProc) endCall() {
+	p.mu.Lock()
+	if p.calls > 0 {
+		p.calls--
+	}
+	p.lastUsed = time.Now()
+	p.mu.Unlock()
+}
+
+func (p *workerProc) idleExpired(now time.Time, ttl time.Duration) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.calls == 0 && !p.lastUsed.IsZero() && now.Sub(p.lastUsed) > ttl
 }
 
 func (p *workerProc) nextID() uint64 {

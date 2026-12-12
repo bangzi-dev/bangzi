@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // minDevPasswordLen mirrors the password rule the setup and change-password
@@ -38,6 +39,10 @@ type Config struct {
 	// nothing stops a process from holding more. The container's own memory limit
 	// is the hard ceiling.
 	MaxWorkerMemoryMB int
+	// WorkerIdleTTL is how long a spawned plugin worker may sit unused before
+	// the host reaps it; the next call respawns it. Zero selects the runtime
+	// default, a negative value disables reaping.
+	WorkerIdleTTL time.Duration
 	// WorkerBin overrides the executable used to spawn plugin workers.
 	// Empty means re-exec the current executable with `plugin-worker`.
 	WorkerBin string
@@ -91,6 +96,14 @@ func Load() (Config, error) {
 			return c, fmt.Errorf("BANGZI_WORKER_MEMORY_MB must be a positive integer, got %q", raw)
 		}
 		c.MaxWorkerMemoryMB = mb
+	}
+
+	if raw := env("BANGZI_WORKER_IDLE_TTL_SECONDS", ""); raw != "" {
+		seconds, err := strconv.Atoi(raw)
+		if err != nil {
+			return c, fmt.Errorf("BANGZI_WORKER_IDLE_TTL_SECONDS must be an integer, got %q", raw)
+		}
+		c.WorkerIdleTTL = time.Duration(seconds) * time.Second
 	}
 
 	abs, err := filepath.Abs(c.DataDir)

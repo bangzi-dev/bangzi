@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoopbackListener(t *testing.T) {
@@ -140,4 +141,48 @@ func TestDevAuthIsOffByDefault(t *testing.T) {
 	if c.DevAuthEnabled() {
 		t.Fatalf("dev login is on by default: %+v", c)
 	}
+}
+
+func TestLoadWorkerIdleTTL(t *testing.T) {
+	clearDevAuth(t)
+
+	t.Run("unset keeps the runtime default marker", func(t *testing.T) {
+		t.Setenv("BANGZI_WORKER_IDLE_TTL_SECONDS", "")
+		c, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if c.WorkerIdleTTL != 0 {
+			t.Fatalf("WorkerIdleTTL = %v, want 0 (runtime default)", c.WorkerIdleTTL)
+		}
+	})
+
+	t.Run("seconds", func(t *testing.T) {
+		t.Setenv("BANGZI_WORKER_IDLE_TTL_SECONDS", "90")
+		c, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if c.WorkerIdleTTL != 90*time.Second {
+			t.Fatalf("WorkerIdleTTL = %v, want 90s", c.WorkerIdleTTL)
+		}
+	})
+
+	t.Run("negative disables reaping", func(t *testing.T) {
+		t.Setenv("BANGZI_WORKER_IDLE_TTL_SECONDS", "-1")
+		c, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if c.WorkerIdleTTL >= 0 {
+			t.Fatalf("WorkerIdleTTL = %v, want negative to disable", c.WorkerIdleTTL)
+		}
+	})
+
+	t.Run("garbage is refused", func(t *testing.T) {
+		t.Setenv("BANGZI_WORKER_IDLE_TTL_SECONDS", "soon")
+		if _, err := Load(); err == nil {
+			t.Fatal("Load accepted a non-integer idle TTL")
+		}
+	})
 }

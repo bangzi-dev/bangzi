@@ -12,7 +12,10 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
+	"strings"
 	"syscall"
+	"time"
 
 	"github.com/bangzi-dev/bangzi/internal/checker"
 	"github.com/bangzi-dev/bangzi/internal/config"
@@ -33,14 +36,11 @@ var (
 )
 
 func main() {
-	command := "run"
-	if len(os.Args) > 1 {
-		command = os.Args[1]
-	}
+	command, args := parseCommand(os.Args[1:])
 
 	switch command {
 	case "run":
-		if err := run(os.Args[2:]); err != nil {
+		if err := run(args); err != nil {
 			fmt.Fprintln(os.Stderr, "bangzi-probe:", err)
 			os.Exit(1)
 		}
@@ -55,6 +55,20 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+}
+
+// parseCommand splits the optional subcommand from its arguments. The usage
+// line shows `run` as optional (`bangzi-probe [run] --server ...`), so a
+// first argument starting with a dash is a flag for the default run command,
+// not a command name of its own.
+func parseCommand(args []string) (string, []string) {
+	if len(args) == 0 {
+		return "run", nil
+	}
+	if strings.HasPrefix(args[0], "-") {
+		return "run", args
+	}
+	return args[0], args[1:]
 }
 
 func usage() {
@@ -72,6 +86,8 @@ Options:
   --location TEXT   location label shown next to results, e.g. "Shanghai"
   --data-dir DIR    local state directory (default ./probe-data)
   --log-level LEVEL debug, info, warn or error (default info)
+  --max-concurrent-checks N
+                    checks executing at once across all monitors (default 32)
 `)
 }
 
@@ -96,6 +112,7 @@ func run(args []string) error {
 	location := flags.String("location", "", "location label")
 	dataDir := flags.String("data-dir", "./probe-data", "local state directory")
 	logLevel := flags.String("log-level", "info", "log level")
+	maxConcurrent := flags.Int("max-concurrent-checks", 0, "checks executing at once across all monitors (default 32)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -113,7 +130,11 @@ func run(args []string) error {
 	}
 	cfg := config.Defaults()
 	cfg.DataDir = absolute
-	cfg.MaxWorkerMemoryMB = 256
+	// The probe honors the same worker knobs as the server: on a small
+	// machine the per-worker heap budget and the idle-worker lifetime are
+	// the difference between fitting and swapping.
+	cfg.MaxWorkerMemoryMB = envPositiveInt("BANGZI_WORKER_MEMORY_MB", cfg.MaxWorkerMemoryMB)
+	cfg.WorkerIdleTTL = time.Duration(envInt("BANGZI_WORKER_IDLE_TTL_SECONDS", 0)) * time.Second
 	if err := cfg.EnsureDirs(); err != nil {
 		return err
 	}
@@ -142,16 +163,17 @@ func run(args []string) error {
 	defer manager.Close()
 
 	agent, err := probe.NewAgent(probe.AgentOptions{
-		ServerURL:       *server,
-		Token:           *token,
-		Name:            *name,
-		Location:        *location,
-		Version:         version,
-		DataDir:         cfg.DataDir,
-		Logger:          logger,
-		Plugins:         manager,
-		Registry:        checker.NewRegistry(),
-		OnConfigApplied: func(ctx context.Context) error { return syncPlugins(ctx, cfg, st, logger) },
+		ServerURL:           *server,
+		Token:               *token,
+		Name:                *name,
+		Location:            *location,
+		Version:             version,
+		DataDir:             cfg.DataDir,
+		Logger:              logger,
+		Plugins:             manager,
+		Registry:            checker.NewRegistry(),
+		MaxConcurrentChecks: *maxConcurrent,
+		OnConfigApplied:     func(ctx context.Context) error { return syncPlugins(ctx, cfg, st, logger) },
 	})
 	if err != nil {
 		return err
@@ -159,6 +181,31 @@ func run(args []string) error {
 
 	logger.Info("probe starting", "server", *server, "dataDir", cfg.DataDir, "version", version)
 	return agent.Run(ctx)
+}
+
+// envPositiveInt reads a strictly positive integer environment variable,
+// falling back when it is unset or unusable. The probe is not the server:
+// a typo here should keep the probe running at defaults, not refuse to start.
+func envPositiveInt(name string, fallback int) int {
+	value, err := strconv.Atoi(os.Getenv(name))
+	if err != nil || value <= 0 {
+		return fallback
+	}
+	return value
+}
+
+// envInt reads an integer environment variable of any sign (the idle TTL
+// uses -1 to disable reaping), falling back when unset or unusable.
+func envInt(name string, fallback int) int {
+	raw := os.Getenv(name)
+	if raw == "" {
+		return fallback
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return fallback
+	}
+	return value
 }
 
 // syncPlugins records the plugins present on disk so the runtime can find
@@ -178,6 +225,14 @@ func syncPlugins(ctx context.Context, cfg config.Config, st *store.Store, logger
 		man, err := manifest.Load(filepath.Join(cfg.PluginsDir(), entry.Name()))
 		if err != nil {
 			logger.Warn("skipping plugin with an unreadable manifest", "dir", entry.Name(), "error", err)
+			continue
+		}
+		// An unchanged record needs no rewrite: refreshes arrive on every
+		// assignment poll, and an unconditional upsert both writes the
+		// database and would reset the plugin's failure accounting.
+		if record, err := st.GetPlugin(ctx, man.ID); err == nil &&
+			record.Version == man.Version && record.Kind == man.Kind &&
+			record.Enabled && record.Source == model.SourceLocal {
 			continue
 		}
 		if err := st.UpsertPlugin(ctx, model.Plugin{
