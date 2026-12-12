@@ -151,6 +151,80 @@ make build     # web -> embed -> go build -o bangzi ./cmd/bangzi
 make worker    # optional: dedicated plugin worker binary next to bangzi
 ```
 
+#### Run it as a systemd service
+
+Installed under `PATH` instead of run from the unpack directory, keep
+`bangzi-worker` in the **same directory as the `bangzi` executable**:
+worker resolution is relative to the executable's own path, not the
+working directory or `PATH`. With only `bangzi` installed, workers fall
+back to its `plugin-worker` subcommand and still work, at a larger memory
+footprint per worker.
+
+From the unpacked archive directory, install both binaries and a dedicated
+user and data directory:
+
+```sh
+sudo useradd --system --no-create-home --home-dir /var/lib/bangzi \
+  --shell /usr/sbin/nologin bangzi
+sudo mkdir -p /var/lib/bangzi
+sudo install -m 0755 bangzi bangzi-worker /usr/local/bin/
+sudo chown -R bangzi:bangzi /var/lib/bangzi
+```
+
+Then save this as `/etc/systemd/system/bangzi.service`:
+
+```ini
+[Unit]
+Description=Bangzi uptime monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bangzi
+Group=bangzi
+Environment=BANGZI_DATA_DIR=/var/lib/bangzi
+# Loopback only; drop the address to bind every interface, and set
+# BANGZI_COOKIE_SECURE=true when a reverse proxy terminates HTTPS.
+Environment=BANGZI_HTTP_ADDR=127.0.0.1:8080
+ExecStart=/usr/local/bin/bangzi serve
+Restart=on-failure
+RestartSec=5s
+# Plugin workers are children of this service. Each has its own soft
+# budget (BANGZI_WORKER_MEMORY_MB); a unit-wide cap bounds the whole tree:
+# MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now bangzi
+curl http://127.0.0.1:8080/healthz
+sudo journalctl -u bangzi -f   # logs
+```
+
+To confirm the dedicated worker is the one running, trigger any plugin
+call (send a test notification from a channel, or let a plugin monitor
+check), then look for the worker process:
+
+```sh
+ps aux | grep bangzi-worker
+# expect a line running: /usr/local/bin/bangzi-worker plugin-worker
+```
+
+If you see `/usr/local/bin/bangzi plugin-worker` instead, the sibling was
+not found next to the executable — copy `bangzi-worker` into
+`/usr/local/bin` as above, or point the unit at it explicitly with
+`Environment=BANGZI_WORKER_BIN=/usr/local/bin/bangzi-worker`, then
+`sudo systemctl restart bangzi`.
+
+A probe installed the same way gets its own unit pointing at
+`/usr/local/bin/bangzi-probe` (`run --server ... --token ...
+--data-dir /var/lib/bangzi-probe`), with the same `bangzi-worker` from the
+`/usr/local/bin` install next to it; its workers resolve identically.
+
 ### Behind a reverse proxy
 
 Bangzi has no built-in TLS: terminate HTTPS at a reverse proxy in front of
