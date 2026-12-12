@@ -236,9 +236,13 @@ body {
 }
 .incident-title { font-weight: 600; margin: 0 0 .2rem; }
 .incident-body, .incident-time { color: var(--bangzi-muted, var(--fallback-muted)); font-size: .8rem; margin: 0; }
-.footer { color: var(--bangzi-muted, var(--fallback-muted)); font-size: .75rem; margin-top: 2.5rem; text-align: center; }
+.footer { color: var(--bangzi-muted, var(--fallback-muted)); font-size: .75rem; margin-top: 2.5rem; text-align: center; text-wrap: balance; }
 .footer a { color: var(--bangzi-accent, var(--fallback-accent)); }
-.footer-text { margin: 0 0 .5rem; }
+.footer p { margin: 0; }
+.footer > * + * { margin-top: .75rem; }
+.footer-text { overflow-wrap: break-word; }
+.footer-text p + p { margin-top: .5rem; }
+.footer-sep { white-space: nowrap; }
 </style>
 {{if .ThemeURL}}<link rel="stylesheet" href="{{.ThemeURL}}">{{end}}
 {{if .Analytics}}{{.Analytics}}{{end}}
@@ -374,7 +378,7 @@ body {
   <footer class="footer">
     {{if .Footer}}<div class="footer-text">{{.Footer}}</div>{{end}}
     {{if .ShowPoweredBy}}<p>{{$.PoweredBy}}</p>{{end}}
-    {{if .RefreshSec}}<p>{{$.Text "refreshedEvery" .RefreshSec}}{{if .RSSURL}} · <a href="{{.RSSURL}}">RSS</a>{{end}}</p>{{end}}
+    {{if .RefreshSec}}<p>{{$.Text "refreshedEvery" .RefreshSec}}{{if .RSSURL}} <span class="footer-sep">· <a href="{{.RSSURL}}">RSS</a></span>{{end}}</p>{{end}}
   </footer>
 </main>
 </body>
