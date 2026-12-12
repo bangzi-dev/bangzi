@@ -204,8 +204,17 @@ func TestPageLanguageSwitcher(t *testing.T) {
 	}
 	// The switcher script itself is served same-origin and submits on change.
 	_, scriptBody := fetchWithRaw(t, f.handler, "/status/auto/switcher.js", "")
-	if !strings.Contains(scriptBody, "data-switcher") || !strings.Contains(scriptBody, "submit()") || !strings.Contains(scriptBody, "classList.add('js')") {
-		t.Errorf("the switcher script should submit on change and mark JS: %s", scriptBody[:min(len(scriptBody), 600)])
+	if !strings.Contains(scriptBody, "data-switcher") || !strings.Contains(scriptBody, "submit()") {
+		t.Errorf("the switcher script should submit on change: %s", scriptBody[:min(len(scriptBody), 600)])
+	}
+	// The manual button is not part of the scripted experience: it stays
+	// hidden by default and only the noscript style reveals it, so a plain
+	// GET form still works without JavaScript.
+	if !strings.Contains(body, `<noscript><style>.status-languages button { display: inline-block; }</style></noscript>`) {
+		t.Errorf("the no-script fallback should reveal the button only without scripting: %s", body[:min(len(body), 1200)])
+	}
+	if !strings.Contains(body, `<button type="submit">切り替え</button>`) {
+		t.Errorf("the switcher should keep its no-script submit button: %s", body[:min(len(body), 1200)])
 	}
 	if !strings.Contains(body, `<option value="ja" selected>日本語</option>`) {
 		t.Errorf("the current language should be selected: %s", body[:min(len(body), 1200)])

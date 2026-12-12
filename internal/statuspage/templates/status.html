@@ -69,9 +69,11 @@ body {
   border-radius: var(--bangzi-radius, var(--fallback-radius));
   padding: .3rem .5rem;
 }
-.status-languages button { cursor: pointer; }
+.status-languages button { cursor: pointer; display: none; }
 .status-languages button:hover { border-color: var(--bangzi-accent, var(--fallback-accent)); }
-.js .status-languages button { display: none; }
+/* The button is only the no-script fallback submit: the select submits on
+   change when JavaScript runs, so the button stays hidden by default and
+   the noscript style in <head> reveals it when scripting is off. */
 .visually-hidden { position: absolute; left: -9999px; top: 0; width: 1px; height: 1px; overflow: hidden; }
 .status-logo { height: 2.25rem; width: auto; margin-bottom: 1rem; }
 .status-description { margin: 0 0 .25rem; }
@@ -224,6 +226,7 @@ body {
 .footer a { color: var(--bangzi-accent, var(--fallback-accent)); }
 .footer-text { margin: 0 0 .5rem; }
 </style>
+<noscript><style>.status-languages button { display: inline-block; }</style></noscript>
 {{if .ThemeURL}}<link rel="stylesheet" href="{{.ThemeURL}}">{{end}}
 {{if .Analytics}}{{.Analytics}}{{end}}
 </head>
