@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"fmt"
@@ -217,7 +218,17 @@ func (c httpChecker) Check(ctx context.Context, req Request) Result {
 	}
 	defer resp.Body.Close()
 
-	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
+	// The body is always drained (up to the cap) so latency measures the
+	// transfer, but it is only held when an assertion needs it: a plain
+	// status check streams up to a megabyte through discard instead of
+	// allocating it per check, per concurrent monitor.
+	var raw []byte
+	var readErr error
+	if opts.Keyword == "" && opts.KeywordAbsent == "" && opts.JSONPath == "" {
+		_, readErr = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBodyBytes))
+	} else {
+		raw, readErr = io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
+	}
 	latency := time.Since(start)
 	code := resp.StatusCode
 	phases := tracer.phases(latency)
@@ -232,10 +243,10 @@ func (c httpChecker) Check(ctx context.Context, req Request) Result {
 	if !opts.ExpectedStatus.matches(code) {
 		return withCert(withPhases(failure(start, latency, &code, "http: unexpected status %d (expected %s)", code, opts.ExpectedStatus.label()), phases), resp)
 	}
-	if opts.Keyword != "" && !strings.Contains(string(raw), opts.Keyword) {
+	if opts.Keyword != "" && !bytes.Contains(raw, []byte(opts.Keyword)) {
 		return withCert(withPhases(failure(start, latency, &code, "http: keyword %q not found in response body", opts.Keyword), phases), resp)
 	}
-	if opts.KeywordAbsent != "" && strings.Contains(string(raw), opts.KeywordAbsent) {
+	if opts.KeywordAbsent != "" && bytes.Contains(raw, []byte(opts.KeywordAbsent)) {
 		return withCert(withPhases(failure(start, latency, &code, "http: forbidden keyword %q present in response body", opts.KeywordAbsent), phases), resp)
 	}
 	if opts.JSONPath != "" {

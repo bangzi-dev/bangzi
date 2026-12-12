@@ -77,6 +77,26 @@ func TestHTTPUnexpectedStatus(t *testing.T) {
 	}
 }
 
+// A plain status check (no keyword/JSON assertions) over a body larger than
+// the read cap must still succeed: the body is drained up to the cap and
+// discarded, never held whole.
+func TestHTTPPlainCheckWithOversizedBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chunk := strings.Repeat("x", 64<<10)
+		for i := 0; i < 40; i++ { // ~2.5 MiB, past the 1 MiB read cap
+			if _, err := w.Write([]byte(chunk)); err != nil {
+				return // client stopped reading at the cap; that is fine
+			}
+		}
+	}))
+	defer srv.Close()
+
+	res := httpCheck(t, srv.URL, nil, 10*time.Second)
+	if !res.OK {
+		t.Fatalf("got msg %q, want success for a plain check over an oversized body", res.Message)
+	}
+}
+
 func TestHTTPKeywordPresent(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("hello bangzi"))

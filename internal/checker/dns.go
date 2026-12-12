@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/miekg/dns"
@@ -96,15 +97,34 @@ func normalizeName(s string) string {
 	return strings.TrimSuffix(strings.TrimSpace(s), ".")
 }
 
+// systemResolver caches the /etc/resolv.conf-derived server address for a
+// few minutes. The file was previously re-read and re-parsed on every DNS
+// check (and stat-failed on every check on platforms without it); resolver
+// changes are rare and a five-minute-stale answer costs one check.
+var systemResolver struct {
+	mu   sync.Mutex
+	addr string
+	at   time.Time
+}
+
+const systemResolverTTL = 5 * time.Minute
+
 func resolverAddr(resolver string) string {
 	if r := strings.TrimSpace(resolver); r != "" {
 		return withDefaultPort(r)
 	}
-	cfg, err := dns.ClientConfigFromFile("/etc/resolv.conf")
-	if err == nil && len(cfg.Servers) > 0 {
-		return withDefaultPort(cfg.Servers[0])
+	systemResolver.mu.Lock()
+	defer systemResolver.mu.Unlock()
+	if systemResolver.addr != "" && time.Since(systemResolver.at) < systemResolverTTL {
+		return systemResolver.addr
 	}
-	return "8.8.8.8:53"
+	addr := "8.8.8.8:53"
+	if cfg, err := dns.ClientConfigFromFile("/etc/resolv.conf"); err == nil && len(cfg.Servers) > 0 {
+		addr = withDefaultPort(cfg.Servers[0])
+	}
+	systemResolver.addr = addr
+	systemResolver.at = time.Now()
+	return addr
 }
 
 func withDefaultPort(addr string) string {

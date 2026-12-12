@@ -41,6 +41,11 @@ type AgentOptions struct {
 	PollInterval time.Duration
 	// FlushInterval is how often buffered results are uploaded.
 	FlushInterval time.Duration
+	// MaxConcurrentChecks caps how many checks execute at once across all
+	// monitors. Zero means defaultMaxConcurrentChecks. Without a cap a probe
+	// that restarts with hundreds of monitors would fire them all in the same
+	// instant — sockets, TLS handshakes and response bodies included.
+	MaxConcurrentChecks int
 	// OnConfigApplied runs after the assignment has been applied, which is
 	// where the host records newly installed plugins.
 	OnConfigApplied func(ctx context.Context) error
@@ -56,7 +61,23 @@ type Agent struct {
 	running map[int64]context.CancelFunc
 	specs   map[int64]MonitorSpec
 	wg      sync.WaitGroup
+	// sem bounds concurrent check execution; nil disables the cap (only
+	// reachable for an Agent built without NewAgent).
+	sem chan struct{}
+	// revision is the last assignment revision fully applied, guarded by
+	// revMu because the stream goroutine reads it while Run writes it.
+	revMu    sync.Mutex
+	revision string
 }
+
+const (
+	defaultMaxConcurrentChecks = 32
+	// maxInitialStagger caps how long the first execution of a newly assigned
+	// monitor is spread out, so a bulk assignment does not start every check
+	// in the same instant while a long-interval monitor still gets its first
+	// result promptly.
+	maxInitialStagger = 5 * time.Second
+)
 
 // NewAgent builds an agent and opens its result buffer.
 func NewAgent(opts AgentOptions) (*Agent, error) {
@@ -71,6 +92,9 @@ func NewAgent(opts AgentOptions) (*Agent, error) {
 	}
 	if opts.FlushInterval <= 0 {
 		opts.FlushInterval = 5 * time.Second
+	}
+	if opts.MaxConcurrentChecks <= 0 {
+		opts.MaxConcurrentChecks = defaultMaxConcurrentChecks
 	}
 	if err := os.MkdirAll(filepath.Join(opts.DataDir, "plugins"), 0o750); err != nil {
 		return nil, fmt.Errorf("create probe data directory: %w", err)
@@ -87,6 +111,7 @@ func NewAgent(opts AgentOptions) (*Agent, error) {
 		logger:  opts.Logger,
 		running: map[int64]context.CancelFunc{},
 		specs:   map[int64]MonitorSpec{},
+		sem:     make(chan struct{}, opts.MaxConcurrentChecks),
 	}, nil
 }
 
@@ -118,7 +143,15 @@ func (a *Agent) Run(ctx context.Context) error {
 		streamDone := make(chan struct{})
 		go func() {
 			defer close(streamDone)
-			if err := a.client.Stream(streamCtx, func(string) {
+			if err := a.client.Stream(streamCtx, func(revision string) {
+				// The stream announces the current revision on every connect,
+				// including the reconnect right after the refresh at the top
+				// of this loop. Re-fetching an assignment already applied
+				// would only re-read plugin manifests and rewrite plugin
+				// records, so an unchanged revision is dropped here.
+				if revision != "" && revision == a.appliedRevision() {
+					return
+				}
 				select {
 				case changed <- struct{}{}:
 				default:
@@ -178,14 +211,22 @@ func (a *Agent) handshakeWithRetry(ctx context.Context) (HandshakeResponse, erro
 }
 
 // refresh pulls the assignment and reconciles the running checks with it.
+// An assignment whose revision matches the last fully applied one is
+// skipped wholesale: re-applying it would re-read every plugin manifest and
+// re-record every plugin without changing anything.
 func (a *Agent) refresh(ctx context.Context) error {
 	cfg, err := a.client.Config(ctx)
 	if err != nil {
 		return err
 	}
+	if cfg.Revision != "" && cfg.Revision == a.appliedRevision() {
+		return nil
+	}
 
+	applied := true
 	for _, spec := range cfg.Plugins {
 		if err := a.ensurePlugin(ctx, spec); err != nil {
+			applied = false
 			a.logger.Error("could not install a check plugin", "plugin", spec.ID, "error", err)
 		}
 	}
@@ -193,16 +234,35 @@ func (a *Agent) refresh(ctx context.Context) error {
 
 	if a.opts.OnConfigApplied != nil {
 		if err := a.opts.OnConfigApplied(ctx); err != nil {
+			applied = false
 			a.logger.Error("post-assignment hook failed", "error", err)
 		}
+	}
+	// Only a fully applied assignment earns the revision. A plugin that failed
+	// to install must be retried by the next refresh instead of being marked
+	// done until the assignment happens to change.
+	if applied && cfg.Revision != "" {
+		a.revMu.Lock()
+		a.revision = cfg.Revision
+		a.revMu.Unlock()
 	}
 	return nil
 }
 
+func (a *Agent) appliedRevision() string {
+	a.revMu.Lock()
+	defer a.revMu.Unlock()
+	return a.revision
+}
+
 func (a *Agent) reconcile(ctx context.Context, monitors []MonitorSpec) {
 	wanted := make(map[int64]MonitorSpec, len(monitors))
-	for _, spec := range monitors {
+	// order remembers each monitor's place in the assignment so first runs
+	// can be staggered deterministically instead of by map iteration luck.
+	order := make(map[int64]int, len(monitors))
+	for i, spec := range monitors {
 		wanted[spec.ID] = spec
+		order[spec.ID] = i
 	}
 
 	a.mu.Lock()
@@ -225,11 +285,12 @@ func (a *Agent) reconcile(ctx context.Context, monitors []MonitorSpec) {
 		loopCtx, cancel := context.WithCancel(ctx)
 		a.running[id] = cancel
 		a.specs[id] = spec
+		delay := initialStagger(order[id], len(monitors), monitorInterval(spec))
 		a.wg.Add(1)
-		go func(spec MonitorSpec) {
+		go func(spec MonitorSpec, delay time.Duration) {
 			defer a.wg.Done()
-			a.runMonitor(loopCtx, spec)
-		}(spec)
+			a.runMonitor(loopCtx, spec, delay)
+		}(spec, delay)
 	}
 }
 
@@ -260,12 +321,37 @@ func (a *Agent) stopAll() {
 	}
 }
 
-func (a *Agent) runMonitor(ctx context.Context, spec MonitorSpec) {
+// monitorInterval is the effective period for a spec; the 10s floor matches
+// the server's minimum check interval.
+func monitorInterval(spec MonitorSpec) time.Duration {
 	interval := time.Duration(spec.IntervalSec) * time.Second
 	if interval < 10*time.Second {
 		interval = 10 * time.Second
 	}
-	timer := time.NewTimer(0)
+	return interval
+}
+
+// initialStagger spreads the first execution of jointly assigned monitors
+// across a short window at the head of their interval: the first monitor
+// runs immediately, the last up to maxInitialStagger later. A lone monitor
+// never waits, which keeps single-monitor probes (and tests) prompt.
+func initialStagger(index, total int, interval time.Duration) time.Duration {
+	if total <= 1 || index <= 0 {
+		return 0
+	}
+	window := interval
+	if window > maxInitialStagger {
+		window = maxInitialStagger
+	}
+	if window <= 0 {
+		return 0
+	}
+	return time.Duration(int64(window) * int64(index) / int64(total))
+}
+
+func (a *Agent) runMonitor(ctx context.Context, spec MonitorSpec, delay time.Duration) {
+	interval := monitorInterval(spec)
+	timer := time.NewTimer(delay)
 	defer timer.Stop()
 
 	for {
@@ -275,7 +361,17 @@ func (a *Agent) runMonitor(ctx context.Context, spec MonitorSpec) {
 		case <-timer.C:
 		}
 
+		if a.sem != nil {
+			select {
+			case <-ctx.Done():
+				return
+			case a.sem <- struct{}{}:
+			}
+		}
 		outcome := a.execute(ctx, spec)
+		if a.sem != nil {
+			<-a.sem
+		}
 		result := Result{
 			MonitorID:        spec.ID,
 			At:               time.Now().UTC(),

@@ -162,3 +162,34 @@ module.exports = { notify: function () { return true; } };`)
 	}
 	f.m.Close() // a second Close must not panic on the closed stop channel
 }
+
+// Reaping is invisible to callers: the next call after a reap respawns the
+// worker and succeeds. Uses the real reap path with a backdated clock
+// rather than the janitor's ticker.
+func TestManagerRespawnsWorkerAfterReap(t *testing.T) {
+	f := newFixture(t)
+	f.install(t, "respawn-notifier", model.PluginNotifier, notifierManifest("respawn-notifier", []string{"allowed.test"}, 5000), `
+module.exports = { notify: function () { return true; } };`)
+
+	ctx := context.Background()
+	if err := f.m.Notify(ctx, "respawn-notifier", testEvent(), json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("first Notify: %v", err)
+	}
+	f.m.reapIdleWorkers(time.Now().Add(2 * time.Hour))
+	f.m.mu.Lock()
+	_, registered := f.m.workers["respawn-notifier"]
+	f.m.mu.Unlock()
+	if registered {
+		t.Fatal("worker still registered after the reap")
+	}
+
+	if err := f.m.Notify(ctx, "respawn-notifier", testEvent(), json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("Notify after reap (respawn): %v", err)
+	}
+	f.m.mu.Lock()
+	_, registered = f.m.workers["respawn-notifier"]
+	f.m.mu.Unlock()
+	if !registered {
+		t.Fatal("no worker registered after the respawned call")
+	}
+}

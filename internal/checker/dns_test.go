@@ -88,3 +88,34 @@ func TestDNSUnsupportedRecordType(t *testing.T) {
 		t.Fatal("want failure for an unsupported record type")
 	}
 }
+
+// The system resolver is cached: a fresh entry is served without touching
+// /etc/resolv.conf, an expired one is recomputed, and an explicit resolver
+// always bypasses the cache.
+func TestResolverAddrCache(t *testing.T) {
+	systemResolver.mu.Lock()
+	systemResolver.addr = "203.0.113.7:53"
+	systemResolver.at = time.Now()
+	systemResolver.mu.Unlock()
+	t.Cleanup(func() {
+		systemResolver.mu.Lock()
+		systemResolver.addr = ""
+		systemResolver.at = time.Time{}
+		systemResolver.mu.Unlock()
+	})
+
+	if got := resolverAddr(""); got != "203.0.113.7:53" {
+		t.Fatalf("resolverAddr with fresh cache = %q, want the cached entry", got)
+	}
+	if got := resolverAddr("198.51.100.9"); got != "198.51.100.9:53" {
+		t.Fatalf("resolverAddr with explicit resolver = %q, want it used verbatim", got)
+	}
+
+	systemResolver.mu.Lock()
+	systemResolver.at = time.Now().Add(-time.Hour)
+	systemResolver.mu.Unlock()
+	got := resolverAddr("")
+	if got == "203.0.113.7:53" || !strings.HasSuffix(got, ":53") {
+		t.Fatalf("expired cache = %q, want a recomputed resolver address", got)
+	}
+}

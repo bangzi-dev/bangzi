@@ -61,3 +61,44 @@ func TestMemoryGuardStopsSampling(t *testing.T) {
 		t.Fatal("loop kept sampling after stop")
 	}
 }
+
+// While no call is running the guard watches no VM, so even a heap far past
+// the budget must not trip it: ReadMemStats stops the world, and an idle
+// worker should not pay that twenty times a second.
+func TestMemoryGuardDoesNotSampleWhileIdle(t *testing.T) {
+	g := newMemoryGuard(1 << 20)
+	defer g.stop()
+	go g.loop()
+
+	var held [][]byte
+	for i := 0; i < 4; i++ {
+		held = append(held, make([]byte, 1<<20))
+	}
+	_ = held
+
+	time.Sleep(300 * time.Millisecond)
+	if err := g.exceeded(); err != nil {
+		t.Fatalf("guard tripped with no watched VM: %v", err)
+	}
+	if g.active() {
+		t.Fatal("guard reports active with no watched VM")
+	}
+}
+
+// unwatch releases only the VM it is given: a stale release from an earlier
+// call must not disarm the guard while a later call is running.
+func TestMemoryGuardUnwatchOnlyReleasesWatchedVM(t *testing.T) {
+	g := newMemoryGuard(1 << 30)
+	vm, other := goja.New(), goja.New()
+
+	g.watch(vm)
+	g.unwatch(other)
+	if !g.active() {
+		t.Fatal("unwatching a different VM disarmed the guard")
+	}
+
+	g.unwatch(vm)
+	if g.active() {
+		t.Fatal("guard still active after unwatching its VM")
+	}
+}

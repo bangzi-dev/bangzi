@@ -112,11 +112,12 @@ func (w *worker) load(env ipc.Envelope) (json.RawMessage, error) {
 	w.man, w.prg = man, prg
 	w.mu.Unlock()
 
-	_, exports, timer, err := w.evaluate()
+	vm, exports, timer, err := w.evaluate()
 	if err != nil {
 		return nil, err
 	}
 	defer timer.Stop()
+	defer w.releaseVM(vm)
 	return json.Marshal(map[string]any{"exports": exportNames(exports)})
 }
 
@@ -127,6 +128,7 @@ func (w *worker) call(env ipc.Envelope) (json.RawMessage, error) {
 	}
 	// The budget covers the whole call, not just the module evaluation.
 	defer timer.Stop()
+	defer w.releaseVM(vm)
 
 	fn, ok := goja.AssertFunction(exports.Get(env.Fn))
 	if !ok {
@@ -141,6 +143,18 @@ func (w *worker) call(env ipc.Envelope) (json.RawMessage, error) {
 		return nil, err
 	}
 	return stringify(vm, res)
+}
+
+// releaseVM drops the finished call's runtime from both the worker and the
+// memory guard, so neither pins it alive (or keeps sampling) until the next
+// call builds a fresh one.
+func (w *worker) releaseVM(vm *goja.Runtime) {
+	w.guard.unwatch(vm)
+	w.mu.Lock()
+	if w.vm == vm {
+		w.vm = nil
+	}
+	w.mu.Unlock()
 }
 
 // evaluate builds a fresh runtime per call and returns the exports plus the timer the caller must stop.
