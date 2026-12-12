@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoopbackListener(t *testing.T) {
@@ -140,4 +141,72 @@ func TestDevAuthIsOffByDefault(t *testing.T) {
 	if c.DevAuthEnabled() {
 		t.Fatalf("dev login is on by default: %+v", c)
 	}
+}
+
+func TestLoadMemorySettings(t *testing.T) {
+	clearDevAuth(t)
+	clearMemorySettings(t)
+
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c.MemoryLimitMB != DefaultMemoryLimitMB {
+		t.Fatalf("MemoryLimitMB = %d, want the documented default %d", c.MemoryLimitMB, DefaultMemoryLimitMB)
+	}
+	if c.WorkerIdleTimeout != DefaultWorkerIdleTimeout {
+		t.Fatalf("WorkerIdleTimeout = %v, want the documented default %v", c.WorkerIdleTimeout, DefaultWorkerIdleTimeout)
+	}
+
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "64")
+	t.Setenv("BANGZI_WORKER_IDLE_TIMEOUT", "90s")
+	c, err = Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c.MemoryLimitMB != 64 {
+		t.Fatalf("MemoryLimitMB = %d, want 64", c.MemoryLimitMB)
+	}
+	if c.WorkerIdleTimeout != 90*time.Second {
+		t.Fatalf("WorkerIdleTimeout = %v, want 90s", c.WorkerIdleTimeout)
+	}
+
+	// Zero is meaningful for both settings: no soft limit, workers kept forever.
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "0")
+	t.Setenv("BANGZI_WORKER_IDLE_TIMEOUT", "0s")
+	c, err = Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c.MemoryLimitMB != 0 || c.WorkerIdleTimeout != 0 {
+		t.Fatalf("zero settings = %d / %v, want both zero", c.MemoryLimitMB, c.WorkerIdleTimeout)
+	}
+}
+
+func TestLoadRejectsInvalidMemorySettings(t *testing.T) {
+	clearDevAuth(t)
+	clearMemorySettings(t)
+
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "lots")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load accepted a non-numeric BANGZI_MEMORY_LIMIT_MB")
+	}
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "-1")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load accepted a negative BANGZI_MEMORY_LIMIT_MB")
+	}
+
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "32")
+	t.Setenv("BANGZI_WORKER_IDLE_TIMEOUT", "eventually")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load accepted an unparsable BANGZI_WORKER_IDLE_TIMEOUT")
+	}
+}
+
+// clearMemorySettings keeps values exported in the developer's shell from
+// deciding these tests.
+func clearMemorySettings(t *testing.T) {
+	t.Helper()
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "")
+	t.Setenv("BANGZI_WORKER_IDLE_TIMEOUT", "")
 }

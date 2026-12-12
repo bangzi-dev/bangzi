@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"sync"
 
 	"github.com/bangzi-dev/bangzi/internal/auth"
 )
@@ -108,7 +109,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// Spend the same work on a missing account as on a wrong password so
 		// the response time does not reveal which usernames exist.
-		_, _ = auth.VerifyPassword(body.Password, dummyHash)
+		_, _ = auth.VerifyPassword(body.Password, dummyHash())
 		writeError(w, http.StatusUnauthorized, "invalid username or password")
 		return
 	}
@@ -187,8 +188,12 @@ func validateCredentials(body credentials) error {
 }
 
 // dummyHash is a valid argon2id hash of a value nobody knows; verifying
-// against it costs the same as verifying a real account.
-var dummyHash = mustDummyHash()
+// against it costs the same as verifying a real account. It is computed
+// lazily on the first login attempt for a missing account: hashing at
+// package init would allocate the full argon2id working set (64 MiB) in
+// every process that links this package, plugin workers included, only
+// for nearly every process to throw it away unused.
+var dummyHash = sync.OnceValue(mustDummyHash)
 
 func mustDummyHash() string {
 	hash, err := auth.HashPassword("bangzi-timing-equaliser")

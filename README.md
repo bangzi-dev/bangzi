@@ -178,6 +178,8 @@ the web UI and stored in SQLite.
 | `BANGZI_LOG_FORMAT` | `text` | `text` or `json` |
 | `BANGZI_COOKIE_SECURE` | `false` | Set to `true` when served over HTTPS |
 | `BANGZI_WORKER_MEMORY_MB` | `256` | Heap budget per plugin worker; soft, pair it with a container memory limit |
+| `BANGZI_MEMORY_LIMIT_MB` | `32` | Soft Go heap limit for the server/probe process; `0` disables it |
+| `BANGZI_WORKER_IDLE_TIMEOUT` | `5m` | How long an idle plugin worker process is kept before it is reaped (e.g. `30s`, `10m`); `0s` keeps workers forever |
 | `BANGZI_SECRET_KEY` | generated | 32-byte key (base64 or hex) that encrypts plugin secrets |
 | `BANGZI_DEV_PASSWORD` | unset | Development password; loopback or private-LAN listener only |
 | `BANGZI_DEV_USER` | `admin` | Account `BANGZI_DEV_PASSWORD` applies to |

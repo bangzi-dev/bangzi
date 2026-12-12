@@ -26,8 +26,10 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	}
 	// SQLite tolerates a single writer only; a small pool keeps "database is
 	// locked" errors away without pretending the file is a network database.
+	// Idle connections beyond two only hold page cache: the workload is a
+	// handful of sequential queries per check, not concurrent OLTP.
 	handle.SetMaxOpenConns(4)
-	handle.SetMaxIdleConns(4)
+	handle.SetMaxIdleConns(2)
 
 	if err := handle.PingContext(ctx); err != nil {
 		handle.Close()
@@ -46,6 +48,12 @@ func buildDSN(path string) string {
 	q.Add("_pragma", "busy_timeout(10000)")
 	q.Add("_pragma", "foreign_keys(1)")
 	q.Add("_pragma", "synchronous(NORMAL)")
+	// The default page cache is about 2 MiB per connection; a quarter of
+	// that is ample for this workload and keeps four pooled connections
+	// from holding several MiB of mostly-idle cache. Memory-mapping the
+	// database file is left off explicitly.
+	q.Add("_pragma", "cache_size(-256)")
+	q.Add("_pragma", "mmap_size(0)")
 	return "file:" + filepath.ToSlash(path) + "?" + q.Encode()
 }
 

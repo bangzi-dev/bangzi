@@ -114,6 +114,22 @@ func run(args []string) error {
 	cfg := config.Defaults()
 	cfg.DataDir = absolute
 	cfg.MaxWorkerMemoryMB = 256
+	// The probe honours the same process-level memory settings as the server.
+	if raw := os.Getenv("BANGZI_MEMORY_LIMIT_MB"); raw != "" {
+		mb, err := config.ParseMemoryLimitMB(raw)
+		if err != nil {
+			return err
+		}
+		cfg.MemoryLimitMB = mb
+	}
+	if raw := os.Getenv("BANGZI_WORKER_IDLE_TIMEOUT"); raw != "" {
+		d, err := config.ParseWorkerIdleTimeout(raw)
+		if err != nil {
+			return err
+		}
+		cfg.WorkerIdleTimeout = d
+	}
+	cfg.SetMemoryLimit()
 	if err := cfg.EnsureDirs(); err != nil {
 		return err
 	}

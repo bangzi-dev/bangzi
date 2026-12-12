@@ -130,6 +130,12 @@ func serve() error {
 	logger := logx.New(cfg.LogLevel, cfg.LogFormat)
 	slog.SetDefault(logger)
 
+	// Cap the heap the runtime retains between cycles. Without a soft limit
+	// the retained high-water mark is set by startup transients (migrations,
+	// first checks) rather than by the steady working set, which at idle is
+	// only a few MiB of live heap.
+	cfg.SetMemoryLimit()
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
