@@ -323,7 +323,7 @@ function MaintenanceDialog({
             <DialogDescription>{t("maintenance.subtitle")}</DialogDescription>
           </DialogHeader>
 
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-6 pr-1">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1 pb-6">
             <Field>
               <FieldLabel htmlFor="maintenance-title" required>
                 {t("maintenance.name")}

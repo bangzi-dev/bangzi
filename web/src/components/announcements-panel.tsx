@@ -240,7 +240,7 @@ function AnnouncementDialog({
             <DialogTitle>{announcement ? t("action.edit") : t("announcements.new")}</DialogTitle>
             <DialogDescription>{t("announcements.description")}</DialogDescription>
           </DialogHeader>
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-6 pr-1">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1 pb-6">
             <Field>
               <FieldLabel htmlFor="announcement-title" required>
                 {t("announcements.name")}

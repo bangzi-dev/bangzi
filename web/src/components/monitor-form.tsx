@@ -445,7 +445,7 @@ export function MonitorForm({
             <DialogDescription>{t("monitors.subtitle")}</DialogDescription>
           </DialogHeader>
           <form id="monitor-form" className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
-            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-6 pr-1">
+            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1 pb-6">
               {error ? (
                 <div ref={errorRef}>
                   <ErrorBlock error={errorMessage(error, () => t("state.networkError"))} />
