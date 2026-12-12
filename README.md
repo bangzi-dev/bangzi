@@ -235,9 +235,25 @@ proxy must meet and copy-paste examples for Caddy and nginx.
 ### Multiple locations
 
 Every monitor has a `local` result from the host itself. Add a location by
-registering a probe under **Settings → Detection locations**, copying the
-one-time token, and running the probe binary on the machine you want to measure
-from:
+registering a probe under **Settings → Detection locations** and copying the
+one-time token — the probe needs it on every start, so keep it wherever you
+keep its other configuration. The server URL must be reachable from the
+probe's machine over HTTPS: the probe token and any plugin secrets travel
+over it, and if a reverse proxy sits in front of the server its probe
+stream must not be buffered (see [Behind a reverse proxy](#behind-a-reverse-proxy)).
+
+With Docker Compose, on its own machine — copy
+[`examples/docker-compose.probe.yml`](examples/docker-compose.probe.yml) and
+[`examples/probe.env.example`](examples/probe.env.example) over, paste the
+token into `.env`, and run:
+
+```sh
+mkdir -p probe-data && chown -R 65532:65532 probe-data
+docker compose -f docker-compose.probe.yml up -d
+```
+
+The image runs as uid/gid 65532, hence the `chown`; it publishes no ports.
+Or run the probe binary directly on the machine you want to measure from:
 
 ```sh
 ./bangzi-probe --server https://bangzi.example.com --token TOKEN \
@@ -250,8 +266,8 @@ table, and an alert names the location that saw the failure. The probe never
 listens — every request goes out to the host — and it buffers results while
 disconnected, so a dropped link reads as a gap in that probe's row instead of an
 outage. Keep the shipped `bangzi-worker` next to `bangzi-probe` on that
-machine as well: probe-side plugin checks use it when present and fall back
-to `bangzi-probe` itself otherwise.
+machine as well (the probe image already contains it): probe-side plugin
+checks use it when present and fall back to `bangzi-probe` itself otherwise.
 
 ### Configuration
 

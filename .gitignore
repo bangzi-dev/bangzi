@@ -3,6 +3,7 @@
 /bangzi-probe
 /dist/
 /data/
+/examples/probe-data/
 /.imagectx/
 /web/dist/
 /internal/server/webui/dist/*
