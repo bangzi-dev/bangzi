@@ -73,6 +73,8 @@ const SettingsPage = lazyPage(() => import("./pages/settings").then((m) => ({ de
 const StatusPageEditorPage = lazyPage(() =>
   import("./pages/status-page-editor").then((m) => ({ default: m.StatusPageEditorPage })),
 );
+const AppsPage = lazyPage(() => import("./pages/apps").then((m) => ({ default: m.AppsPage })));
+const AppSubmitPage = lazyPage(() => import("./pages/app-submit").then((m) => ({ default: m.AppSubmitPage })));
 const StatusPagesPage = lazyPage(() => import("./pages/status-pages").then((m) => ({ default: m.StatusPagesPage })));
 
 // Shows a retry affordance instead of a blank screen when a page chunk
@@ -132,6 +134,8 @@ function Routes({ session, build, onSession }: { session: Session; build: BuildI
           {route.name === "status-pages" ? <StatusPagesPage /> : null}
           {route.name === "maintenance" ? <MaintenancePage /> : null}
           {route.name === "status-page" ? <StatusPageEditorPage key={route.id} id={route.id} /> : null}
+          {route.name === "apps" ? <AppsPage /> : null}
+          {route.name === "app" ? <AppSubmitPage key={route.id} id={route.id} /> : null}
           {route.name === "settings" ? <SettingsPage /> : null}
         </Suspense>
       </LazyPageBoundary>

@@ -18,6 +18,7 @@ export const ptBR: Record<TranslationKey, string> = {
   "nav.statusPages": "Páginas de status",
   "nav.maintenance": "Manutenção",
   "nav.settings": "Configurações",
+  "nav.apps": "Apps",
 
   "action.save": "Salvar",
   "action.cancel": "Cancelar",

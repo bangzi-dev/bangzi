@@ -18,6 +18,7 @@ export const ko: Record<TranslationKey, string> = {
   "nav.statusPages": "상태 페이지",
   "nav.maintenance": "유지 관리",
   "nav.settings": "설정",
+  "nav.apps": "앱",
 
   "action.save": "저장",
   "action.cancel": "취소",

@@ -1,6 +1,10 @@
 import type {
   APIToken,
   APITokenCreated,
+  AppAlternativeRef,
+  AppCatalogCategory,
+  AppListing,
+  AppListingInput,
   BuildInfo,
   NotificationDelivery,
   Availability,
@@ -206,6 +210,36 @@ export const api = {
     return upload<StatusPage>(`status-pages/${id}/logo`, body);
   },
   deleteStatusPageLogo: (id: number) => request<void>(`status-pages/${id}/logo`, { method: "DELETE" }),
+
+  apps: () => request<AppListing[]>("apps"),
+  app: (id: number) => request<AppListing>(`apps/${id}`),
+  createApp: (input: AppListingInput) => request<AppListing>("apps", { method: "POST", ...json(input) }),
+  // The whole document goes back every time: categories and alternatives are
+  // ordered by the order they arrive in.
+  updateApp: (id: number, input: AppListingInput) =>
+    request<AppListing>(`apps/${id}`, { method: "PUT", ...json(input) }),
+  deleteApp: (id: number) => request<void>(`apps/${id}`, { method: "DELETE" }),
+  submitApp: (id: number) => request<AppListing>(`apps/${id}/submit`, { method: "POST" }),
+  publishApp: (id: number) => request<AppListing>(`apps/${id}/publish`, { method: "POST" }),
+  appIconURL: (id: number, version?: string) => `${BASE}/apps/${id}/icon${query({ v: version })}`,
+  uploadAppIcon: (id: number, file: File) => {
+    const body = new FormData();
+    body.append("icon", file);
+    return upload<AppListing>(`apps/${id}/icon`, body);
+  },
+  deleteAppIcon: (id: number) => request<void>(`apps/${id}/icon`, { method: "DELETE" }),
+  uploadAppScreenshot: (id: number, file: File) => {
+    const body = new FormData();
+    body.append("screenshot", file);
+    return upload<AppListing>(`apps/${id}/screenshots`, body);
+  },
+  deleteAppScreenshot: (id: number, screenshotId: number) =>
+    request<void>(`apps/${id}/screenshots/${screenshotId}`, { method: "DELETE" }),
+  reorderAppScreenshots: (id: number, ids: number[]) =>
+    request<AppListing>(`apps/${id}/screenshots/order`, { method: "POST", ...json({ ids }) }),
+  appCategories: () => request<AppCatalogCategory[]>("app-categories"),
+  searchApps: (q: string, excludeId = 0) =>
+    request<AppAlternativeRef[]>(`apps/search${query({ q, excludeId: excludeId || undefined })}`),
 
   announcements: (pageId: number) => request<PageAnnouncement[]>(`status-pages/${pageId}/incidents`),
   createAnnouncement: (pageId: number, input: PageAnnouncementInput) =>

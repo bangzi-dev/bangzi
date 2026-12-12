@@ -13,6 +13,80 @@ type ApiToken struct {
 	ExpiresAt  *string `json:"expires_at"`
 }
 
+type App struct {
+	ID             int64   `json:"id"`
+	Slug           string  `json:"slug"`
+	Name           string  `json:"name"`
+	Tagline        string  `json:"tagline"`
+	Description    string  `json:"description"`
+	Developer      string  `json:"developer"`
+	SubmittedBy    *int64  `json:"submitted_by"`
+	Status         string  `json:"status"`
+	Icon           []byte  `json:"icon"`
+	IconMime       string  `json:"icon_mime"`
+	IconWidth      int64   `json:"icon_width"`
+	IconHeight     int64   `json:"icon_height"`
+	VideoUrl       string  `json:"video_url"`
+	Website        string  `json:"website"`
+	AppgalleryUrl  string  `json:"appgallery_url"`
+	Pricing        string  `json:"pricing"`
+	Languages      string  `json:"languages"`
+	Devices        string  `json:"devices"`
+	IsOpenSource   int64   `json:"is_open_source"`
+	GithubUrl      string  `json:"github_url"`
+	WorksOffline   int64   `json:"works_offline"`
+	DiscountOffer  string  `json:"discount_offer"`
+	DiscountCode   string  `json:"discount_code"`
+	DiscountEndsOn *string `json:"discount_ends_on"`
+	BadgeEnabled   int64   `json:"badge_enabled"`
+	BadgeTheme     string  `json:"badge_theme"`
+	SubmittedAt    *string `json:"submitted_at"`
+	PublishedAt    *string `json:"published_at"`
+	CreatedAt      string  `json:"created_at"`
+	UpdatedAt      string  `json:"updated_at"`
+}
+
+type AppAlternative struct {
+	AppID            int64 `json:"app_id"`
+	AlternativeAppID int64 `json:"alternative_app_id"`
+	Position         int64 `json:"position"`
+}
+
+type AppCategory struct {
+	ID        int64  `json:"id"`
+	Slug      string `json:"slug"`
+	Name      string `json:"name"`
+	Icon      string `json:"icon"`
+	SortOrder int64  `json:"sort_order"`
+	Active    int64  `json:"active"`
+}
+
+type AppCategoryAssignment struct {
+	AppID      int64 `json:"app_id"`
+	CategoryID int64 `json:"category_id"`
+	IsMain     int64 `json:"is_main"`
+	Position   int64 `json:"position"`
+}
+
+type AppScreenshot struct {
+	ID        int64  `json:"id"`
+	AppID     int64  `json:"app_id"`
+	Position  int64  `json:"position"`
+	Data      []byte `json:"data"`
+	Mime      string `json:"mime"`
+	Width     int64  `json:"width"`
+	Height    int64  `json:"height"`
+	SizeBytes int64  `json:"size_bytes"`
+	CreatedAt string `json:"created_at"`
+}
+
+type AppSocialLink struct {
+	AppID    int64  `json:"app_id"`
+	Platform string `json:"platform"`
+	Value    string `json:"value"`
+	Position int64  `json:"position"`
+}
+
 type CheckResult struct {
 	ID             int64   `json:"id"`
 	MonitorID      int64   `json:"monitor_id"`

@@ -8,6 +8,8 @@ export type Route =
   | { name: "status-pages" }
   | { name: "maintenance" }
   | { name: "status-page"; id: number }
+  | { name: "apps" }
+  | { name: "app"; id: number }
   | { name: "settings" };
 
 const STATIC: Record<string, Route["name"]> = {
@@ -18,6 +20,7 @@ const STATIC: Record<string, Route["name"]> = {
   "/plugins": "plugins",
   "/probes": "probes",
   "/status-pages": "status-pages",
+  "/apps": "apps",
   "/maintenance": "maintenance",
   "/settings": "settings",
 };
@@ -29,6 +32,8 @@ export function parseRoute(hash: string): Route {
   if (monitor) return { name: "monitor", id: Number(monitor[1]) };
   const statusPage = /^\/status-pages\/(\d+)$/.exec(path);
   if (statusPage) return { name: "status-page", id: Number(statusPage[1]) };
+  const app = /^\/apps\/(\d+)$/.exec(path);
+  if (app) return { name: "app", id: Number(app[1]) };
   return { name: "overview" };
 }
 
@@ -38,6 +43,8 @@ export function routePath(route: Route): string {
       return `/monitors/${route.id}`;
     case "status-page":
       return `/status-pages/${route.id}`;
+    case "app":
+      return `/apps/${route.id}`;
     case "overview":
       return "/";
     default:

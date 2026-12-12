@@ -21,6 +21,7 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "nav.statusPages": "Страницы статуса",
   "nav.maintenance": "Обслуживание",
   "nav.settings": "Настройки",
+  "nav.apps": "Приложения",
 
   "action.save": "Сохранить",
   "action.cancel": "Отмена",

@@ -18,6 +18,7 @@ export const es: Record<TranslationKey, string> = {
   "nav.statusPages": "Páginas de estado",
   "nav.maintenance": "Mantenimiento",
   "nav.settings": "Ajustes",
+  "nav.apps": "Apps",
 
   "action.save": "Guardar",
   "action.cancel": "Cancelar",

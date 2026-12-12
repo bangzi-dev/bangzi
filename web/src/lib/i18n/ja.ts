@@ -18,6 +18,7 @@ export const ja: Record<TranslationKey, string> = {
   "nav.statusPages": "ステータスページ",
   "nav.maintenance": "メンテナンス",
   "nav.settings": "設定",
+  "nav.apps": "アプリ",
 
   "action.save": "保存",
   "action.cancel": "キャンセル",

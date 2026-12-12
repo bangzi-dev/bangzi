@@ -18,6 +18,7 @@ export const zhTW: Record<TranslationKey, string> = {
   "nav.statusPages": "狀態頁面",
   "nav.maintenance": "維護時段",
   "nav.settings": "設定",
+  "nav.apps": "應用",
   "action.save": "儲存",
   "action.cancel": "取消",
   "action.create": "建立",

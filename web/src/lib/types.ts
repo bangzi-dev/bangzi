@@ -260,6 +260,122 @@ export type StatusPageInput = Omit<StatusPage, "id" | "hasPassword" | "hasLogo" 
   clearPassword: boolean;
 };
 
+export type AppStatus = "draft" | "pending" | "published" | "rejected" | "archived";
+
+export type AppPricing = "" | "free" | "freemium" | "one_time" | "subscription";
+
+/** One section of the submission form, in form order. */
+export type AppListingSection =
+  "about" | "media" | "distribution" | "pricing" | "categories" | "alternatives" | "social" | "deal" | "badge";
+
+export type AppCategoryRef = {
+  id: number;
+  slug: string;
+  name: string;
+  icon: string;
+  isMain: boolean;
+  position: number;
+};
+
+/** One entry of the shared category catalogue the picker offers. */
+export type AppCatalogCategory = {
+  id: number;
+  slug: string;
+  name: string;
+  icon: string;
+  sortOrder: number;
+};
+
+export type AppAlternativeRef = {
+  id: number;
+  slug: string;
+  name: string;
+  position: number;
+};
+
+export type AppSocialLink = {
+  platform: string;
+  value: string;
+  position: number;
+};
+
+export type AppScreenshotMeta = {
+  id: number;
+  position: number;
+  mime: string;
+  width: number;
+  height: number;
+  sizeBytes: number;
+  url: string;
+};
+
+export type AppListing = {
+  id: number;
+  slug: string;
+  name: string;
+  tagline: string;
+  description: string;
+  developer: string;
+  status: AppStatus;
+  hasIcon: boolean;
+  iconUrl?: string;
+  iconWidth: number;
+  iconHeight: number;
+  videoUrl: string;
+  website: string;
+  appgalleryUrl: string;
+  pricing: AppPricing;
+  languages: string[];
+  devices: string[];
+  isOpenSource: boolean;
+  githubUrl: string;
+  worksOffline: boolean;
+  discountOffer: string;
+  discountCode: string;
+  /** "" when the deal has no end date. */
+  discountEndsOn: string;
+  discountActive: boolean;
+  badgeEnabled: boolean;
+  badgeTheme: string;
+  categories: AppCategoryRef[];
+  alternatives: AppAlternativeRef[];
+  socialLinks: AppSocialLink[];
+  screenshots: AppScreenshotMeta[];
+  /** Form-section completeness, keyed by section id. */
+  sections: Record<AppListingSection, boolean>;
+  canPublish: boolean;
+  submittedAt?: string;
+  publishedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** The document the submission form saves. Media and identity have their own routes. */
+export type AppListingInput = {
+  name: string;
+  tagline: string;
+  description: string;
+  developer: string;
+  videoUrl: string;
+  website: string;
+  appgalleryUrl: string;
+  pricing: AppPricing;
+  languages: string[];
+  devices: string[];
+  isOpenSource: boolean;
+  githubUrl: string;
+  worksOffline: boolean;
+  discountOffer: string;
+  discountCode: string;
+  discountEndsOn: string;
+  badgeEnabled: boolean;
+  badgeTheme: string;
+  categoryIds: number[];
+  mainCategoryId: number;
+  alternativeIds: number[];
+  socialLinks: { platform: string; value: string }[];
+};
+
 export type Settings = {
   pluginRegistry: string;
   indexUrl: string;

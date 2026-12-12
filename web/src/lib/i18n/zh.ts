@@ -18,6 +18,7 @@ export const zh: Record<TranslationKey, string> = {
   "nav.statusPages": "状态页",
   "nav.maintenance": "维护窗口",
   "nav.settings": "设置",
+  "nav.apps": "应用",
 
   "action.save": "保存",
   "action.cancel": "取消",

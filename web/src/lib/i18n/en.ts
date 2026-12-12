@@ -16,6 +16,7 @@ export const en = {
   "nav.statusPages": "Status pages",
   "nav.maintenance": "Maintenance",
   "nav.settings": "Settings",
+  "nav.apps": "Apps",
 
   "action.save": "Save",
   "action.cancel": "Cancel",

@@ -1,5 +1,6 @@
 import {
   Activity,
+  AppWindow,
   Bell,
   CalendarClock,
   Check,
@@ -33,6 +34,7 @@ const NAV: ReadonlyArray<{ route: Route; label: TranslationKey; icon: typeof Act
   { route: { name: "plugins" }, label: "nav.plugins", icon: Plug },
   { route: { name: "probes" }, label: "nav.probes", icon: Radio },
   { route: { name: "status-pages" }, label: "nav.statusPages", icon: Globe },
+  { route: { name: "apps" }, label: "nav.apps", icon: AppWindow },
   { route: { name: "maintenance" }, label: "nav.maintenance", icon: CalendarClock },
   { route: { name: "settings" }, label: "nav.settings", icon: Settings },
 ];
@@ -40,6 +42,7 @@ const NAV: ReadonlyArray<{ route: Route; label: TranslationKey; icon: typeof Act
 function isActive(current: Route, target: Route): boolean {
   if (current.name === "monitor") return target.name === "monitors";
   if (current.name === "status-page") return target.name === "status-pages";
+  if (current.name === "app") return target.name === "apps";
   return current.name === target.name;
 }
 
