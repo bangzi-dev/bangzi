@@ -15,7 +15,6 @@ import {
   type DurationUnitKey,
 } from "@/lib/duration";
 import { useI18n } from "@/lib/use-i18n";
-import type { TranslationKey } from "@/lib/i18n";
 
 export type DurationPreset = {
   /** Total seconds the preset fills in. */
@@ -24,12 +23,11 @@ export type DurationPreset = {
   label?: string;
 };
 
-const UNIT_LABEL_KEYS: Record<DurationUnitKey, TranslationKey> = {
-  second: "monitors.unit.second",
-  minute: "monitors.unit.minute",
-  hour: "monitors.unit.hour",
-  day: "monitors.unit.day",
-};
+// Short localized unit names ("sec", "min", "hr") keep the select narrow
+// enough for one-row layouts on phones in every language.
+function unitLabel(locale: string, unit: DurationUnitKey): string {
+  return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "short" }).format(1);
+}
 
 /**
  * A duration edited as amount+unit instead of raw seconds, so "5 hours"
@@ -188,7 +186,7 @@ export function DurationField({
           <SelectContent>
             {allowed.map((key) => (
               <SelectItem key={key} value={key}>
-                {t(UNIT_LABEL_KEYS[key])}
+                {unitLabel(locale, key)}
               </SelectItem>
             ))}
           </SelectContent>
