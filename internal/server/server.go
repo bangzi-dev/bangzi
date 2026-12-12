@@ -128,8 +128,11 @@ type MarketService interface {
 
 // ProbeService manages remote probe registrations.
 type ProbeService interface {
-	List(ctx context.Context) ([]model.Probe, error)
+	List(ctx context.Context, window string) ([]model.ProbeSummary, error)
 	Register(ctx context.Context, name, location string) (model.Probe, string, error)
+	Update(ctx context.Context, id string, name, location *string, enabled *bool) (model.Probe, error)
+	Detail(ctx context.Context, id string, window string) (model.ProbeDetail, error)
+	Trend(ctx context.Context, id string, window string) (model.ProbeTrend, error)
 	Remove(ctx context.Context, id string) error
 }
 
@@ -338,6 +341,9 @@ func (s *Server) routes() {
 
 	m.Handle("GET /api/v1/probes", s.authenticated(s.handleListProbes))
 	m.Handle("POST /api/v1/probes", s.authenticated(s.handleRegisterProbe))
+	m.Handle("GET /api/v1/probes/{id}", s.authenticated(s.handleProbeDetail))
+	m.Handle("GET /api/v1/probes/{id}/trend", s.authenticated(s.handleProbeTrend))
+	m.Handle("PUT /api/v1/probes/{id}", s.authenticated(s.handleUpdateProbe))
 	m.Handle("DELETE /api/v1/probes/{id}", s.authenticated(s.handleDeleteProbe))
 
 	m.Handle("GET /api/v1/status-pages", s.authenticated(s.handleListStatusPages))

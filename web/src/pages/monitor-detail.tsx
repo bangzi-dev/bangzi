@@ -57,7 +57,7 @@ import {
   useMonitorQuery,
   useMonitorResultsQuery,
 } from "@/lib/queries/monitors";
-import { useProbesQuery } from "@/lib/queries/settings";
+import { useProbesQuery } from "@/lib/queries/probes";
 import { cn, errorMessage } from "@/lib/utils";
 import { toast } from "sonner";
 

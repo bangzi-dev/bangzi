@@ -9,6 +9,7 @@ import {
   LogOut,
   Moon,
   Plug,
+  Radio,
   Settings,
   Sun,
 } from "lucide-react";
@@ -30,6 +31,7 @@ const NAV: ReadonlyArray<{ route: Route; label: TranslationKey; icon: typeof Act
   { route: { name: "monitors" }, label: "nav.monitors", icon: Activity },
   { route: { name: "channels" }, label: "nav.channels", icon: Bell },
   { route: { name: "plugins" }, label: "nav.plugins", icon: Plug },
+  { route: { name: "probes" }, label: "nav.probes", icon: Radio },
   { route: { name: "status-pages" }, label: "nav.statusPages", icon: Globe },
   { route: { name: "maintenance" }, label: "nav.maintenance", icon: CalendarClock },
   { route: { name: "settings" }, label: "nav.settings", icon: Settings },

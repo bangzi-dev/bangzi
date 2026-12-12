@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sort"
 	"time"
@@ -148,6 +149,181 @@ func (s *Store) UptimeSummary(ctx context.Context, from, to time.Time) ([]Uptime
 			AvgLatencyMs: row.AvgLatencyMs,
 		})
 	}
+	return out, nil
+}
+
+// ProbeWindowTotal is one probe's check totals over a window.
+type ProbeWindowTotal struct {
+	ProbeID      string
+	Total        int
+	OK           int
+	AvgLatencyMs *float64
+}
+
+// ProbeRawTotals returns window totals per probe over raw results still on
+// hand (see the UptimeSummaryForProbes query).
+func (s *Store) ProbeRawTotals(ctx context.Context, from, to time.Time) ([]ProbeWindowTotal, error) {
+	rows, err := s.queries.UptimeSummaryForProbes(ctx, dbgen.UptimeSummaryForProbesParams{
+		Ts:   fmtTime(from),
+		Ts_2: fmtTime(to),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("probe raw totals: %w", err)
+	}
+	out := make([]ProbeWindowTotal, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ProbeWindowTotal{ProbeID: row.ProbeID, Total: int(row.Total), OK: int(row.OkCount), AvgLatencyMs: row.AvgLatencyMs})
+	}
+	return out, nil
+}
+
+// ProbeRollupTotals returns window totals per probe over rolled-up days.
+// Hand-written because sqlc cannot type the nullable weighted mean of the
+// daily averages (see RecentBeatsForMonitors for the same escape hatch).
+// The weight is each row's total: the only denominator a rollup row still
+// carries, as in the rollup query itself.
+func (s *Store) ProbeRollupTotals(ctx context.Context, from, to time.Time) ([]ProbeWindowTotal, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT probe_id,
+		       CAST(SUM(total) AS INTEGER),
+		       CAST(SUM(ok_count) AS INTEGER),
+		       CAST(SUM(avg_latency_ms * total) / NULLIF(SUM(CASE WHEN avg_latency_ms IS NOT NULL THEN total END), 0) AS REAL)
+		FROM daily_uptime
+		WHERE day >= ? AND day < ?
+		GROUP BY probe_id`, dayKey(from), dayKey(to))
+	if err != nil {
+		return nil, fmt.Errorf("probe rollup totals: %w", err)
+	}
+	defer rows.Close()
+	out := []ProbeWindowTotal{}
+	for rows.Next() {
+		var total ProbeWindowTotal
+		var avg sql.NullFloat64
+		if err := rows.Scan(&total.ProbeID, &total.Total, &total.OK, &avg); err != nil {
+			return nil, fmt.Errorf("scan probe rollup total: %w", err)
+		}
+		if avg.Valid {
+			v := avg.Float64
+			total.AvgLatencyMs = &v
+		}
+		out = append(out, total)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("probe rollup totals: %w", err)
+	}
+	return out, nil
+}
+
+// ProbeCheckBuckets returns one probe's checks in fixed-size buckets over a
+// window (bucketSec is the bucket width in seconds), oldest first. Buckets
+// without checks are absent; callers zero-fill for display.
+func (s *Store) ProbeCheckBuckets(ctx context.Context, probeID string, from, to time.Time, bucketSec int64) ([]model.ProbeTrendPoint, error) {
+	if bucketSec <= 0 {
+		bucketSec = 3600
+	}
+	rows, err := s.queries.ProbeCheckBuckets(ctx, dbgen.ProbeCheckBucketsParams{
+		Column1: bucketSec,
+		ProbeID: probeID,
+		Ts:      fmtTime(from),
+		Ts_2:    fmtTime(to),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("probe check buckets: %w", err)
+	}
+	out := make([]model.ProbeTrendPoint, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, model.ProbeTrendPoint{
+			Start:        time.Unix(row.Bucket*bucketSec, 0).UTC(),
+			Total:        int(row.Total),
+			OK:           int(row.OkCount),
+			AvgLatencyMs: row.AvgLatencyMs,
+		})
+	}
+	return out, nil
+}
+
+// ProbeDailyPoints returns one probe's checks per UTC day over a window,
+// merging raw results still on hand with rolled-up days (a day is either
+// raw or rolled up, never both). Averages re-weight by segment totals.
+func (s *Store) ProbeDailyPoints(ctx context.Context, probeID string, from, to time.Time) ([]model.ProbeTrendPoint, error) {
+	type agg struct {
+		total, ok    int
+		latencySum   float64
+		latencyTotal int
+	}
+	byDay := map[string]*agg{}
+	add := func(day string, total, ok int, avg *float64) {
+		a := byDay[day]
+		if a == nil {
+			a = &agg{}
+			byDay[day] = a
+		}
+		a.total += total
+		a.ok += ok
+		if avg != nil && total > 0 {
+			a.latencySum += *avg * float64(total)
+			a.latencyTotal += total
+		}
+	}
+
+	raw, err := s.queries.DailyCheckCountsForProbe(ctx, dbgen.DailyCheckCountsForProbeParams{
+		ProbeID: probeID,
+		Ts:      fmtTime(from),
+		Ts_2:    fmtTime(to),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("probe daily raw points: %w", err)
+	}
+	for _, row := range raw {
+		add(row.Day, int(row.Total), int(row.OkCount), row.AvgLatencyMs)
+	}
+
+	// Same hand-written weighted mean as ProbeRollupTotals, per day.
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT day,
+		       CAST(SUM(total) AS INTEGER),
+		       CAST(SUM(ok_count) AS INTEGER),
+		       CAST(SUM(avg_latency_ms * total) / NULLIF(SUM(CASE WHEN avg_latency_ms IS NOT NULL THEN total END), 0) AS REAL)
+		FROM daily_uptime
+		WHERE probe_id = ? AND day >= ? AND day < ?
+		GROUP BY day
+		ORDER BY day`, probeID, dayKey(from), dayKey(to))
+	if err != nil {
+		return nil, fmt.Errorf("probe daily rollup points: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var day string
+		var total, ok int
+		var avg sql.NullFloat64
+		if err := rows.Scan(&day, &total, &ok, &avg); err != nil {
+			return nil, fmt.Errorf("scan probe daily rollup point: %w", err)
+		}
+		var avgPtr *float64
+		if avg.Valid {
+			v := avg.Float64
+			avgPtr = &v
+		}
+		add(day, total, ok, avgPtr)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("probe daily rollup points: %w", err)
+	}
+
+	out := make([]model.ProbeTrendPoint, 0, len(byDay))
+	for day, a := range byDay {
+		start, ok := parseDay(day)
+		if !ok {
+			continue
+		}
+		point := model.ProbeTrendPoint{Start: start, Total: a.total, OK: a.ok}
+		if a.latencyTotal > 0 {
+			v := a.latencySum / float64(a.latencyTotal)
+			point.AvgLatencyMs = &v
+		}
+		out = append(out, point)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Start.Before(out[j].Start) })
 	return out, nil
 }
 

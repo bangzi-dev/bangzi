@@ -59,7 +59,7 @@ import type { Monitor, StatusPageAnalyticsType, StatusPageInput } from "@/lib/ty
 import { useQueryClient } from "@tanstack/react-query";
 import { useMonitorsQuery } from "@/lib/queries/monitors";
 import { usePluginsQuery } from "@/lib/queries/plugins";
-import { useProbesQuery } from "@/lib/queries/settings";
+import { useProbesQuery } from "@/lib/queries/probes";
 import { cacheStatusPage, useStatusPageQuery } from "@/lib/queries/status-pages";
 import { useI18n } from "@/lib/use-i18n";
 import { cn, errorMessage } from "@/lib/utils";

@@ -235,9 +235,11 @@ proxy must meet and copy-paste examples for Caddy and nginx.
 ### Multiple locations
 
 Every monitor has a `local` result from the host itself. Add a location by
-registering a probe under **Settings → Detection locations** and copying the
+registering a probe under **Probes** in the left menu and copying the
 one-time token — the probe needs it on every start, so keep it wherever you
-keep its other configuration. The server URL must be reachable from the
+keep its other configuration. From **Probes** you can also rename a probe,
+change its location label, disable it, and see its assignments and recent
+check results. The server URL must be reachable from the
 probe's machine over HTTPS: the probe token and any plugin secrets travel
 over it, and if a reverse proxy sits in front of the server its probe
 stream must not be buffered (see [Behind a reverse proxy](#behind-a-reverse-proxy)).

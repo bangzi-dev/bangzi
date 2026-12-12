@@ -52,6 +52,60 @@ func (q *Queries) CountCheckResults(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const dailyCheckCountsForProbe = `-- name: DailyCheckCountsForProbe :many
+SELECT substr(ts, 1, 10) AS day,
+       COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count,
+       AVG(latency_ms) AS avg_latency_ms
+FROM check_results
+WHERE probe_id = ? AND ts >= ? AND ts < ?
+GROUP BY day
+ORDER BY day
+`
+
+type DailyCheckCountsForProbeParams struct {
+	ProbeID string `json:"probe_id"`
+	Ts      string `json:"ts"`
+	Ts_2    string `json:"ts_2"`
+}
+
+type DailyCheckCountsForProbeRow struct {
+	Day          string   `json:"day"`
+	Total        int64    `json:"total"`
+	OkCount      int64    `json:"ok_count"`
+	AvgLatencyMs *float64 `json:"avg_latency_ms"`
+}
+
+// Per-day totals for one probe over raw results still on hand, for trend
+// windows at day granularity.
+func (q *Queries) DailyCheckCountsForProbe(ctx context.Context, arg DailyCheckCountsForProbeParams) ([]DailyCheckCountsForProbeRow, error) {
+	rows, err := q.db.QueryContext(ctx, dailyCheckCountsForProbe, arg.ProbeID, arg.Ts, arg.Ts_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DailyCheckCountsForProbeRow{}
+	for rows.Next() {
+		var i DailyCheckCountsForProbeRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.Total,
+			&i.OkCount,
+			&i.AvgLatencyMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const dailyUptimeForMonitors = `-- name: DailyUptimeForMonitors :many
 SELECT monitor_id, probe_id,
        substr(ts, 1, 10) AS day,
@@ -492,6 +546,66 @@ func (q *Queries) MinCheckResultTsForMonitor(ctx context.Context, arg MinCheckRe
 	return min_ts, err
 }
 
+const probeCheckBuckets = `-- name: ProbeCheckBuckets :many
+SELECT CAST(strftime('%s', ts) AS INTEGER) / CAST(? AS INTEGER) AS bucket,
+       COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count,
+       AVG(latency_ms) AS avg_latency_ms
+FROM check_results
+WHERE probe_id = ? AND ts >= ? AND ts < ?
+GROUP BY bucket
+ORDER BY bucket
+`
+
+type ProbeCheckBucketsParams struct {
+	Column1 int64  `json:"column_1"`
+	ProbeID string `json:"probe_id"`
+	Ts      string `json:"ts"`
+	Ts_2    string `json:"ts_2"`
+}
+
+type ProbeCheckBucketsRow struct {
+	Bucket       int64    `json:"bucket"`
+	Total        int64    `json:"total"`
+	OkCount      int64    `json:"ok_count"`
+	AvgLatencyMs *float64 `json:"avg_latency_ms"`
+}
+
+// Fixed-bucket series for one probe (bucket start is
+// floor(unix_seconds / bucket_sec), as in LatencySeries).
+func (q *Queries) ProbeCheckBuckets(ctx context.Context, arg ProbeCheckBucketsParams) ([]ProbeCheckBucketsRow, error) {
+	rows, err := q.db.QueryContext(ctx, probeCheckBuckets,
+		arg.Column1,
+		arg.ProbeID,
+		arg.Ts,
+		arg.Ts_2,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ProbeCheckBucketsRow{}
+	for rows.Next() {
+		var i ProbeCheckBucketsRow
+		if err := rows.Scan(
+			&i.Bucket,
+			&i.Total,
+			&i.OkCount,
+			&i.AvgLatencyMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const uptimeSummary = `-- name: UptimeSummary :many
 SELECT monitor_id, probe_id,
        COUNT(*) AS total,
@@ -637,6 +751,60 @@ func (q *Queries) UptimeSummaryForMonitors(ctx context.Context, arg UptimeSummar
 			&i.ProbeID,
 			&i.Total,
 			&i.OkCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const uptimeSummaryForProbes = `-- name: UptimeSummaryForProbes :many
+SELECT probe_id,
+       COUNT(*) AS total,
+       CAST(SUM(ok) AS INTEGER) AS ok_count,
+       AVG(latency_ms) AS avg_latency_ms
+FROM check_results
+WHERE ts >= ? AND ts < ?
+GROUP BY probe_id
+`
+
+type UptimeSummaryForProbesParams struct {
+	Ts   string `json:"ts"`
+	Ts_2 string `json:"ts_2"`
+}
+
+type UptimeSummaryForProbesRow struct {
+	ProbeID      string   `json:"probe_id"`
+	Total        int64    `json:"total"`
+	OkCount      int64    `json:"ok_count"`
+	AvgLatencyMs *float64 `json:"avg_latency_ms"`
+}
+
+// Window totals per probe over raw results still on hand. Callers add the
+// rolled-up days (DailyUptimeTotalsForProbes) for windows that reach past
+// retention; a day is either raw or rolled up, never both, because the
+// rollup deletes the raw rows it folds in.
+func (q *Queries) UptimeSummaryForProbes(ctx context.Context, arg UptimeSummaryForProbesParams) ([]UptimeSummaryForProbesRow, error) {
+	rows, err := q.db.QueryContext(ctx, uptimeSummaryForProbes, arg.Ts, arg.Ts_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UptimeSummaryForProbesRow{}
+	for rows.Next() {
+		var i UptimeSummaryForProbesRow
+		if err := rows.Scan(
+			&i.ProbeID,
+			&i.Total,
+			&i.OkCount,
+			&i.AvgLatencyMs,
 		); err != nil {
 			return nil, err
 		}

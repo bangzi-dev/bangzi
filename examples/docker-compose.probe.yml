@@ -3,7 +3,7 @@
 # Quick start
 # -----------
 #   1. Register the probe in the Bangzi web UI under
-#      Settings -> Detection locations and copy the one-time token.
+#      Probes (left menu) and copy the one-time token.
 #   2. cp probe.env.example .env   # then paste the token (and server URL)
 #   3. mkdir -p probe-data && chown -R 65532:65532 probe-data
 #   4. docker compose -f docker-compose.probe.yml up -d

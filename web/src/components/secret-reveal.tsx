@@ -4,8 +4,9 @@ import { useCopyText } from "@/lib/use-copy-text";
 import { useI18n } from "@/lib/use-i18n";
 
 // A newly minted secret (probe token, API token) shown once, in full, with
-// copy and dismiss actions. Shared by both settings sections so the reveal
-// behaviour — full text, copy feedback, dismissal — cannot drift.
+// copy and dismiss actions. Shared by the probes page and the settings API
+// token section so the reveal behaviour — full text, copy feedback,
+// dismissal — cannot drift.
 export function SecretReveal({
   title,
   hint,
