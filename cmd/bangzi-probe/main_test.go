@@ -123,3 +123,27 @@ func TestSyncPluginsPreservesFailureAccounting(t *testing.T) {
 		t.Fatalf("disabled record was not re-enabled by sync: %+v", record)
 	}
 }
+
+// The probe image sets BANGZI_PROBE_DATA_DIR=/data; the binary must honour
+// it or the container default lands in /probe-data under a read-only root.
+// An explicit --data-dir always wins over the environment.
+func TestResolveDataDir(t *testing.T) {
+	t.Run("flag wins over env", func(t *testing.T) {
+		t.Setenv("BANGZI_PROBE_DATA_DIR", "/data")
+		if got := resolveDataDir("/var/lib/probe"); got != "/var/lib/probe" {
+			t.Fatalf("got %q, want the flag value", got)
+		}
+	})
+	t.Run("env used when flag unset", func(t *testing.T) {
+		t.Setenv("BANGZI_PROBE_DATA_DIR", "/data")
+		if got := resolveDataDir(""); got != "/data" {
+			t.Fatalf("got %q, want /data from the environment", got)
+		}
+	})
+	t.Run("default without either", func(t *testing.T) {
+		t.Setenv("BANGZI_PROBE_DATA_DIR", "")
+		if got := resolveDataDir(""); got != "./probe-data" {
+			t.Fatalf("got %q, want ./probe-data", got)
+		}
+	})
+}

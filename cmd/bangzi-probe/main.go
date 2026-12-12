@@ -83,7 +83,8 @@ Options:
   --token TOKEN     one-time registration token from the web UI
   --name NAME       display name, used when the registration has none
   --location TEXT   location label shown next to results, e.g. "Shanghai"
-  --data-dir DIR    local state directory (default ./probe-data)
+  --data-dir DIR    local state directory (default ./probe-data, or
+                    $BANGZI_PROBE_DATA_DIR when set)
   --log-level LEVEL debug, info, warn or error (default info)
   --max-concurrent-checks N
                     checks executing at once across all monitors (default 32)
@@ -109,7 +110,7 @@ func run(args []string) error {
 	token := flags.String("token", "", "one-time registration token")
 	name := flags.String("name", "", "display name")
 	location := flags.String("location", "", "location label")
-	dataDir := flags.String("data-dir", "./probe-data", "local state directory")
+	dataDir := flags.String("data-dir", "", "local state directory")
 	logLevel := flags.String("log-level", "info", "log level")
 	maxConcurrent := flags.Int("max-concurrent-checks", 0, "checks executing at once across all monitors (default 32)")
 	if err := flags.Parse(args); err != nil {
@@ -123,7 +124,7 @@ func run(args []string) error {
 	logger := logx.New(*logLevel, "text")
 	slog.SetDefault(logger)
 
-	absolute, err := filepath.Abs(*dataDir)
+	absolute, err := filepath.Abs(resolveDataDir(*dataDir))
 	if err != nil {
 		return fmt.Errorf("resolve data directory: %w", err)
 	}
@@ -182,6 +183,21 @@ func run(args []string) error {
 
 	logger.Info("probe starting", "server", *server, "dataDir", cfg.DataDir, "version", version)
 	return agent.Run(ctx)
+}
+
+// resolveDataDir picks the probe's state directory: an explicit --data-dir
+// wins, then $BANGZI_PROBE_DATA_DIR, then ./probe-data. The probe image
+// sets the variable to /data; without this the in-container default would
+// be /probe-data under the image's read-only root, and the container would
+// exit on its first mkdir.
+func resolveDataDir(flagValue string) string {
+	if flagValue != "" {
+		return flagValue
+	}
+	if env := os.Getenv("BANGZI_PROBE_DATA_DIR"); env != "" {
+		return env
+	}
+	return "./probe-data"
 }
 
 // envPositiveInt reads a strictly positive integer environment variable,
