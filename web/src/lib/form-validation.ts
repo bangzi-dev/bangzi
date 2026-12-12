@@ -53,6 +53,22 @@ export interface HeaderValidation {
   isValid: boolean;
 }
 
+export type HeaderRow = { key: string; value: string };
+
+/** Header rows from a stored header object; anything else is no rows. */
+export function headerRowsFromValue(value: unknown): HeaderRow[] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
+  return Object.entries(value as Record<string, unknown>).map(([key, item]) => ({
+    key,
+    value: item === undefined || item === null ? "" : String(item),
+  }));
+}
+
+/** Header object from rows: blank keys drop out, a later duplicate wins. */
+export function headerValueFromRows(rows: ReadonlyArray<HeaderRow>): Record<string, string> {
+  return Object.fromEntries(rows.filter((row) => row.key.trim() !== "").map((row) => [row.key.trim(), row.value]));
+}
+
 /**
  * Validate editable header rows before they become a Record.
  * A completely blank row is ignored (the user is mid-edit). A row with only a
