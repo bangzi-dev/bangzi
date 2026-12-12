@@ -1082,7 +1082,7 @@ function GroupCard({
               {byId.get(entry.monitorId)?.name ?? `#${entry.monitorId}`}
             </span>
             <Input
-              className="w-full min-w-0 flex-1 sm:w-48 sm:flex-none"
+              className="min-w-0 basis-full sm:w-48 sm:basis-auto"
               aria-label={t("statusPageEditor.monitorNameLabel")}
               placeholder={t("statusPageEditor.monitorName")}
               value={entry.customName}
@@ -1095,7 +1095,7 @@ function GroupCard({
               }
             />
             <Input
-              className="w-full min-w-0 flex-1 font-mono text-xs sm:w-56 sm:flex-none"
+              className="min-w-0 basis-full font-mono text-xs sm:w-56 sm:basis-auto"
               aria-label={t("statusPageEditor.monitorLinkLabel")}
               placeholder={t("statusPageEditor.monitorLink")}
               value={entry.linkUrl}
