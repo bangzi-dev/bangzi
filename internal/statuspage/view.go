@@ -42,6 +42,9 @@ type pageData struct {
 	// language switcher can carry it in a hidden form field. It is a template
 	// concern only, never part of the data document.
 	Before string `json:"-"`
+	// SwitcherScriptURL is the same-origin script that makes the switcher
+	// submit on change when JavaScript is available. Template concern only.
+	SwitcherScriptURL string `json:"-"`
 	// translations carries the catalog of Lang. A page has to work without
 	// JavaScript, so the strings are resolved here rather than in the browser.
 	translations

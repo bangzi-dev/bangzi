@@ -71,6 +71,7 @@ body {
 }
 .status-languages button { cursor: pointer; }
 .status-languages button:hover { border-color: var(--bangzi-accent, var(--fallback-accent)); }
+.js .status-languages button { display: none; }
 .visually-hidden { position: absolute; left: -9999px; top: 0; width: 1px; height: 1px; overflow: hidden; }
 .status-logo { height: 2.25rem; width: auto; margin-bottom: 1rem; }
 .status-description { margin: 0 0 .25rem; }
@@ -239,11 +240,12 @@ body {
     {{if .Languages}}<form class="status-languages" method="get">
       {{if .Before}}<input type="hidden" name="before" value="{{.Before}}">{{end}}
       <label class="visually-hidden" for="status-language">{{$.Text "language"}}</label>
-      <select id="status-language" name="lang">
+      <select id="status-language" name="lang" data-switcher>
         {{range .Languages}}<option value="{{.Code}}"{{if .Current}} selected{{end}}>{{.Name}}</option>{{end}}
       </select>
       <button type="submit">{{$.Text "switchLanguage"}}</button>
-    </form>{{end}}
+    </form>
+    {{if .SwitcherScriptURL}}<script defer src="{{.SwitcherScriptURL}}"></script>{{end}}{{end}}
   </header>
 
   <p class="status-banner {{.Overall}}">

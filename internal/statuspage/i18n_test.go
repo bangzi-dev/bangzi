@@ -194,8 +194,16 @@ func TestPageLanguageSwitcher(t *testing.T) {
 	if !strings.Contains(body, `lang="ja"`) || !strings.Contains(body, "すべてのシステムが正常に稼働しています") {
 		t.Errorf("?lang=ja should render Japanese: %s", body[:min(len(body), 1200)])
 	}
-	if !strings.Contains(body, `<select id="status-language" name="lang">`) {
+	if !strings.Contains(body, `<select id="status-language" name="lang" data-switcher>`) {
 		t.Errorf("the language switcher should render: %s", body[:min(len(body), 1200)])
+	}
+	if !strings.Contains(body, `<script defer src="/status/auto/switcher.js"></script>`) {
+		t.Errorf("the auto-submit enhancement should load: %s", body[:min(len(body), 1200)])
+	}
+	// The switcher script itself is served same-origin and submits on change.
+	_, scriptBody := fetchWithRaw(t, f.handler, "/status/auto/switcher.js", "")
+	if !strings.Contains(scriptBody, "data-switcher") || !strings.Contains(scriptBody, "submit()") || !strings.Contains(scriptBody, "classList.add('js')") {
+		t.Errorf("the switcher script should submit on change and mark JS: %s", scriptBody[:min(len(scriptBody), 600)])
 	}
 	if !strings.Contains(body, `<option value="ja" selected>日本語</option>`) {
 		t.Errorf("the current language should be selected: %s", body[:min(len(body), 1200)])
@@ -231,8 +239,8 @@ func TestPageLanguageSwitcher(t *testing.T) {
 	if vary := rec.Header().Get("Vary"); !strings.Contains(vary, "Accept-Language") || !strings.Contains(vary, "Cookie") {
 		t.Errorf("the response must declare its language inputs: %q", vary)
 	}
-	if policy := rec.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "form-action 'self'") {
-		t.Errorf("the switcher form needs a same-origin form-action: %q", policy)
+	if policy := rec.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "form-action 'self'") || !strings.Contains(policy, "script-src 'self'") {
+		t.Errorf("the switcher needs same-origin form-action and script-src: %q", policy)
 	}
 
 	// The remembered cookie alone keeps the page in Japanese on the next

@@ -36,6 +36,9 @@ import (
 //go:embed templates/status.html
 var defaultTemplate string
 
+//go:embed switcher.js
+var switcherScript []byte
+
 const (
 	// beatsShown is how many recent checks the beat strip draws per monitor.
 	beatsShown = 100
@@ -62,7 +65,10 @@ const (
 	// form-action allows 'self' for exactly one form, the language switcher,
 	// which submits a GET to this page; operator Markdown is rendered with
 	// raw HTML escaped, so page content cannot inject a form of its own.
-	pageCSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; form-action 'self'; base-uri 'none'"
+	// script-src allows 'self' for the switcher's own auto-submit script,
+	// served from /status/{slug}/switcher.js; nothing else runs unless
+	// analytics asks for it.
+	pageCSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; form-action 'self'; script-src 'self'; base-uri 'none'"
 	// languageCookie remembers a visitor's explicit language choice across
 	// visits, so the switcher does not have to be used again every time.
 	languageCookie = "bangzi_status_lang"
@@ -75,6 +81,40 @@ const (
 func analyticsCSP(page model.StatusPage) string {
 	_, extra := analytics(page)
 	return extra
+}
+
+// pagePolicy merges the analytics additions into the base policy. Analytics
+// providers return their own script-src directive, which would shadow the
+// base one (the first directive of a kind wins), so a page that needs both
+// also needs the directives combined.
+func pagePolicy(page model.StatusPage) string {
+	extra := analyticsCSP(page)
+	if extra == "" {
+		return pageCSP
+	}
+	base := pageCSP
+	for _, directive := range strings.Split(extra, ";") {
+		directive = strings.TrimSpace(directive)
+		if directive == "" {
+			continue
+		}
+		name := strings.Fields(directive)[0]
+		base = mergeCSPDirective(base, directive, name)
+	}
+	return base
+}
+
+// mergeCSPDirective appends a directive's sources to the same-named
+// directive in policy, or adds the directive when policy has none.
+func mergeCSPDirective(policy, directive, name string) string {
+	parts := strings.Split(policy, "; ")
+	for i, part := range parts {
+		if strings.Fields(part)[0] == name {
+			parts[i] = part + " " + strings.Join(strings.Fields(directive)[1:], " ")
+			return strings.Join(parts, "; ")
+		}
+	}
+	return policy + "; " + directive
 }
 
 // Options configures a Renderer.
@@ -172,6 +212,7 @@ func (r *Renderer) Handler() *handler {
 	mux.HandleFunc("GET /status", r.handleRoot)
 	mux.HandleFunc("GET /status/{slug}", r.handlePage)
 	mux.HandleFunc("GET /status/{slug}/data.json", r.handleData)
+	mux.HandleFunc("GET /status/{slug}/switcher.js", r.handleSwitcherJS)
 	mux.HandleFunc("GET /status/{slug}/theme.css", r.handleThemeCSS)
 	mux.HandleFunc("GET /status/{slug}/logo", r.handleLogo)
 	mux.HandleFunc("GET /status/{slug}/badge", r.handlePageBadge)
@@ -242,10 +283,7 @@ func (r *Renderer) handlePage(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("Vary", "Accept-Language, Cookie")
 	rememberLanguage(w, req)
 	w.Header().Set("ETag", entry.etag)
-	w.Header().Set("Content-Security-Policy", pageCSP)
-	if extra := analyticsCSP(page); extra != "" {
-		w.Header().Set("Content-Security-Policy", pageCSP+"; "+extra)
-	}
+	w.Header().Set("Content-Security-Policy", pagePolicy(page))
 	if !page.SearchEngineIndex {
 		w.Header().Set("X-Robots-Tag", "noindex")
 	}
@@ -271,6 +309,22 @@ func (r *Renderer) handleData(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, data)
+}
+
+// handleSwitcherJS serves the switcher's progressive-enhancement script: it
+// hides the manual button and submits the form as soon as a language is
+// picked. The script is static and same-origin; it follows the page's own
+// access rules like the theme stylesheet does.
+func (r *Renderer) handleSwitcherJS(w http.ResponseWriter, req *http.Request) {
+	if _, ok := r.pageForRequest(w, req); !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'")
+	if _, err := w.Write(switcherScript); err != nil {
+		r.logger.Error("write switcher script", "error", err)
+	}
 }
 
 func (r *Renderer) handleThemeCSS(w http.ResponseWriter, req *http.Request) {
@@ -751,6 +805,7 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 		Lang:              string(language),
 		Languages:         languageOptions(language),
 		Before:            beforeParam,
+		SwitcherScriptURL: "/status/" + page.Slug + "/switcher.js",
 		translations:      translations{language: language},
 		Title:             page.Title,
 		Analytics:         snippet,
