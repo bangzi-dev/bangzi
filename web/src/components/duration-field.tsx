@@ -163,8 +163,9 @@ export function DurationField({
       <FieldLabel htmlFor={id} required={required}>
         {label}
       </FieldLabel>
-      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
+      <div className="flex items-center gap-1.5">
         <Input
+          className="min-w-0 flex-1"
           id={id}
           type="text"
           inputMode="decimal"
@@ -179,7 +180,7 @@ export function DurationField({
         <Select value={unit} disabled={disabled} onValueChange={(next) => next && handleUnit(next as DurationUnitKey)}>
           <SelectTrigger
             aria-label={`${label} — ${t("monitors.durationUnit")}`}
-            className="w-full shrink-0 sm:w-[6.75rem]"
+            className="w-[5.75rem] shrink-0 sm:w-[6.75rem]"
             disabled={disabled}
           >
             <SelectValue />
