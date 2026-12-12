@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -102,14 +103,11 @@ type Manager struct {
 
 // NewManager resolves the worker executable and prepares the pool.
 func NewManager(cfg config.Config, st *store.Store, logger *slog.Logger) (*Manager, error) {
-	bin := cfg.WorkerBin
-	if bin == "" {
-		self, err := os.Executable()
-		if err != nil {
-			return nil, fmt.Errorf("runtime: resolve worker binary: %w", err)
-		}
-		bin = self
+	self, err := os.Executable()
+	if err != nil {
+		return nil, fmt.Errorf("runtime: resolve worker binary: %w", err)
 	}
+	bin := workerBinPath(cfg.WorkerBin, self)
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
@@ -128,6 +126,31 @@ func NewManager(cfg config.Config, st *store.Store, logger *slog.Logger) (*Manag
 		go m.idleReaper()
 	}
 	return m, nil
+}
+
+// workerBinaryName is the file name of the dedicated worker binary
+// shipped next to the server and probe executables.
+func workerBinaryName() string {
+	if runtime.GOOS == "windows" {
+		return "bangzi-worker.exe"
+	}
+	return "bangzi-worker"
+}
+
+// workerBinPath picks the executable used to spawn plugin workers: an
+// explicit override wins, then a sibling bangzi-worker next to the running
+// executable (the layout releases and container images ship), and finally
+// the running executable itself, whose `plugin-worker` subcommand is the
+// fallback for single-file deployments that carry no sibling.
+func workerBinPath(configured, self string) string {
+	if configured != "" {
+		return configured
+	}
+	sibling := filepath.Join(filepath.Dir(self), workerBinaryName())
+	if _, err := os.Stat(sibling); err == nil {
+		return sibling
+	}
+	return self
 }
 
 // SetHTTPClient replaces the client used for host.http calls, which is how an

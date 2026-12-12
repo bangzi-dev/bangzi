@@ -41,7 +41,9 @@ type Config struct {
 	// is the hard ceiling.
 	MaxWorkerMemoryMB int
 	// WorkerBin overrides the executable used to spawn plugin workers.
-	// Empty means re-exec the current executable with `plugin-worker`.
+	// Empty means a sibling bangzi-worker binary next to the running
+	// executable when one is present (the shipped layout), otherwise the
+	// running executable re-execed with `plugin-worker`.
 	WorkerBin string
 	// MemoryLimitMB is the soft Go heap limit (GOMEMLIMIT) for the server
 	// and probe processes. It caps the heap high-water mark the runtime
