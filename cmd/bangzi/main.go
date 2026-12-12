@@ -130,6 +130,12 @@ func serve() error {
 	logger := logx.New(cfg.LogLevel, cfg.LogFormat)
 	slog.SetDefault(logger)
 
+	// Cap the heap the runtime retains between cycles. Without a soft limit
+	// the retained high-water mark is set by startup transients (migrations,
+	// first checks) rather than by the steady working set, which at idle is
+	// only a few MiB of live heap.
+	cfg.SetMemoryLimit()
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -193,18 +199,9 @@ func newHost(parent context.Context, cfg config.Config, logger *slog.Logger) (*h
 	sessions.Cookie.Secure = cfg.CookieSecure
 	sessions.Cookie.Persist = true
 
-	// The worker binary is this executable unless the operator overrides it,
-	// which is what lets a plugin crash stay inside a child process.
-	if cfg.WorkerBin == "" {
-		self, err := os.Executable()
-		if err != nil {
-			cancel()
-			handle.Close()
-			return nil, fmt.Errorf("resolve worker binary: %w", err)
-		}
-		cfg.WorkerBin = self
-	}
-
+	// The plugin runtime resolves the worker executable itself: the
+	// dedicated bangzi-worker shipped next to this binary when present,
+	// this executable's plugin-worker subcommand otherwise.
 	manager, err := runtime.NewManager(cfg, st, logger)
 	if err != nil {
 		cancel()

@@ -113,7 +113,7 @@ func TestBufferDrainTruncatesAndBufferStaysUsable(t *testing.T) {
 
 // Over the cap the oldest results are dropped, on the live buffer and after
 // a restart (the open-time trim re-applies the same limit).
-func TestBufferCapDropsOldest(t *testing.T) {
+func TestBufferCapDropsOldestAtCustomLimit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "results.jsonl")
 	b, err := openBuffer(path, 3, defaultCompactMinBytes)
 	if err != nil {

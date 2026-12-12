@@ -20,6 +20,7 @@ FROM ${BASE_IMAGE}
 WORKDIR /
 ARG TARGETPLATFORM
 COPY --chown=65532:65532 --link ${TARGETPLATFORM}/bangzi /bangzi
+COPY --chown=65532:65532 --link ${TARGETPLATFORM}/bangzi-worker /bangzi-worker
 # /data has to belong to the image user and it has to exist in the image. A bare
 # `docker run` gets an anonymous volume initialized from this directory, so a
 # missing or root-owned /data would leave the server unable to create its

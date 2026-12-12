@@ -216,6 +216,12 @@ func (b *Buffer) Add(result Result) error {
 	// away by the amortised compaction instead of a rewrite per append.
 	if excess := b.countLocked() - b.maxResults; excess > 0 {
 		b.head += excess
+		// Persist the trim so the dropped results stay dropped across a
+		// restart even if the cap is later raised; best effort, as an
+		// unpersisted trim is re-applied by the open-time trim above. The
+		// sidecar rewrite is a few bytes next to the append that caused it,
+		// unlike the whole-file rewrite the old buffer did per drop.
+		_ = b.persistHeadLocked()
 		b.maybeCompactLocked()
 	}
 	return nil

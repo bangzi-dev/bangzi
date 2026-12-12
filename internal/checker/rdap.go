@@ -36,6 +36,10 @@ const (
 	// rdapMaxStripped bounds how many labels are dropped while looking for the
 	// registrable domain behind a hostname.
 	rdapMaxStripped = 3
+	// rdapMaxCacheEntries bounds the in-memory cache. Expired entries are
+	// otherwise only removed when their hostname is looked up again, so a
+	// long-lived checker would accumulate one entry per hostname ever seen.
+	rdapMaxCacheEntries = 512
 )
 
 var errDomainNotFound = errors.New("rdap: no registry knows the domain")
@@ -56,11 +60,12 @@ type rdapEntry struct {
 }
 
 type rdapClient struct {
-	base    string
-	http    *http.Client
-	ttl     time.Duration
-	failTTL time.Duration
-	now     func() time.Time
+	base       string
+	http       *http.Client
+	ttl        time.Duration
+	failTTL    time.Duration
+	maxEntries int
+	now        func() time.Time
 
 	mu    sync.Mutex
 	cache map[string]rdapEntry
@@ -68,12 +73,13 @@ type rdapClient struct {
 
 func newRDAPClient(base string) *rdapClient {
 	return &rdapClient{
-		base:    strings.TrimRight(base, "/"),
-		http:    &http.Client{Timeout: rdapTimeout},
-		ttl:     rdapTTL,
-		failTTL: rdapFailureTTL,
-		now:     time.Now,
-		cache:   make(map[string]rdapEntry),
+		base:       strings.TrimRight(base, "/"),
+		http:       &http.Client{Timeout: rdapTimeout},
+		ttl:        rdapTTL,
+		failTTL:    rdapFailureTTL,
+		maxEntries: rdapMaxCacheEntries,
+		now:        time.Now,
+		cache:      make(map[string]rdapEntry),
 	}
 }
 
@@ -131,9 +137,30 @@ func (c *rdapClient) cached(hostname string) (domainExpiry, bool, bool) {
 	return entry.expiry, entry.failed, true
 }
 
+// cacheLimit resolves the bound, tolerating clients built as struct
+// literals (tests) that never set maxEntries.
+func (c *rdapClient) cacheLimit() int {
+	if c.maxEntries > 0 {
+		return c.maxEntries
+	}
+	return rdapMaxCacheEntries
+}
+
 func (c *rdapClient) remember(hostname string, entry rdapEntry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if _, exists := c.cache[hostname]; !exists && len(c.cache) >= c.cacheLimit() {
+		// Evict the oldest entry; at this bound an O(n) scan is cheaper
+		// than the bookkeeping a strict LRU would need.
+		var oldest string
+		var oldestAt time.Time
+		for name, e := range c.cache {
+			if oldest == "" || e.at.Before(oldestAt) {
+				oldest, oldestAt = name, e.at
+			}
+		}
+		delete(c.cache, oldest)
+	}
 	c.cache[hostname] = entry
 }
 

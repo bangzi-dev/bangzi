@@ -190,6 +190,13 @@ func (s *Scheduler) TriggerNow(ctx context.Context, monitorID int64) error {
 	return s.runLocal(ctx, m)
 }
 
+// TestCheck runs one check of the given monitor from the local probe and
+// returns the outcome without recording it or notifying anyone. It backs
+// the edit form's test action, where the configuration may not be saved yet.
+func (s *Scheduler) TestCheck(ctx context.Context, m model.Monitor) (model.CheckOutcome, error) {
+	return s.execute(ctx, m)
+}
+
 // runLocal performs one local check and records it.
 func (s *Scheduler) runLocal(ctx context.Context, m model.Monitor) error {
 	outcome, err := s.execute(ctx, m)
@@ -283,7 +290,7 @@ func assignedToLocal(m model.Monitor) bool {
 }
 
 func (s *Scheduler) loop(ctx context.Context, monitorID int64) {
-	timer := time.NewTimer(0)
+	timer := time.NewTimer(s.initialDelay(ctx, monitorID))
 	defer timer.Stop()
 
 	for {
@@ -310,6 +317,40 @@ func (s *Scheduler) loop(ctx context.Context, monitorID int64) {
 
 		timer.Reset(s.nextDelay(ctx, m))
 	}
+}
+
+// maxInitialStagger caps how long a monitor loop waits before its first
+// check after a (re)start.
+const maxInitialStagger = 10 * time.Second
+
+// initialDelay spreads first checks after a restart: every loop used to
+// fire at t=0, so N monitors meant N simultaneous checks (and N plugin
+// worker spawns) in the same instant. The delay is deterministic per
+// monitor, bounded by the monitor's own interval.
+func (s *Scheduler) initialDelay(ctx context.Context, monitorID int64) time.Duration {
+	m, err := s.store.GetMonitor(ctx, monitorID)
+	if err != nil {
+		return 0
+	}
+	interval := clampDuration(time.Duration(m.IntervalSec)*time.Second, s.minGap, s.maxGap)
+	return staggerDelay(monitorID, interval)
+}
+
+func staggerDelay(monitorID int64, interval time.Duration) time.Duration {
+	bound := interval
+	if bound > maxInitialStagger {
+		bound = maxInitialStagger
+	}
+	if bound <= 0 {
+		return 0
+	}
+	// SplitMix64-style finalizer over the id: cheap, and consecutive ids
+	// land far apart instead of in adjacent slots.
+	h := uint64(monitorID) * 0x9E3779B97F4A7C15
+	h ^= h >> 29
+	h *= 0xBF58476D1CE4E5B9
+	h ^= h >> 32
+	return time.Duration(h % uint64(bound))
 }
 
 // nextDelay shortens the gap while a monitor is failing so that both the

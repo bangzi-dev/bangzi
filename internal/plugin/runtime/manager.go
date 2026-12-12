@@ -14,10 +14,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bangzi-dev/bangzi/internal/config"
@@ -34,17 +36,14 @@ import (
 const (
 	// MaxConsecutiveFailures disables a plugin once reached.
 	MaxConsecutiveFailures = 5
-	// defaultWorkerIdleTTL bounds how long an unused worker process is kept
-	// resident. Every distinct plugin otherwise accumulates a whole spare Go
-	// process for the life of the host, long after its last check rotated
-	// away; respawning on the next call costs one worker start and compile.
-	defaultWorkerIdleTTL = 10 * time.Minute
 	// workerGrace is the extra time the host grants a worker to answer after its own interrupt fired.
 	workerGrace = 5 * time.Second
 	// defaultSleepMaxMs caps host.sleep when the caller passes nothing.
 	defaultSleepMaxMs = 5000
 	// maxLastErrorBytes keeps the stored error readable.
 	maxLastErrorBytes = 2000
+	// workerReapInterval is how often the idle reaper scans the pool.
+	workerReapInterval = 30 * time.Second
 )
 
 // ErrPluginDisabled is returned for a plugin that is installed but not enabled.
@@ -94,88 +93,64 @@ type Manager struct {
 	// accountMu serializes the read-modify-write of a plugin's failure state.
 	accountMu sync.Mutex
 	closed    bool
-	// idleTTL is WorkerIdleTTL resolved at construction: zero after
-	// resolution means reaping is disabled.
-	idleTTL time.Duration
-	stopCh  chan struct{}
+
+	// idleTimeout bounds how long a worker with no calls stays resident;
+	// zero keeps workers forever (see config.Config.WorkerIdleTimeout).
+	idleTimeout time.Duration
+	stopCh      chan struct{}
+	stopOnce    sync.Once
 }
 
 // NewManager resolves the worker executable and prepares the pool.
 func NewManager(cfg config.Config, st *store.Store, logger *slog.Logger) (*Manager, error) {
-	bin := cfg.WorkerBin
-	if bin == "" {
-		self, err := os.Executable()
-		if err != nil {
-			return nil, fmt.Errorf("runtime: resolve worker binary: %w", err)
-		}
-		bin = self
+	self, err := os.Executable()
+	if err != nil {
+		return nil, fmt.Errorf("runtime: resolve worker binary: %w", err)
 	}
+	bin := workerBinPath(cfg.WorkerBin, self)
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	idleTTL := cfg.WorkerIdleTTL
-	if idleTTL == 0 {
-		idleTTL = defaultWorkerIdleTTL
-	}
 	m := &Manager{
-		cfg:       cfg,
-		st:        st,
-		logger:    logger,
-		bin:       bin,
-		http:      &http.Client{},
-		workers:   map[string]*workerProc{},
-		callLocks: map[string]*sync.Mutex{},
-		idleTTL:   idleTTL,
-		stopCh:    make(chan struct{}),
+		cfg:         cfg,
+		st:          st,
+		logger:      logger,
+		bin:         bin,
+		http:        &http.Client{},
+		workers:     map[string]*workerProc{},
+		callLocks:   map[string]*sync.Mutex{},
+		idleTimeout: cfg.WorkerIdleTimeout,
+		stopCh:      make(chan struct{}),
 	}
-	if idleTTL > 0 {
+	if m.idleTimeout > 0 {
 		go m.idleReaper()
 	}
 	return m, nil
 }
 
-// idleReaper periodically drops workers past their idle TTL. It outlives
-// individual calls, so a plugin whose monitors were unassigned still gets
-// its process back instead of squatting until the host exits.
-func (m *Manager) idleReaper() {
-	interval := m.idleTTL / 4
-	if interval > time.Minute {
-		interval = time.Minute
+// workerBinaryName is the file name of the dedicated worker binary
+// shipped next to the server and probe executables.
+func workerBinaryName() string {
+	if runtime.GOOS == "windows" {
+		return "bangzi-worker.exe"
 	}
-	if interval < 10*time.Millisecond {
-		interval = 10 * time.Millisecond
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-m.stopCh:
-			return
-		case <-ticker.C:
-			m.reapIdle(time.Now())
-		}
-	}
+	return "bangzi-worker"
 }
 
-// reapIdle kills every worker that is not mid-call and has been idle longer
-// than the TTL. Workers in a call are never touched: their lastUsed only
-// counts once the call ends.
-func (m *Manager) reapIdle(now time.Time) {
-	if m.idleTTL <= 0 {
-		return
+// workerBinPath picks the executable used to spawn plugin workers: an
+// explicit override wins, then a sibling bangzi-worker next to the running
+// executable (the layout releases and container images ship), and finally
+// the running executable itself, whose `plugin-worker` subcommand is the
+// fallback for single-file deployments that carry no sibling.
+func workerBinPath(configured, self string) string {
+	if configured != "" {
+		return configured
 	}
-	m.mu.Lock()
-	var dead []*workerProc
-	for id, proc := range m.workers {
-		if proc.idleExpired(now, m.idleTTL) {
-			delete(m.workers, id)
-			dead = append(dead, proc)
-		}
+	sibling := filepath.Join(filepath.Dir(self), workerBinaryName())
+	if _, err := os.Stat(sibling); err == nil {
+		return sibling
 	}
-	m.mu.Unlock()
-	for _, proc := range dead {
-		proc.kill()
-	}
+	return self
 }
 
 // SetHTTPClient replaces the client used for host.http calls, which is how an
@@ -192,20 +167,17 @@ func (m *Manager) SetHTTPClient(client *http.Client) {
 
 // Close kills every worker. The manager is unusable afterwards.
 func (m *Manager) Close() {
+	if m.stopCh != nil {
+		m.stopOnce.Do(func() { close(m.stopCh) })
+	}
 	m.mu.Lock()
-	alreadyClosed := m.closed
 	m.closed = true
 	procs := make([]*workerProc, 0, len(m.workers))
 	for id, p := range m.workers {
 		procs = append(procs, p)
 		delete(m.workers, id)
 	}
-	stopCh := m.stopCh
 	m.mu.Unlock()
-
-	if !alreadyClosed && stopCh != nil {
-		close(stopCh)
-	}
 
 	for _, p := range procs {
 		p.kill()
@@ -419,9 +391,13 @@ func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest
 	if err != nil {
 		return nil, err
 	}
-	// worker() marked the call active; clearing it here restarts the idle
-	// clock the reaper measures from when this call actually finished.
-	defer proc.endCall()
+	proc.busy.Add(1)
+	defer func() {
+		// Touch before releasing the busy mark so the reaper can never
+		// observe a just-finished call as idle.
+		proc.touch()
+		proc.busy.Add(-1)
+	}()
 
 	// The worker outlives the call, so its redactor keeps every secret it has
 	// ever seen; the per-call logger only needs the secrets of this config.
@@ -497,18 +473,14 @@ func (m *Manager) invoke(ctx context.Context, pluginID, dir string, man manifest
 }
 
 // worker returns a loaded worker for the plugin, spawning one if needed.
-// A returned worker has its active-call count raised; the caller must pair
-// it with endCall so the idle reaper can tell a serving worker from a
-// squatting one.
 func (m *Manager) worker(ctx context.Context, pluginID, dir string, man manifest.Manifest) (*workerProc, error) {
 	m.mu.Lock()
 	proc := m.workers[pluginID]
+	m.mu.Unlock()
 	if proc != nil && proc.alive() {
-		proc.beginCall()
-		m.mu.Unlock()
+		proc.touch()
 		return proc, nil
 	}
-	m.mu.Unlock()
 
 	proc, err := m.spawn(ctx, pluginID)
 	if err != nil {
@@ -529,12 +501,12 @@ func (m *Manager) worker(ctx context.Context, pluginID, dir string, man manifest
 	if existing := m.workers[pluginID]; existing != nil && existing.alive() {
 		m.mu.Unlock()
 		proc.kill()
-		existing.beginCall()
+		existing.touch()
 		return existing, nil
 	}
 	m.workers[pluginID] = proc
-	proc.beginCall()
 	m.mu.Unlock()
+	proc.touch()
 	return proc, nil
 }
 
@@ -602,6 +574,7 @@ func (m *Manager) spawn(ctx context.Context, pluginID string) (*workerProc, erro
 		recv:     make(chan recvResult, 8),
 		exited:   make(chan struct{}),
 	}
+	proc.touch()
 	go proc.readLoop()
 	go proc.stderrLoop(stderr, slog.New(proc.redactor.Handler(m.logger.Handler())))
 	go func() {
@@ -635,6 +608,56 @@ func (m *Manager) dropWorker(pluginID string) {
 	if proc != nil {
 		proc.kill()
 	}
+}
+
+// idleReaper reaps workers that stopped being called. A worker process
+// that held a call peak keeps that heap resident while its plugin goes
+// unused, so idle workers are dropped and the next call respawns one.
+func (m *Manager) idleReaper() {
+	ticker := time.NewTicker(workerReapInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-m.stopCh:
+			return
+		case <-ticker.C:
+			m.reapIdleWorkers(time.Now())
+		}
+	}
+}
+
+func (m *Manager) reapIdleWorkers(now time.Time) {
+	if m.idleTimeout <= 0 {
+		return
+	}
+	m.mu.Lock()
+	ids := make([]string, 0, len(m.workers))
+	for id := range m.workers {
+		ids = append(ids, id)
+	}
+	m.mu.Unlock()
+	for _, id := range ids {
+		m.dropWorkerIfIdle(id, now)
+	}
+}
+
+func (m *Manager) dropWorkerIfIdle(pluginID string, now time.Time) {
+	m.mu.Lock()
+	proc := m.workers[pluginID]
+	if proc == nil || proc.busy.Load() > 0 {
+		m.mu.Unlock()
+		return
+	}
+	last := proc.lastUsed()
+	if now.Sub(last) < m.idleTimeout {
+		m.mu.Unlock()
+		return
+	}
+	delete(m.workers, pluginID)
+	m.mu.Unlock()
+
+	m.logger.Info("plugin worker reaped after idle timeout", "plugin", pluginID, "idle", now.Sub(last).Round(time.Second))
+	proc.kill()
 }
 
 // report records why a call was refused without counting it as a plugin
@@ -799,37 +822,11 @@ type workerProc struct {
 	ids     uint64
 	killed  bool
 	exitErr error
-	// calls counts invocations currently running on this worker and
-	// lastUsed stamps the last begin/end of one; both are guarded by mu and
-	// together tell the idle reaper what may be dropped.
-	calls    int
-	lastUsed time.Time
-}
 
-// beginCall marks a worker active. It is called under the manager mutex when
-// the worker is handed out, so the reaper (which also takes that mutex to
-// collect victims) cannot kill it in the hand-out window.
-func (p *workerProc) beginCall() {
-	p.mu.Lock()
-	p.calls++
-	p.lastUsed = time.Now()
-	p.mu.Unlock()
-}
-
-// endCall marks an invocation finished and restarts its idle clock.
-func (p *workerProc) endCall() {
-	p.mu.Lock()
-	if p.calls > 0 {
-		p.calls--
-	}
-	p.lastUsed = time.Now()
-	p.mu.Unlock()
-}
-
-func (p *workerProc) idleExpired(now time.Time, ttl time.Duration) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.calls == 0 && !p.lastUsed.IsZero() && now.Sub(p.lastUsed) > ttl
+	// lastUsedNano is the Unix-nano time of the last call (start or end);
+	// busy counts in-flight calls. The idle reaper reads both atomically.
+	lastUsedNano atomic.Int64
+	busy         atomic.Int32
 }
 
 func (p *workerProc) nextID() uint64 {
@@ -903,6 +900,14 @@ func (p *workerProc) alive() bool {
 	default:
 		return true
 	}
+}
+
+func (p *workerProc) touch() {
+	p.lastUsedNano.Store(time.Now().UnixNano())
+}
+
+func (p *workerProc) lastUsed() time.Time {
+	return time.Unix(0, p.lastUsedNano.Load())
 }
 
 // kill terminates the worker; it is safe to call more than once.

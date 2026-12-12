@@ -10,6 +10,7 @@ FROM ${BASE_IMAGE}
 WORKDIR /
 ARG TARGETPLATFORM
 COPY --chown=65532:65532 --link ${TARGETPLATFORM}/bangzi-probe /bangzi-probe
+COPY --chown=65532:65532 --link ${TARGETPLATFORM}/bangzi-worker /bangzi-worker
 # The agent writes plugins/ and results.jsonl under the data directory, so the
 # same ownership rule applies: without this the anonymous volume arrives
 # root-owned and a `docker run` of the probe fails on its first MkdirAll.

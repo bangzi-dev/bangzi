@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -39,13 +40,20 @@ type Config struct {
 	// nothing stops a process from holding more. The container's own memory limit
 	// is the hard ceiling.
 	MaxWorkerMemoryMB int
-	// WorkerIdleTTL is how long a spawned plugin worker may sit unused before
-	// the host reaps it; the next call respawns it. Zero selects the runtime
-	// default, a negative value disables reaping.
-	WorkerIdleTTL time.Duration
 	// WorkerBin overrides the executable used to spawn plugin workers.
-	// Empty means re-exec the current executable with `plugin-worker`.
+	// Empty means a sibling bangzi-worker binary next to the running
+	// executable when one is present (the shipped layout), otherwise the
+	// running executable re-execed with `plugin-worker`.
 	WorkerBin string
+	// MemoryLimitMB is the soft Go heap limit (GOMEMLIMIT) for the server
+	// and probe processes. It caps the heap high-water mark the runtime
+	// retains between GC cycles; 0 disables the soft limit. Plugin workers
+	// have their own budget (MaxWorkerMemoryMB) and are not governed by it.
+	MemoryLimitMB int
+	// WorkerIdleTimeout is how long an idle plugin worker process is kept
+	// before the runtime reaps it; the next call respawns it on demand.
+	// 0 keeps workers forever.
+	WorkerIdleTimeout time.Duration
 	// CookieSecure marks the session cookie Secure. Enable it when the host is
 	// served over HTTPS, which is the normal case behind a reverse proxy.
 	CookieSecure bool
@@ -68,7 +76,69 @@ func Defaults() Config {
 		LogLevel:          "info",
 		LogFormat:         "text",
 		MaxWorkerMemoryMB: 256,
+		MemoryLimitMB:     DefaultMemoryLimitMB,
+		WorkerIdleTimeout: DefaultWorkerIdleTimeout,
 		DevUser:           "admin",
+	}
+}
+
+const (
+	// DefaultMemoryLimitMB caps the host heap at a level single-administrator
+	// workloads never approach at idle (live heap is a few MiB); its job is to
+	// stop startup and burst transients from becoming the retained footprint.
+	DefaultMemoryLimitMB = 32
+	// DefaultWorkerIdleTimeout bounds how long a plugin worker that stopped
+	// being called stays resident.
+	DefaultWorkerIdleTimeout = 5 * time.Minute
+)
+
+// ParseMemoryLimitMB parses a BANGZI_MEMORY_LIMIT_MB value. Zero disables
+// the soft limit.
+func ParseMemoryLimitMB(raw string) (int, error) {
+	mb, err := strconv.Atoi(raw)
+	if err != nil || mb < 0 {
+		return 0, fmt.Errorf("BANGZI_MEMORY_LIMIT_MB must be a non-negative integer (0 disables the limit), got %q", raw)
+	}
+	return mb, nil
+}
+
+// ParseWorkerIdleTimeout parses a BANGZI_WORKER_IDLE_TIMEOUT duration.
+// A zero duration keeps workers forever.
+func ParseWorkerIdleTimeout(raw string) (time.Duration, error) {
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("BANGZI_WORKER_IDLE_TIMEOUT must be a duration such as 5m (0s keeps workers forever), got %q", raw)
+	}
+	return d, nil
+}
+
+// ApplyMemoryEnv reads BANGZI_MEMORY_LIMIT_MB and
+// BANGZI_WORKER_IDLE_TIMEOUT into the config. Load calls it for the server;
+// the probe builds its config from Defaults and calls it directly. Unset
+// variables leave the fields untouched.
+func (c *Config) ApplyMemoryEnv() error {
+	if raw := env("BANGZI_MEMORY_LIMIT_MB", ""); raw != "" {
+		mb, err := ParseMemoryLimitMB(raw)
+		if err != nil {
+			return err
+		}
+		c.MemoryLimitMB = mb
+	}
+	if raw := env("BANGZI_WORKER_IDLE_TIMEOUT", ""); raw != "" {
+		d, err := ParseWorkerIdleTimeout(raw)
+		if err != nil {
+			return err
+		}
+		c.WorkerIdleTimeout = d
+	}
+	return nil
+}
+
+// SetMemoryLimit applies MemoryLimitMB as the runtime soft heap limit.
+// A zero value leaves the Go default untouched.
+func (c Config) SetMemoryLimit() {
+	if c.MemoryLimitMB > 0 {
+		debug.SetMemoryLimit(int64(c.MemoryLimitMB) << 20)
 	}
 }
 
@@ -97,13 +167,8 @@ func Load() (Config, error) {
 		}
 		c.MaxWorkerMemoryMB = mb
 	}
-
-	if raw := env("BANGZI_WORKER_IDLE_TTL_SECONDS", ""); raw != "" {
-		seconds, err := strconv.Atoi(raw)
-		if err != nil {
-			return c, fmt.Errorf("BANGZI_WORKER_IDLE_TTL_SECONDS must be an integer, got %q", raw)
-		}
-		c.WorkerIdleTTL = time.Duration(seconds) * time.Second
+	if err := c.ApplyMemoryEnv(); err != nil {
+		return c, err
 	}
 
 	abs, err := filepath.Abs(c.DataDir)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -72,6 +73,11 @@ func Run(stdin io.Reader, stdout io.Writer) error {
 		if err := w.guard.exceeded(); err != nil {
 			return err
 		}
+		// Every call builds a fresh goja runtime, so the heap between calls
+		// is mostly transient. Calls are infrequent (check intervals, rare
+		// notifications), so hand that memory back to the OS now instead of
+		// letting an idle worker sit on its last call's peak.
+		debug.FreeOSMemory()
 	}
 }
 

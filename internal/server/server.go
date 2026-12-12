@@ -293,6 +293,7 @@ func (s *Server) routes() {
 	m.Handle("PATCH /api/v1/monitors/{id}/enabled", s.authenticated(s.handleSetMonitorEnabled))
 	m.Handle("DELETE /api/v1/monitors/{id}", s.authenticated(s.handleDeleteMonitor))
 	m.Handle("POST /api/v1/monitors/{id}/check", s.authenticated(s.handleTriggerCheck))
+	m.Handle("POST /api/v1/monitors/test", s.authenticated(s.handleTestMonitor))
 	m.Handle("GET /api/v1/monitors/{id}/results", s.authenticated(s.handleMonitorResults))
 	m.Handle("GET /api/v1/monitors/{id}/series", s.authenticated(s.handleMonitorSeries))
 	m.Handle("GET /api/v1/monitors/{id}/incidents", s.authenticated(s.handleMonitorIncidents))

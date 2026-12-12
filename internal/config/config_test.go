@@ -1,6 +1,7 @@
 package config
 
 import (
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -143,46 +144,119 @@ func TestDevAuthIsOffByDefault(t *testing.T) {
 	}
 }
 
-func TestLoadWorkerIdleTTL(t *testing.T) {
+func TestLoadMemorySettings(t *testing.T) {
 	clearDevAuth(t)
+	clearMemorySettings(t)
 
-	t.Run("unset keeps the runtime default marker", func(t *testing.T) {
-		t.Setenv("BANGZI_WORKER_IDLE_TTL_SECONDS", "")
-		c, err := Load()
-		if err != nil {
-			t.Fatalf("Load: %v", err)
-		}
-		if c.WorkerIdleTTL != 0 {
-			t.Fatalf("WorkerIdleTTL = %v, want 0 (runtime default)", c.WorkerIdleTTL)
-		}
-	})
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c.MemoryLimitMB != DefaultMemoryLimitMB {
+		t.Fatalf("MemoryLimitMB = %d, want the documented default %d", c.MemoryLimitMB, DefaultMemoryLimitMB)
+	}
+	if c.WorkerIdleTimeout != DefaultWorkerIdleTimeout {
+		t.Fatalf("WorkerIdleTimeout = %v, want the documented default %v", c.WorkerIdleTimeout, DefaultWorkerIdleTimeout)
+	}
 
-	t.Run("seconds", func(t *testing.T) {
-		t.Setenv("BANGZI_WORKER_IDLE_TTL_SECONDS", "90")
-		c, err := Load()
-		if err != nil {
-			t.Fatalf("Load: %v", err)
-		}
-		if c.WorkerIdleTTL != 90*time.Second {
-			t.Fatalf("WorkerIdleTTL = %v, want 90s", c.WorkerIdleTTL)
-		}
-	})
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "64")
+	t.Setenv("BANGZI_WORKER_IDLE_TIMEOUT", "90s")
+	c, err = Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c.MemoryLimitMB != 64 {
+		t.Fatalf("MemoryLimitMB = %d, want 64", c.MemoryLimitMB)
+	}
+	if c.WorkerIdleTimeout != 90*time.Second {
+		t.Fatalf("WorkerIdleTimeout = %v, want 90s", c.WorkerIdleTimeout)
+	}
 
-	t.Run("negative disables reaping", func(t *testing.T) {
-		t.Setenv("BANGZI_WORKER_IDLE_TTL_SECONDS", "-1")
-		c, err := Load()
-		if err != nil {
-			t.Fatalf("Load: %v", err)
-		}
-		if c.WorkerIdleTTL >= 0 {
-			t.Fatalf("WorkerIdleTTL = %v, want negative to disable", c.WorkerIdleTTL)
-		}
-	})
+	// Zero is meaningful for both settings: no soft limit, workers kept forever.
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "0")
+	t.Setenv("BANGZI_WORKER_IDLE_TIMEOUT", "0s")
+	c, err = Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c.MemoryLimitMB != 0 || c.WorkerIdleTimeout != 0 {
+		t.Fatalf("zero settings = %d / %v, want both zero", c.MemoryLimitMB, c.WorkerIdleTimeout)
+	}
+}
 
-	t.Run("garbage is refused", func(t *testing.T) {
-		t.Setenv("BANGZI_WORKER_IDLE_TTL_SECONDS", "soon")
-		if _, err := Load(); err == nil {
-			t.Fatal("Load accepted a non-integer idle TTL")
-		}
-	})
+func TestLoadRejectsInvalidMemorySettings(t *testing.T) {
+	clearDevAuth(t)
+	clearMemorySettings(t)
+
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "lots")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load accepted a non-numeric BANGZI_MEMORY_LIMIT_MB")
+	}
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "-1")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load accepted a negative BANGZI_MEMORY_LIMIT_MB")
+	}
+
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "32")
+	t.Setenv("BANGZI_WORKER_IDLE_TIMEOUT", "eventually")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load accepted an unparsable BANGZI_WORKER_IDLE_TIMEOUT")
+	}
+}
+
+// clearMemorySettings keeps values exported in the developer's shell from
+// deciding these tests.
+func clearMemorySettings(t *testing.T) {
+	t.Helper()
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "")
+	t.Setenv("BANGZI_WORKER_IDLE_TIMEOUT", "")
+}
+
+// The probe builds its Config from Defaults rather than Load, so it applies
+// the same two variables through ApplyMemoryEnv; pin that path here.
+func TestApplyMemoryEnv(t *testing.T) {
+	clearMemorySettings(t)
+
+	c := Defaults()
+	if err := c.ApplyMemoryEnv(); err != nil {
+		t.Fatalf("ApplyMemoryEnv: %v", err)
+	}
+	if c.MemoryLimitMB != DefaultMemoryLimitMB || c.WorkerIdleTimeout != DefaultWorkerIdleTimeout {
+		t.Fatalf("unset env changed defaults: %d / %v", c.MemoryLimitMB, c.WorkerIdleTimeout)
+	}
+
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "48")
+	t.Setenv("BANGZI_WORKER_IDLE_TIMEOUT", "2m")
+	if err := c.ApplyMemoryEnv(); err != nil {
+		t.Fatalf("ApplyMemoryEnv: %v", err)
+	}
+	if c.MemoryLimitMB != 48 || c.WorkerIdleTimeout != 2*time.Minute {
+		t.Fatalf("env not applied: %d / %v", c.MemoryLimitMB, c.WorkerIdleTimeout)
+	}
+
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "many")
+	if err := c.ApplyMemoryEnv(); err == nil {
+		t.Fatal("ApplyMemoryEnv accepted a non-numeric limit")
+	}
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "48")
+	t.Setenv("BANGZI_WORKER_IDLE_TIMEOUT", "later")
+	if err := c.ApplyMemoryEnv(); err == nil {
+		t.Fatal("ApplyMemoryEnv accepted an unparsable timeout")
+	}
+}
+
+func TestSetMemoryLimit(t *testing.T) {
+	previous := debug.SetMemoryLimit(-1)
+	t.Cleanup(func() { debug.SetMemoryLimit(previous) })
+
+	Config{MemoryLimitMB: 16}.SetMemoryLimit()
+	if got := debug.SetMemoryLimit(-1); got != 16<<20 {
+		t.Fatalf("after SetMemoryLimit(16 MiB) the limit is %d, want %d", got, int64(16<<20))
+	}
+
+	// Zero must leave the runtime default untouched, not install a zero limit.
+	Config{MemoryLimitMB: 0}.SetMemoryLimit()
+	if got := debug.SetMemoryLimit(-1); got != 16<<20 {
+		t.Fatalf("zero MemoryLimitMB changed the limit to %d", got)
+	}
 }

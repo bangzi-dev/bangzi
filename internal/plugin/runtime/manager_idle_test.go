@@ -3,183 +3,193 @@ package runtime
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"os/exec"
+	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/bangzi-dev/bangzi/internal/config"
+	"github.com/bangzi-dev/bangzi/internal/db"
 	"github.com/bangzi-dev/bangzi/internal/model"
+	"github.com/bangzi-dev/bangzi/internal/store"
 )
 
-// fakeWorkerProc is a workerProc whose process already exited, so kill()
-// returns immediately after closing its stdin.
-func fakeWorkerProc(t *testing.T) *workerProc {
-	t.Helper()
-	readEnd, writeEnd, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("pipe: %v", err)
-	}
-	t.Cleanup(func() { readEnd.Close() })
-	exited := make(chan struct{})
-	close(exited)
-	return &workerProc{
-		stdin:  writeEnd,
-		cmd:    &exec.Cmd{},
-		exited: exited,
-	}
-}
-
-func setLastUsed(p *workerProc, at time.Time) {
-	p.mu.Lock()
-	p.lastUsed = at
-	p.mu.Unlock()
-}
-
-func isKilled(p *workerProc) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.killed
-}
-
-// The reaper must drop workers nobody has called in longer than the TTL,
-// leave fresh ones alone, and never touch a worker mid-call — however long
-// ago it started.
-func TestReapIdleDropsExpiredWorkersOnly(t *testing.T) {
-	now := time.Now()
-	expired := fakeWorkerProc(t)
-	setLastUsed(expired, now.Add(-2*time.Hour))
-
-	busy := fakeWorkerProc(t)
-	busy.beginCall()
-	setLastUsed(busy, now.Add(-2*time.Hour))
-
-	fresh := fakeWorkerProc(t)
-	setLastUsed(fresh, now)
-
-	m := &Manager{
-		workers: map[string]*workerProc{
-			"expired": expired,
-			"busy":    busy,
-			"fresh":   fresh,
-		},
-		idleTTL: time.Hour,
-	}
-
-	m.reapIdle(now)
-	if _, ok := m.workers["expired"]; ok {
-		t.Fatal("expired worker is still registered")
-	}
-	if !isKilled(expired) {
-		t.Fatal("expired worker was removed but not killed")
-	}
-	if _, ok := m.workers["busy"]; !ok {
-		t.Fatal("a worker mid-call was reaped")
-	}
-	if _, ok := m.workers["fresh"]; !ok {
-		t.Fatal("a freshly used worker was reaped")
-	}
-
-	// Once the busy worker's call ends, its idle clock runs from then; back
-	// that stamp beyond the TTL and it becomes reapable too.
-	busy.endCall()
-	setLastUsed(busy, now.Add(-2*time.Hour))
-	m.reapIdle(now)
-	if _, ok := m.workers["busy"]; ok {
-		t.Fatal("worker idle past the TTL after its call ended was not reaped")
-	}
-	if !isKilled(busy) {
-		t.Fatal("ended worker was removed but not killed")
-	}
-}
-
-// A disabled TTL (zero after resolution) must never reap.
-func TestReapIdleDisabledNeverDrops(t *testing.T) {
-	now := time.Now()
-	proc := fakeWorkerProc(t)
-	setLastUsed(proc, now.Add(-24*time.Hour))
-	m := &Manager{
-		workers: map[string]*workerProc{"old": proc},
-		idleTTL: 0,
-	}
-	m.reapIdle(now)
-	if _, ok := m.workers["old"]; !ok {
-		t.Fatal("worker reaped with reaping disabled")
-	}
-}
-
-// End to end with a real worker process: after a call finishes, the worker
-// is registered and reapable once its idle clock passes the TTL — this only
-// works if endCall stamps lastUsed (a zero stamp would look forever busy to
-// the reaper) and reapIdle really kills the process. The next call must
-// transparently respawn.
-func TestReapIdleRealWorkerThenRespawn(t *testing.T) {
+// An idle worker is reaped once its last call is older than the configured
+// timeout, but never while a call is in flight.
+func TestManagerReapsIdleWorker(t *testing.T) {
 	f := newFixture(t)
-	f.install(t, "idle-check", model.PluginCheck, checkManifest("idle-check", 5000, `{"type": "object"}`),
-		`module.exports = { check: function () { return { ok: true }; } };`)
+	f.install(t, "idle-notifier", model.PluginNotifier, notifierManifest("idle-notifier", []string{"allowed.test"}, 5000), `
+module.exports = { notify: function () { return true; } };`)
 
-	ctx := context.Background()
-	if _, err := f.m.Check(ctx, "idle-check", "127.0.0.1:9", json.RawMessage(`{}`)); err != nil {
-		t.Fatalf("first Check: %v", err)
+	if err := f.m.Notify(context.Background(), "idle-notifier", testEvent(), json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("Notify: %v", err)
 	}
+
 	f.m.mu.Lock()
-	_, registered := f.m.workers["idle-check"]
+	proc := f.m.workers["idle-notifier"]
 	f.m.mu.Unlock()
-	if !registered {
-		t.Fatal("worker not registered after a successful call")
+	if proc == nil {
+		t.Fatal("Notify did not leave a live worker")
 	}
+	// Backdate the worker an hour; the fixture timeout is the 5m default.
+	proc.lastUsedNano.Store(time.Now().Add(-time.Hour).UnixNano())
 
-	f.m.reapIdle(time.Now().Add(2 * time.Hour))
+	proc.busy.Store(1)
+	f.m.reapIdleWorkers(time.Now())
 	f.m.mu.Lock()
-	_, registered = f.m.workers["idle-check"]
+	_, stillThere := f.m.workers["idle-notifier"]
 	f.m.mu.Unlock()
-	if registered {
-		t.Fatal("idle real worker was not reaped")
+	if !stillThere {
+		t.Fatal("reaper dropped a worker with a call in flight")
 	}
 
-	if _, err := f.m.Check(ctx, "idle-check", "127.0.0.1:9", json.RawMessage(`{}`)); err != nil {
-		t.Fatalf("Check after reap (respawn): %v", err)
+	proc.busy.Store(0)
+	f.m.reapIdleWorkers(time.Now())
+	f.m.mu.Lock()
+	_, stillThere = f.m.workers["idle-notifier"]
+	f.m.mu.Unlock()
+	if stillThere {
+		t.Fatal("reaper kept an expired idle worker")
+	}
+	if proc.alive() {
+		t.Fatal("reaped worker process is still alive")
 	}
 }
 
-// NewManager resolves cfg.WorkerIdleTTL: zero selects the default, a
-// negative value disables reaping, a positive value is kept verbatim.
-func TestManagerIdleTTLResolution(t *testing.T) {
-	cases := []struct {
-		name string
-		cfg  time.Duration
-		want time.Duration
-	}{
-		{"zero selects default", 0, defaultWorkerIdleTTL},
-		{"negative disables", -time.Second, -time.Second},
-		{"positive kept", 90 * time.Second, 90 * time.Second},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			cfg := config.Defaults()
-			cfg.DataDir = t.TempDir()
-			cfg.WorkerIdleTTL = tc.cfg
-			m, err := NewManager(cfg, nil, nil)
-			if err != nil {
-				t.Fatalf("NewManager: %v", err)
-			}
-			defer m.Close()
-			if m.idleTTL != tc.want {
-				t.Fatalf("idleTTL = %v, want %v", m.idleTTL, tc.want)
-			}
-		})
-	}
-}
-
-// Close is called by fixtures and by shutdown paths; closing twice must not
-// panic on closing the reaper's stop channel a second time.
-func TestManagerCloseTwice(t *testing.T) {
+func newFixtureWithWorkerIdleTimeout(t *testing.T, timeout time.Duration) *fixture {
+	t.Helper()
 	cfg := config.Defaults()
 	cfg.DataDir = t.TempDir()
-	m, err := NewManager(cfg, nil, nil)
+	cfg.WorkerBin = workerBin
+	cfg.MaxWorkerMemoryMB = 256
+	cfg.WorkerIdleTimeout = timeout
+	if err := cfg.EnsureDirs(); err != nil {
+		t.Fatalf("ensure dirs: %v", err)
+	}
+	handle, err := db.Open(context.Background(), cfg.DBPath())
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { handle.Close() })
+
+	st := store.New(handle)
+	logger := slog.New(slog.NewTextHandler(tLogWriter{t}, nil))
+	m, err := NewManager(cfg, st, logger)
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
-	m.Close()
-	m.Close()
+	t.Cleanup(m.Close)
+	return &fixture{m: m, st: st, cfg: cfg}
+}
+
+// A call resets the idle clock: a worker used again after backdating must
+// survive the reaper.
+func TestManagerKeepsRecentlyUsedWorker(t *testing.T) {
+	f := newFixture(t)
+	f.install(t, "recent-notifier", model.PluginNotifier, notifierManifest("recent-notifier", []string{"allowed.test"}, 5000), `
+module.exports = { notify: function () { return true; } };`)
+
+	ctx := context.Background()
+	if err := f.m.Notify(ctx, "recent-notifier", testEvent(), json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("Notify: %v", err)
+	}
+
+	// Just used: the reaper must leave it alone.
+	f.m.reapIdleWorkers(time.Now())
+	f.m.mu.Lock()
+	_, there := f.m.workers["recent-notifier"]
+	f.m.mu.Unlock()
+	if !there {
+		t.Fatal("reaper dropped a just-used worker")
+	}
+
+	// Backdate it, then use it again: the new call touches it.
+	f.m.mu.Lock()
+	proc := f.m.workers["recent-notifier"]
+	f.m.mu.Unlock()
+	proc.lastUsedNano.Store(time.Now().Add(-time.Hour).UnixNano())
+	if err := f.m.Notify(ctx, "recent-notifier", testEvent(), json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("second Notify: %v", err)
+	}
+	f.m.reapIdleWorkers(time.Now())
+	f.m.mu.Lock()
+	_, there = f.m.workers["recent-notifier"]
+	f.m.mu.Unlock()
+	if !there || !proc.alive() {
+		t.Fatal("reaper dropped a worker renewed by a new call")
+	}
+}
+
+// A zero idle timeout disables reaping entirely, however old the worker is.
+func TestManagerNeverReapsWithZeroIdleTimeout(t *testing.T) {
+	f := newFixtureWithWorkerIdleTimeout(t, 0)
+	f.install(t, "forever-notifier", model.PluginNotifier, notifierManifest("forever-notifier", []string{"allowed.test"}, 5000), `
+module.exports = { notify: function () { return true; } };`)
+
+	if err := f.m.Notify(context.Background(), "forever-notifier", testEvent(), json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("Notify: %v", err)
+	}
+	f.m.mu.Lock()
+	proc := f.m.workers["forever-notifier"]
+	f.m.mu.Unlock()
+	proc.lastUsedNano.Store(time.Now().Add(-24 * time.Hour).UnixNano())
+
+	f.m.reapIdleWorkers(time.Now())
+	f.m.mu.Lock()
+	_, there := f.m.workers["forever-notifier"]
+	f.m.mu.Unlock()
+	if !there || !proc.alive() {
+		t.Fatal("worker reaped despite a zero idle timeout")
+	}
+}
+
+// Close stops the reaper goroutine and is safe to call more than once
+// (the test fixture's cleanup calls it again).
+func TestManagerCloseStopsReaperAndIsIdempotent(t *testing.T) {
+	f := newFixture(t)
+	f.install(t, "closer-notifier", model.PluginNotifier, notifierManifest("closer-notifier", []string{"allowed.test"}, 5000), `
+module.exports = { notify: function () { return true; } };`)
+
+	if err := f.m.Notify(context.Background(), "closer-notifier", testEvent(), json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("Notify: %v", err)
+	}
+	f.m.mu.Lock()
+	proc := f.m.workers["closer-notifier"]
+	f.m.mu.Unlock()
+
+	f.m.Close()
+	if proc.alive() {
+		t.Fatal("worker still alive after Close")
+	}
+	f.m.Close() // a second Close must not panic on the closed stop channel
+}
+
+// Reaping is invisible to callers: the next call after a reap respawns the
+// worker and succeeds. Uses the real reap path with a backdated clock
+// rather than the janitor's ticker.
+func TestManagerRespawnsWorkerAfterReap(t *testing.T) {
+	f := newFixture(t)
+	f.install(t, "respawn-notifier", model.PluginNotifier, notifierManifest("respawn-notifier", []string{"allowed.test"}, 5000), `
+module.exports = { notify: function () { return true; } };`)
+
+	ctx := context.Background()
+	if err := f.m.Notify(ctx, "respawn-notifier", testEvent(), json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("first Notify: %v", err)
+	}
+	f.m.reapIdleWorkers(time.Now().Add(2 * time.Hour))
+	f.m.mu.Lock()
+	_, registered := f.m.workers["respawn-notifier"]
+	f.m.mu.Unlock()
+	if registered {
+		t.Fatal("worker still registered after the reap")
+	}
+
+	if err := f.m.Notify(ctx, "respawn-notifier", testEvent(), json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("Notify after reap (respawn): %v", err)
+	}
+	f.m.mu.Lock()
+	_, registered = f.m.workers["respawn-notifier"]
+	f.m.mu.Unlock()
+	if !registered {
+		t.Fatal("no worker registered after the respawned call")
+	}
 }

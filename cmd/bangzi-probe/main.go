@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/bangzi-dev/bangzi/internal/checker"
 	"github.com/bangzi-dev/bangzi/internal/config"
@@ -130,19 +129,21 @@ func run(args []string) error {
 	}
 	cfg := config.Defaults()
 	cfg.DataDir = absolute
-	// The probe honors the same worker knobs as the server: on a small
-	// machine the per-worker heap budget and the idle-worker lifetime are
-	// the difference between fitting and swapping.
+	// The probe honours the same process-level memory settings as the server.
+	// ApplyMemoryEnv covers the heap soft limit and the worker idle timeout;
+	// the per-worker heap budget keeps its own knob, which the server reads
+	// in Load and the probe reads here since it builds from Defaults.
 	cfg.MaxWorkerMemoryMB = envPositiveInt("BANGZI_WORKER_MEMORY_MB", cfg.MaxWorkerMemoryMB)
-	cfg.WorkerIdleTTL = time.Duration(envInt("BANGZI_WORKER_IDLE_TTL_SECONDS", 0)) * time.Second
+	if err := cfg.ApplyMemoryEnv(); err != nil {
+		return err
+	}
+	cfg.SetMemoryLimit()
 	if err := cfg.EnsureDirs(); err != nil {
 		return err
 	}
-	self, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("resolve worker binary: %w", err)
-	}
-	cfg.WorkerBin = self
+	// No WorkerBin here: the runtime prefers a sibling bangzi-worker next
+	// to this executable and falls back to this binary's plugin-worker
+	// subcommand, mirroring the server.
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -189,20 +190,6 @@ func run(args []string) error {
 func envPositiveInt(name string, fallback int) int {
 	value, err := strconv.Atoi(os.Getenv(name))
 	if err != nil || value <= 0 {
-		return fallback
-	}
-	return value
-}
-
-// envInt reads an integer environment variable of any sign (the idle TTL
-// uses -1 to disable reaping), falling back when unset or unusable.
-func envInt(name string, fallback int) int {
-	raw := os.Getenv(name)
-	if raw == "" {
-		return fallback
-	}
-	value, err := strconv.Atoi(raw)
-	if err != nil {
 		return fallback
 	}
 	return value

@@ -30,6 +30,31 @@ func TestOpenAppliesMigrations(t *testing.T) {
 	}
 }
 
+func TestOpenAppliesMemoryPragmas(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	handle, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer handle.Close()
+
+	var cacheSize int64
+	if err := handle.QueryRow(`PRAGMA cache_size`).Scan(&cacheSize); err != nil {
+		t.Fatalf("PRAGMA cache_size: %v", err)
+	}
+	if cacheSize != -256 {
+		t.Fatalf("cache_size = %d, want -256 (256 KiB) per connection", cacheSize)
+	}
+
+	var mmapSize int64
+	if err := handle.QueryRow(`PRAGMA mmap_size`).Scan(&mmapSize); err != nil {
+		t.Fatalf("PRAGMA mmap_size: %v", err)
+	}
+	if mmapSize != 0 {
+		t.Fatalf("mmap_size = %d, want 0 (memory-mapping disabled)", mmapSize)
+	}
+}
+
 func TestOpenIsIdempotent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "test.db")
 	ctx := context.Background()
