@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,58 @@ func (c *countingSource) UptimeSummary(context.Context, time.Time, time.Time) ([
 func (c *countingSource) CountOpenIncidents(context.Context) (int64, error) {
 	c.calls++
 	return c.incidents, nil
+}
+
+// The scrape also exposes the process's own runtime heap, so an operator
+// can tell live heap apart from memory the runtime is merely retaining.
+func TestRenderExposesRuntimeMemorySeries(t *testing.T) {
+	body, err := Render(context.Background(), &countingSource{}, time.Now())
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	out := string(body)
+
+	values := make(map[string]float64)
+	for _, line := range strings.Split(out, "\n") {
+		name, value, ok := strings.Cut(line, " ")
+		if !ok || strings.HasPrefix(name, "#") {
+			continue
+		}
+		if v, err := strconv.ParseFloat(value, 64); err == nil {
+			values[name] = v
+		}
+	}
+
+	alloc, ok := values["bangzi_go_heap_alloc_bytes"]
+	if !ok {
+		t.Fatal("bangzi_go_heap_alloc_bytes is missing")
+	}
+	if alloc <= 0 {
+		t.Fatalf("bangzi_go_heap_alloc_bytes = %v, want a positive live-heap reading", alloc)
+	}
+	sys, ok := values["bangzi_go_heap_sys_bytes"]
+	if !ok {
+		t.Fatal("bangzi_go_heap_sys_bytes is missing")
+	}
+	if sys < alloc {
+		t.Fatalf("bangzi_go_heap_sys_bytes = %v < alloc %v", sys, alloc)
+	}
+	idle, ok := values["bangzi_go_heap_idle_bytes"]
+	if !ok {
+		t.Fatal("bangzi_go_heap_idle_bytes is missing")
+	}
+	if idle < 0 || idle > sys {
+		t.Fatalf("bangzi_go_heap_idle_bytes = %v, want within [0, sys=%v]", idle, sys)
+	}
+	for _, want := range []string{
+		"# TYPE bangzi_go_heap_alloc_bytes gauge",
+		"# TYPE bangzi_go_heap_sys_bytes gauge",
+		"# TYPE bangzi_go_heap_idle_bytes gauge",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
 }
 
 func TestRenderExposesTheDocumentedSeries(t *testing.T) {

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -209,4 +210,53 @@ func clearMemorySettings(t *testing.T) {
 	t.Helper()
 	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "")
 	t.Setenv("BANGZI_WORKER_IDLE_TIMEOUT", "")
+}
+
+// The probe builds its Config from Defaults rather than Load, so it applies
+// the same two variables through ApplyMemoryEnv; pin that path here.
+func TestApplyMemoryEnv(t *testing.T) {
+	clearMemorySettings(t)
+
+	c := Defaults()
+	if err := c.ApplyMemoryEnv(); err != nil {
+		t.Fatalf("ApplyMemoryEnv: %v", err)
+	}
+	if c.MemoryLimitMB != DefaultMemoryLimitMB || c.WorkerIdleTimeout != DefaultWorkerIdleTimeout {
+		t.Fatalf("unset env changed defaults: %d / %v", c.MemoryLimitMB, c.WorkerIdleTimeout)
+	}
+
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "48")
+	t.Setenv("BANGZI_WORKER_IDLE_TIMEOUT", "2m")
+	if err := c.ApplyMemoryEnv(); err != nil {
+		t.Fatalf("ApplyMemoryEnv: %v", err)
+	}
+	if c.MemoryLimitMB != 48 || c.WorkerIdleTimeout != 2*time.Minute {
+		t.Fatalf("env not applied: %d / %v", c.MemoryLimitMB, c.WorkerIdleTimeout)
+	}
+
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "many")
+	if err := c.ApplyMemoryEnv(); err == nil {
+		t.Fatal("ApplyMemoryEnv accepted a non-numeric limit")
+	}
+	t.Setenv("BANGZI_MEMORY_LIMIT_MB", "48")
+	t.Setenv("BANGZI_WORKER_IDLE_TIMEOUT", "later")
+	if err := c.ApplyMemoryEnv(); err == nil {
+		t.Fatal("ApplyMemoryEnv accepted an unparsable timeout")
+	}
+}
+
+func TestSetMemoryLimit(t *testing.T) {
+	previous := debug.SetMemoryLimit(-1)
+	t.Cleanup(func() { debug.SetMemoryLimit(previous) })
+
+	Config{MemoryLimitMB: 16}.SetMemoryLimit()
+	if got := debug.SetMemoryLimit(-1); got != 16<<20 {
+		t.Fatalf("after SetMemoryLimit(16 MiB) the limit is %d, want %d", got, int64(16<<20))
+	}
+
+	// Zero must leave the runtime default untouched, not install a zero limit.
+	Config{MemoryLimitMB: 0}.SetMemoryLimit()
+	if got := debug.SetMemoryLimit(-1); got != 16<<20 {
+		t.Fatalf("zero MemoryLimitMB changed the limit to %d", got)
+	}
 }

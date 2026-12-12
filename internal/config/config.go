@@ -110,6 +110,28 @@ func ParseWorkerIdleTimeout(raw string) (time.Duration, error) {
 	return d, nil
 }
 
+// ApplyMemoryEnv reads BANGZI_MEMORY_LIMIT_MB and
+// BANGZI_WORKER_IDLE_TIMEOUT into the config. Load calls it for the server;
+// the probe builds its config from Defaults and calls it directly. Unset
+// variables leave the fields untouched.
+func (c *Config) ApplyMemoryEnv() error {
+	if raw := env("BANGZI_MEMORY_LIMIT_MB", ""); raw != "" {
+		mb, err := ParseMemoryLimitMB(raw)
+		if err != nil {
+			return err
+		}
+		c.MemoryLimitMB = mb
+	}
+	if raw := env("BANGZI_WORKER_IDLE_TIMEOUT", ""); raw != "" {
+		d, err := ParseWorkerIdleTimeout(raw)
+		if err != nil {
+			return err
+		}
+		c.WorkerIdleTimeout = d
+	}
+	return nil
+}
+
 // SetMemoryLimit applies MemoryLimitMB as the runtime soft heap limit.
 // A zero value leaves the Go default untouched.
 func (c Config) SetMemoryLimit() {
@@ -143,19 +165,8 @@ func Load() (Config, error) {
 		}
 		c.MaxWorkerMemoryMB = mb
 	}
-	if raw := env("BANGZI_MEMORY_LIMIT_MB", ""); raw != "" {
-		mb, err := ParseMemoryLimitMB(raw)
-		if err != nil {
-			return c, err
-		}
-		c.MemoryLimitMB = mb
-	}
-	if raw := env("BANGZI_WORKER_IDLE_TIMEOUT", ""); raw != "" {
-		d, err := ParseWorkerIdleTimeout(raw)
-		if err != nil {
-			return c, err
-		}
-		c.WorkerIdleTimeout = d
+	if err := c.ApplyMemoryEnv(); err != nil {
+		return c, err
 	}
 
 	abs, err := filepath.Abs(c.DataDir)
