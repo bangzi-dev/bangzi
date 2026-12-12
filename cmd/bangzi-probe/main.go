@@ -79,8 +79,9 @@ Usage:
   bangzi-probe version
 
 Options:
-  --server URL      base URL of the Bangzi server
+  --server URL      base URL of the Bangzi server (or $BANGZI_PROBE_SERVER)
   --token TOKEN     one-time registration token from the web UI
+                    (or $BANGZI_PROBE_TOKEN)
   --name NAME       display name, used when the registration has none
   --location TEXT   location label shown next to results, e.g. "Shanghai"
   --data-dir DIR    local state directory (default ./probe-data, or
@@ -116,9 +117,14 @@ func run(args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if *server == "" || *token == "" {
+	// Flags win, but a service manager (systemd EnvironmentFile, Compose
+	// env_file) can supply the pair through the environment instead —
+	// notably keeping the token out of the process argument list.
+	serverURL := flagOrEnv(*server, "BANGZI_PROBE_SERVER")
+	probeToken := flagOrEnv(*token, "BANGZI_PROBE_TOKEN")
+	if serverURL == "" || probeToken == "" {
 		usage()
-		return fmt.Errorf("--server and --token are required")
+		return fmt.Errorf("--server and --token are required (flags or BANGZI_PROBE_SERVER/BANGZI_PROBE_TOKEN)")
 	}
 
 	logger := logx.New(*logLevel, "text")
@@ -165,8 +171,8 @@ func run(args []string) error {
 	defer manager.Close()
 
 	agent, err := probe.NewAgent(probe.AgentOptions{
-		ServerURL:           *server,
-		Token:               *token,
+		ServerURL:           serverURL,
+		Token:               probeToken,
 		Name:                *name,
 		Location:            *location,
 		Version:             version,
@@ -181,8 +187,17 @@ func run(args []string) error {
 		return err
 	}
 
-	logger.Info("probe starting", "server", *server, "dataDir", cfg.DataDir, "version", version)
+	logger.Info("probe starting", "server", serverURL, "dataDir", cfg.DataDir, "version", version)
 	return agent.Run(ctx)
+}
+
+// flagOrEnv returns the flag value when set, else the named environment
+// variable (possibly empty).
+func flagOrEnv(flagValue, envName string) string {
+	if flagValue != "" {
+		return flagValue
+	}
+	return os.Getenv(envName)
 }
 
 // resolveDataDir picks the probe's state directory: an explicit --data-dir
