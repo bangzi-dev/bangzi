@@ -122,11 +122,9 @@ func run(args []string) error {
 	if err := cfg.EnsureDirs(); err != nil {
 		return err
 	}
-	self, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("resolve worker binary: %w", err)
-	}
-	cfg.WorkerBin = self
+	// No WorkerBin here: the runtime prefers a sibling bangzi-worker next
+	// to this executable and falls back to this binary's plugin-worker
+	// subcommand, mirroring the server.
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

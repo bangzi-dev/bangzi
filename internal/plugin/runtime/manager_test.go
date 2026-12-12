@@ -35,7 +35,8 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	workerBin = filepath.Join(dir, "bangzi-worker")
-	build := exec.Command("go", "build", "-o", workerBin, "./testdata/worker")
+	// The tests drive the real dedicated worker binary, not a test double.
+	build := exec.Command("go", "build", "-o", workerBin, "../../../cmd/bangzi-worker")
 	if out, err := build.CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "build worker: %v\n%s", err, out)
 		os.RemoveAll(dir)

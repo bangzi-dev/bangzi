@@ -48,7 +48,7 @@ export ADDR API DATA BIN PID LOG COOKIE ADMIN_USER ADMIN_PASS URL URLS DEV_PASSW
 # both conveniences.
 DEV_ENV := BANGZI_DEV_PASSWORD=$(DEV_PASSWORD) BANGZI_DEV_AUTOLOGIN=$(DEV_AUTOLOGIN)
 
-.PHONY: help web embed build probe check ci image run run-bg stop stop-all market-index market-failures sqlc audit
+.PHONY: help web embed build probe worker check ci image run run-bg stop stop-all market-index market-failures sqlc audit
 
 help: ## List the available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9_-]+:.*## / {printf "  %-17s %s\n", $$1, $$2}' Makefile
@@ -74,6 +74,9 @@ build: embed ## Build the single-binary server
 
 probe: embed ## Build the probe binary, which the probe image copies in
 	$(GO_BUILD_ENV) go build -o bangzi-probe ./cmd/bangzi-probe
+
+worker: ## Build the dedicated plugin worker binary shipped next to the server and probe
+	$(GO_BUILD_ENV) go build -o bangzi-worker ./cmd/bangzi-worker
 
 # Same two scanners CI runs in the Vulnerabilities job, so a dependency bump can
 # be checked before it becomes a red pull request. govulncheck is installed on
@@ -112,10 +115,11 @@ endif
 
 image: ## Build both container images and run the healthcheck against the server
 	@command -v docker >/dev/null 2>&1 || { echo "docker is not installed; make ci IMAGE=0 skips this"; exit 1; }
-	$(MAKE) --no-print-directory build probe GO_BUILD_ENV="$(IMAGE_GOENV)"
+	$(MAKE) --no-print-directory build probe worker GO_BUILD_ENV="$(IMAGE_GOENV)"
 	@rm -rf $(IMAGE_CTX) && mkdir -p $(IMAGE_CTX)/$(PLATFORM) $(IMAGE_CTX)/docker
 	@cp $(BIN) $(IMAGE_CTX)/$(PLATFORM)/bangzi
 	@cp bangzi-probe $(IMAGE_CTX)/$(PLATFORM)/bangzi-probe
+	@cp bangzi-worker $(IMAGE_CTX)/$(PLATFORM)/bangzi-worker
 	@cp -R docker/data $(IMAGE_CTX)/docker/
 	docker build --platform=$(PLATFORM) $(BASE_ARG) -f Dockerfile -t bangzi:ci $(IMAGE_CTX)
 	docker build --platform=$(PLATFORM) $(BASE_ARG) -f Dockerfile.probe -t bangzi-probe:ci $(IMAGE_CTX)

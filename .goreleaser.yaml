@@ -39,9 +39,22 @@ builds:
       - goos: windows
         goarch: arm64
 
+  - id: bangzi-worker
+    main: ./cmd/bangzi-worker
+    binary: bangzi-worker
+    env:
+      - CGO_ENABLED=0
+    ldflags:
+      - -s -w
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    ignore:
+      - goos: windows
+        goarch: arm64
+
 archives:
   - id: bangzi
-    ids: [bangzi]
+    ids: [bangzi, bangzi-worker]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     format_overrides:
@@ -52,7 +65,7 @@ archives:
       - README.md
 
   - id: bangzi-probe
-    ids: [bangzi-probe]
+    ids: [bangzi-probe, bangzi-worker]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}-probe_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     format_overrides:
@@ -100,7 +113,7 @@ retry:
 # it runs; a missing login shows up as a push error on the second name.
 dockers_v2:
   - id: bangzi
-    ids: [bangzi]
+    ids: [bangzi, bangzi-worker]
     images:
       - ghcr.io/bangzi-dev/bangzi
       # Empty names are ignored, which is how a fork without DOCKERHUB_TOKEN
@@ -132,7 +145,7 @@ dockers_v2:
       "org.opencontainers.image.licenses": "Apache-2.0"
 
   - id: bangzi-probe
-    ids: [bangzi-probe]
+    ids: [bangzi-probe, bangzi-worker]
     dockerfile: Dockerfile.probe
     images:
       - ghcr.io/bangzi-dev/bangzi-probe
