@@ -59,7 +59,16 @@ const (
 	pageCacheEntries = 64
 	// pageCSP keeps a page to its own assets. Nothing on a status page needs to
 	// run code, so scripts stay blocked unless analytics asks for them.
-	pageCSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; form-action 'none'; base-uri 'none'"
+	// form-action allows 'self' for exactly one form, the language switcher,
+	// which submits a GET to this page; operator Markdown is rendered with
+	// raw HTML escaped, so page content cannot inject a form of its own.
+	pageCSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; form-action 'self'; base-uri 'none'"
+	// languageCookie remembers a visitor's explicit language choice across
+	// visits, so the switcher does not have to be used again every time.
+	languageCookie = "bangzi_status_lang"
+	// languageCookieMaxAge keeps the choice for a year. It is a preference,
+	// not a session, so there is nothing to rotate or revoke.
+	languageCookieMaxAge = 365 * 24 * time.Hour
 )
 
 // analyticsCSP returns the policy additions a configured provider needs.
@@ -205,11 +214,13 @@ func (r *Renderer) handlePage(w http.ResponseWriter, req *http.Request) {
 	}
 	now := time.Now().UTC()
 	cursor := historyCursor(req, now)
-	key := strconv.FormatInt(page.ID, 10) + "|" + cursor.Format(time.RFC3339Nano)
+	language := effectiveLanguage(page.Language, req)
+	explicit, _ := explicitLanguage(req)
+	key := strconv.FormatInt(page.ID, 10) + "|" + cursor.Format(time.RFC3339Nano) + "|" + string(language)
 
 	entry, cached := r.cache.get(key, now)
 	if !cached {
-		data, err := r.build(req.Context(), page, now, cursor, req.Header.Get("Accept-Language"))
+		data, err := r.build(req.Context(), page, now, cursor, language, req.URL.Query().Get("before"), string(explicit))
 		if err != nil {
 			r.fail(w, req, err)
 			return
@@ -226,6 +237,10 @@ func (r *Renderer) handlePage(w http.ResponseWriter, req *http.Request) {
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
+	// The rendered language depends on two request inputs, so a downstream
+	// cache must key on them rather than serve one visitor's language to all.
+	w.Header().Set("Vary", "Accept-Language, Cookie")
+	rememberLanguage(w, req)
 	w.Header().Set("ETag", entry.etag)
 	w.Header().Set("Content-Security-Policy", pageCSP)
 	if extra := analyticsCSP(page); extra != "" {
@@ -249,7 +264,8 @@ func (r *Renderer) handleData(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
-	data, err := r.build(req.Context(), page, now, historyCursor(req, now), req.Header.Get("Accept-Language"))
+	explicit, _ := explicitLanguage(req)
+	data, err := r.build(req.Context(), page, now, historyCursor(req, now), effectiveLanguage(page.Language, req), req.URL.Query().Get("before"), string(explicit))
 	if err != nil {
 		r.fail(w, req, err)
 		return
@@ -385,6 +401,64 @@ func (r *Renderer) writeBadge(w http.ResponseWriter, label string, ratio float64
 	if _, err := w.Write(UptimeBadge(label, ratio, known)); err != nil {
 		r.logger.Error("write badge", "error", err)
 	}
+}
+
+// effectiveLanguage resolves the language one request renders in: an
+// explicit choice (?lang=, then the remembered cookie) wins over the page's
+// own setting, which in turn wins over negotiation.
+func effectiveLanguage(setting string, req *http.Request) Language {
+	requested := req.URL.Query().Get("lang")
+	if requested == "" {
+		if cookie, err := req.Cookie(languageCookie); err == nil {
+			requested = cookie.Value
+		}
+	}
+	return resolveLanguageForRequest(setting, requested, req.Header.Get("Accept-Language"))
+}
+
+// explicitLanguage reads and validates the visitor's explicit ?lang= choice.
+func explicitLanguage(req *http.Request) (Language, bool) {
+	choice, err := ParseLanguage(req.URL.Query().Get("lang"))
+	if err != nil || choice == LanguageAuto {
+		return "", false
+	}
+	return choice, true
+}
+
+// rememberLanguage stores an explicit ?lang= choice so later visits without
+// the parameter keep it. Cookie-sourced choices are not rewritten: the
+// cookie already carries them, and refreshing its age on every page view
+// would keep a choice alive that the visitor may have long abandoned.
+func rememberLanguage(w http.ResponseWriter, req *http.Request) {
+	choice, ok := explicitLanguage(req)
+	if !ok {
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     languageCookie,
+		Value:    string(choice),
+		Path:     "/",
+		MaxAge:   int(languageCookieMaxAge / time.Second),
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// languageOptions lists every language the switcher offers, marking the one
+// this response renders in.
+func languageOptions(current Language) []LanguageOption {
+	options := make([]LanguageOption, 0, len(Languages())-1)
+	for _, language := range Languages() {
+		if language == LanguageAuto {
+			continue
+		}
+		options = append(options, LanguageOption{
+			Code:    string(language),
+			Name:    languageNames[language],
+			Current: language == current,
+		})
+	}
+	return options
 }
 
 // historyCursor reads where in the incident history a request wants to start.
@@ -561,7 +635,7 @@ func isNotFound(err error) bool { return errors.Is(err, store.ErrNotFound) }
 
 // build assembles everything one page shows, in a fixed number of queries
 // however many monitors the page carries.
-func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before time.Time, acceptLanguage string) (pageData, error) {
+func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before time.Time, language Language, beforeParam, langParam string) (pageData, error) {
 	cfg, err := settings.Load(ctx, r.store)
 	if err != nil {
 		return pageData{}, err
@@ -673,9 +747,10 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 	}
 
 	snippet, _ := analytics(page)
-	language := resolveLanguage(page.Language, acceptLanguage)
 	data := pageData{
 		Lang:              string(language),
+		Languages:         languageOptions(language),
+		Before:            beforeParam,
 		translations:      translations{language: language},
 		Title:             page.Title,
 		Analytics:         snippet,
@@ -810,6 +885,11 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 	}
 	data.History = history
 	data.OlderURL = older
+	// A history link keeps an explicit ?lang= choice; a cookie-sourced one
+	// needs no help, because the cookie rides along on its own.
+	if data.OlderURL != "" && langParam != "" {
+		data.OlderURL += "&lang=" + langParam
+	}
 
 	incidents, err := r.store.ListIncidentsForMonitors(ctx, ids, now.AddDate(0, 0, -openIncidentWindowDays), now, 20)
 	if err != nil {

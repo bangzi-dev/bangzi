@@ -49,6 +49,33 @@ func ParseLanguage(value string) (Language, error) {
 	return "", fmt.Errorf("language %q must be auto, en, zh, zh-TW, ja, pt-BR, de, fr, es, ko or ru", value)
 }
 
+// languageNames is how each language names itself, for the visitor-facing
+// switcher. It mirrors the console's language list (web/src/lib/i18n.ts);
+// a JS-free page cannot share that dictionary, so the names are copied here.
+var languageNames = map[Language]string{
+	LanguageEN:   "English",
+	LanguageZH:   "简体中文",
+	LanguageZHTW: "繁體中文（台灣）",
+	LanguageJA:   "日本語",
+	LanguagePTBR: "Português (Brasil)",
+	LanguageDE:   "Deutsch",
+	LanguageFR:   "Français",
+	LanguageES:   "Español",
+	LanguageKO:   "한국어",
+	LanguageRU:   "Русский",
+}
+
+// resolveLanguageForRequest decides what one request renders in. An explicit
+// visitor choice (?lang= or the remembered cookie) wins over the page's own
+// setting, so a visitor can always leave the language an operator pinned;
+// anything unreadable falls back to the setting-based resolution.
+func resolveLanguageForRequest(setting, requested, acceptLanguage string) Language {
+	if language, err := ParseLanguage(requested); err == nil && language != LanguageAuto {
+		return language
+	}
+	return resolveLanguage(setting, acceptLanguage)
+}
+
 // resolveLanguage decides what a page renders in: the page's own setting wins,
 // and "auto" follows the visitor's Accept-Language header.
 func resolveLanguage(setting string, acceptLanguage string) Language {
@@ -165,6 +192,8 @@ var catalog = map[Language]messages{
 		"statusPending":     "pending",
 		"statusMaintenance": "maintenance",
 		"statusPaused":      "paused",
+		"language":          "Language",
+		"switchLanguage":    "Switch",
 	},
 	LanguageZH: {
 		"bannerDown":        "部分系统不可用",
@@ -195,6 +224,8 @@ var catalog = map[Language]messages{
 		"statusPending":     "待定",
 		"statusMaintenance": "维护中",
 		"statusPaused":      "已暂停",
+		"language":          "语言",
+		"switchLanguage":    "切换",
 	},
 	LanguageZHTW: {
 		"bannerDown":        "部分系統不可用",
@@ -225,6 +256,8 @@ var catalog = map[Language]messages{
 		"statusPending":     "待偵測",
 		"statusMaintenance": "維護中",
 		"statusPaused":      "已暫停",
+		"language":          "語言",
+		"switchLanguage":    "切換",
 	},
 	LanguageJA: {
 		"bannerDown":        "一部のシステムがダウンしています",
@@ -255,6 +288,8 @@ var catalog = map[Language]messages{
 		"statusPending":     "確認中",
 		"statusMaintenance": "メンテナンス中",
 		"statusPaused":      "一時停止中",
+		"language":          "言語",
+		"switchLanguage":    "切り替え",
 	},
 	LanguagePTBR: {
 		"bannerDown":        "Alguns sistemas estão inativos",
@@ -285,6 +320,8 @@ var catalog = map[Language]messages{
 		"statusPending":     "pendente",
 		"statusMaintenance": "em manutenção",
 		"statusPaused":      "pausado",
+		"language":          "Idioma",
+		"switchLanguage":    "Trocar",
 	},
 	LanguageDE: {
 		"bannerDown":        "Einige Systeme sind inaktiv",
@@ -315,6 +352,8 @@ var catalog = map[Language]messages{
 		"statusPending":     "ausstehend",
 		"statusMaintenance": "in Wartung",
 		"statusPaused":      "pausiert",
+		"language":          "Sprache",
+		"switchLanguage":    "Wechseln",
 	},
 	LanguageFR: {
 		"bannerDown":        "Certains systèmes sont inactifs",
@@ -345,6 +384,8 @@ var catalog = map[Language]messages{
 		"statusPending":     "en attente",
 		"statusMaintenance": "en maintenance",
 		"statusPaused":      "en pause",
+		"language":          "Langue",
+		"switchLanguage":    "Changer",
 	},
 	LanguageES: {
 		"bannerDown":        "Algunos sistemas están inactivos",
@@ -375,6 +416,8 @@ var catalog = map[Language]messages{
 		"statusPending":     "pendiente",
 		"statusMaintenance": "en mantenimiento",
 		"statusPaused":      "en pausa",
+		"language":          "Idioma",
+		"switchLanguage":    "Cambiar",
 	},
 	LanguageKO: {
 		"bannerDown":        "일부 시스템에 장애가 있어요",
@@ -405,6 +448,8 @@ var catalog = map[Language]messages{
 		"statusPending":     "대기 중",
 		"statusMaintenance": "유지 관리 중",
 		"statusPaused":      "일시 중지됨",
+		"language":          "언어",
+		"switchLanguage":    "전환",
 	},
 	LanguageRU: {
 		"bannerDown":        "Некоторые системы недоступны",
@@ -435,6 +480,8 @@ var catalog = map[Language]messages{
 		"statusPending":     "ожидание",
 		"statusMaintenance": "на обслуживании",
 		"statusPaused":      "приостановлен",
+		"language":          "Язык",
+		"switchLanguage":    "Переключить",
 	},
 }
 

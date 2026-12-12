@@ -57,8 +57,21 @@ body {
   line-height: 1.55;
 }
 .bangzi-status { max-width: 46rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
-.status-header { margin-bottom: 1.5rem; }
+.status-header { margin-bottom: 1.5rem; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .5rem 1rem; }
+.status-header-text { min-width: 0; }
 .status-header h1 { font-size: 1.35rem; margin: 0 0 .25rem; letter-spacing: -.01em; }
+.status-languages { display: flex; align-items: center; gap: .4rem; flex: none; }
+.status-languages select,
+.status-languages button {
+  font: inherit; font-size: .82rem; color: inherit;
+  background: var(--bangzi-card, var(--fallback-card));
+  border: 1px solid var(--bangzi-border, var(--fallback-border));
+  border-radius: var(--bangzi-radius, var(--fallback-radius));
+  padding: .3rem .5rem;
+}
+.status-languages button { cursor: pointer; }
+.status-languages button:hover { border-color: var(--bangzi-accent, var(--fallback-accent)); }
+.visually-hidden { position: absolute; left: -9999px; top: 0; width: 1px; height: 1px; overflow: hidden; }
 .status-logo { height: 2.25rem; width: auto; margin-bottom: 1rem; }
 .status-description { margin: 0 0 .25rem; }
 .status-description p { margin: 0 0 .4rem; }
@@ -217,10 +230,20 @@ body {
 <a class="skip-link" href="#content">{{$.Text "skipToContent"}}</a>
 <main class="bangzi-status" id="content">
   <header class="status-header">
-    {{if .LogoURL}}<img class="status-logo" src="{{.LogoURL}}" alt="{{.Title}}">{{end}}
-    <h1>{{.Title}}</h1>
-    {{if .Description}}<div class="status-description">{{.Description}}</div>{{end}}
-    <p class="status-updated">{{$.Text "updated"}} {{stamp .Timezone .GeneratedAt}}</p>
+    <div class="status-header-text">
+      {{if .LogoURL}}<img class="status-logo" src="{{.LogoURL}}" alt="{{.Title}}">{{end}}
+      <h1>{{.Title}}</h1>
+      {{if .Description}}<div class="status-description">{{.Description}}</div>{{end}}
+      <p class="status-updated">{{$.Text "updated"}} {{stamp .Timezone .GeneratedAt}}</p>
+    </div>
+    {{if .Languages}}<form class="status-languages" method="get">
+      {{if .Before}}<input type="hidden" name="before" value="{{.Before}}">{{end}}
+      <label class="visually-hidden" for="status-language">{{$.Text "language"}}</label>
+      <select id="status-language" name="lang">
+        {{range .Languages}}<option value="{{.Code}}"{{if .Current}} selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+      <button type="submit">{{$.Text "switchLanguage"}}</button>
+    </form>{{end}}
   </header>
 
   <p class="status-banner {{.Overall}}">

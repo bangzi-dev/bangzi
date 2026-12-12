@@ -35,9 +35,24 @@ type pageData struct {
 	// Lang is the language the page resolved to, for the html element and the
 	// catalog lookups the default template makes.
 	Lang string `json:"lang"`
+	// Languages lists every language a visitor can switch to; Current marks
+	// the one this response renders in.
+	Languages []LanguageOption `json:"languages,omitempty"`
+	// Before is the raw history cursor of the request, echoed back so the
+	// language switcher can carry it in a hidden form field. It is a template
+	// concern only, never part of the data document.
+	Before string `json:"-"`
 	// translations carries the catalog of Lang. A page has to work without
 	// JavaScript, so the strings are resolved here rather than in the browser.
 	translations
+}
+
+// LanguageOption is one entry of the visitor-facing language switcher. The
+// name is written in the language itself, so it needs no translation.
+type LanguageOption struct {
+	Code    string `json:"code"`
+	Name    string `json:"name"`
+	Current bool   `json:"current,omitempty"`
 }
 
 // groupView is one section of the page. An empty name renders the monitors

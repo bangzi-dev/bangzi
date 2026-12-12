@@ -82,6 +82,28 @@ func TestResolveLanguage(t *testing.T) {
 	}
 }
 
+func TestResolveLanguageForRequest(t *testing.T) {
+	// An explicit visitor choice beats even a pinned page setting.
+	if got := resolveLanguageForRequest("en", "ja", "en"); got != LanguageJA {
+		t.Errorf("explicit choice must win over the pinned setting, got %s", got)
+	}
+	if got := resolveLanguageForRequest("en", " JA ", "en"); got != LanguageJA {
+		t.Errorf("explicit choice must be case-insensitive, got %s", got)
+	}
+	if got := resolveLanguageForRequest("auto", "zh-tw", "en"); got != LanguageZHTW {
+		t.Errorf("explicit zh-tw must resolve to the Traditional catalog, got %s", got)
+	}
+	// Empty, auto, unknown, and unreadable choices fall back to the old rules.
+	for _, requested := range []string{"", "auto", " AUTO ", "xx", "ar-EG"} {
+		if got := resolveLanguageForRequest("en", requested, "ja"); got != LanguageEN {
+			t.Errorf("requested %q must fall back to the pinned setting, got %s", requested, got)
+		}
+		if got := resolveLanguageForRequest("auto", requested, "ja"); got != LanguageJA {
+			t.Errorf("requested %q must fall back to negotiation, got %s", requested, got)
+		}
+	}
+}
+
 func TestParseLanguage(t *testing.T) {
 	for _, value := range []string{"auto", "en", "zh", " ZH ", "zh-TW", " ZH-tw ", "ja", " JA ", "pt-BR", " PT-br ", "de", " DE ", "fr", " FR ", "es", " ES ", "ko", " KO ", "ru", " RU "} {
 		if _, err := ParseLanguage(value); err != nil {
@@ -142,6 +164,138 @@ func fetchWithLanguage(t *testing.T, handler http.Handler, path, acceptLanguage 
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	return rec.Body.String(), rec.Code
+}
+
+func fetchWithRaw(t *testing.T, handler http.Handler, path, acceptLanguage string, cookies ...*http.Cookie) (*httptest.ResponseRecorder, string) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	if acceptLanguage != "" {
+		req.Header.Set("Accept-Language", acceptLanguage)
+	}
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec, rec.Body.String()
+}
+
+func TestPageLanguageSwitcher(t *testing.T) {
+	f := newFixture(t, false)
+	f.page(t, "auto", nil)
+	f.page(t, "pinned", func(p *model.StatusPage) { p.Language = "en" })
+
+	// An explicit ?lang=ja beats an English Accept-Language, renders the
+	// switcher with ja selected, and is remembered in a cookie.
+	rec, body := fetchWithRaw(t, f.handler, "/status/auto?lang=ja", "en-US,en;q=0.9")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if !strings.Contains(body, `lang="ja"`) || !strings.Contains(body, "すべてのシステムが正常に稼働しています") {
+		t.Errorf("?lang=ja should render Japanese: %s", body[:min(len(body), 1200)])
+	}
+	if !strings.Contains(body, `<select id="status-language" name="lang">`) {
+		t.Errorf("the language switcher should render: %s", body[:min(len(body), 1200)])
+	}
+	if !strings.Contains(body, `<option value="ja" selected>日本語</option>`) {
+		t.Errorf("the current language should be selected: %s", body[:min(len(body), 1200)])
+	}
+	// All ten switchable languages are offered, each under its own name.
+	for _, option := range []string{
+		`<option value="en">English</option>`,
+		`<option value="zh">简体中文</option>`,
+		`<option value="zh-TW">繁體中文（台灣）</option>`,
+		`<option value="pt-BR">Português (Brasil)</option>`,
+		`<option value="de">Deutsch</option>`,
+		`<option value="fr">Français</option>`,
+		`<option value="es">Español</option>`,
+		`<option value="ko">한국어</option>`,
+		`<option value="ru">Русский</option>`,
+	} {
+		if !strings.Contains(body, option) {
+			t.Errorf("the switcher is missing %s", option)
+		}
+	}
+	cookie := ""
+	for _, raw := range rec.Header().Values("Set-Cookie") {
+		if strings.HasPrefix(raw, "bangzi_status_lang=ja") {
+			cookie = raw
+		}
+	}
+	if cookie == "" {
+		t.Errorf("an explicit choice must be remembered: %v", rec.Header().Values("Set-Cookie"))
+	}
+	if !strings.Contains(cookie, "Path=/") || !strings.Contains(cookie, "Max-Age=") || !strings.Contains(cookie, "HttpOnly") {
+		t.Errorf("the language cookie should be long-lived and site-wide: %s", cookie)
+	}
+	if vary := rec.Header().Get("Vary"); !strings.Contains(vary, "Accept-Language") || !strings.Contains(vary, "Cookie") {
+		t.Errorf("the response must declare its language inputs: %q", vary)
+	}
+	if policy := rec.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "form-action 'self'") {
+		t.Errorf("the switcher form needs a same-origin form-action: %q", policy)
+	}
+
+	// The remembered cookie alone keeps the page in Japanese on the next
+	// visit, without any query parameter.
+	_, body = fetchWithRaw(t, f.handler, "/status/auto", "en-US,en;q=0.9",
+		&http.Cookie{Name: "bangzi_status_lang", Value: "ja"})
+	if !strings.Contains(body, `lang="ja"`) || !strings.Contains(body, "すべてのシステムが正常に稼働しています") {
+		t.Errorf("the cookie should keep the page Japanese: %s", body[:min(len(body), 1200)])
+	}
+
+	// An explicit choice also beats a page pinned to English, while the
+	// pinned page without a choice stays English.
+	_, body = fetchWithRaw(t, f.handler, "/status/pinned?lang=ja", "")
+	if !strings.Contains(body, `lang="ja"`) {
+		t.Errorf("an explicit choice should override a pinned page: %s", body[:min(len(body), 1200)])
+	}
+	_, body = fetchWithRaw(t, f.handler, "/status/pinned", "ja-JP")
+	if !strings.Contains(body, `lang="en"`) || !strings.Contains(body, "All systems operational") {
+		t.Errorf("a pinned page without a choice should stay English: %s", body[:min(len(body), 1200)])
+	}
+
+	// An unreadable choice is ignored and not remembered.
+	rec, body = fetchWithRaw(t, f.handler, "/status/auto?lang=xx", "ja-JP,ja;q=0.9")
+	if !strings.Contains(body, `lang="ja"`) {
+		t.Errorf("an unreadable choice should fall back to negotiation: %s", body[:min(len(body), 1200)])
+	}
+	for _, raw := range rec.Header().Values("Set-Cookie") {
+		if strings.HasPrefix(raw, "bangzi_status_lang=") {
+			t.Errorf("an unreadable choice must not be remembered: %s", raw)
+		}
+	}
+
+	// A history cursor rides along in the switcher form, so switching
+	// language does not jump back to the newest incidents.
+	before := "2026-01-02T15%3A04%3A05Z"
+	_, body = fetchWithRaw(t, f.handler, "/status/auto?before="+before, "en-US")
+	if !strings.Contains(body, `<input type="hidden" name="before" value="2026-01-02T15:04:05Z">`) {
+		t.Errorf("the switcher should carry the history cursor: %s", body[:min(len(body), 1200)])
+	}
+
+	// The JSON document follows the same choice and exposes the same
+	// switcher list.
+	_, body = fetchWithRaw(t, f.handler, "/status/auto/data.json?lang=ja", "en-US")
+	if !strings.Contains(body, `"lang":"ja"`) {
+		t.Errorf("data.json should report the chosen language: %s", body[:min(len(body), 800)])
+	}
+	if !strings.Contains(body, `"languages":[`) || !strings.Contains(body, `"code":"ja","name":"日本語","current":true`) {
+		t.Errorf("data.json should expose the switcher options: %s", body[:min(len(body), 800)])
+	}
+}
+
+func TestPageLanguageCacheIsPerLanguage(t *testing.T) {
+	f := newFixture(t, false)
+	f.page(t, "auto", nil)
+
+	_, japanese := fetchWithRaw(t, f.handler, "/status/auto?lang=ja", "")
+	_, english := fetchWithRaw(t, f.handler, "/status/auto", "en-US,en;q=0.9")
+	if !strings.Contains(japanese, `lang="ja"`) {
+		t.Fatalf("the Japanese render should be Japanese: %s", japanese[:min(len(japanese), 400)])
+	}
+	if !strings.Contains(english, `lang="en"`) || !strings.Contains(english, "All systems operational") {
+		t.Errorf("the default render must not reuse the Japanese cache entry: %s", english[:min(len(english), 1200)])
+	}
 }
 
 func TestPageLanguageFollowsTheVisitor(t *testing.T) {
