@@ -66,9 +66,16 @@ type groupView struct {
 
 // monitorView is one monitor row on the status page.
 type monitorView struct {
-	ID          int64    `json:"id"`
-	Name        string   `json:"name"`
-	Target      string   `json:"target"`
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// Target is the address the monitor checks. It is deliberately never
+	// populated on a public page and never serialized: a status page is
+	// read by strangers, and the check address is often an internal
+	// endpoint, a LAN host or a port somebody would rather not advertise.
+	// The field stays so a theme template that prints it renders an empty
+	// string instead of failing the whole page; an operator who wants a
+	// public link sets LinkURL for that placement instead.
+	Target      string   `json:"-"`
 	LinkURL     string   `json:"linkUrl,omitempty"`
 	Status      string   `json:"status"`
 	Uptime      float64  `json:"uptime"`

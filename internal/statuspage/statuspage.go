@@ -887,7 +887,6 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 			row := monitorView{
 				ID:      monitor.ID,
 				Name:    name,
-				Target:  monitor.Target,
 				LinkURL: entry.LinkURL,
 				Status:  string(model.StatusPending),
 			}

@@ -447,6 +447,36 @@ func TestDataEndpointMatchesThePage(t *testing.T) {
 	}
 }
 
+// The check address is the operator's own business: the monitor may probe
+// an internal endpoint or a LAN host, so neither the rendered page nor the
+// data document may carry it. A link the operator sets for the placement
+// is a different thing — it is chosen to be public — and still renders.
+func TestCheckAddressStaysOffThePublicPage(t *testing.T) {
+	f := newFixture(t, false)
+	f.page(t, "public", nil)
+
+	if _, body := get(t, f.handler, "/status/public"); strings.Contains(body, "api.example.com") {
+		t.Error("the rendered page must not show the check address")
+	}
+	code, body := get(t, f.handler, "/status/public/data.json")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if strings.Contains(body, "api.example.com") || strings.Contains(body, `"target"`) {
+		t.Errorf("the data document must not carry the check address: %s", body)
+	}
+
+	f.page(t, "linked", func(p *model.StatusPage) {
+		p.Groups = []model.StatusPageGroup{{
+			Name: "Core", Visible: true,
+			Monitors: []model.StatusPageMonitor{{MonitorID: f.monitorID, LinkURL: "https://www.example.com/portal"}},
+		}}
+	})
+	if _, body := get(t, f.handler, "/status/linked"); !strings.Contains(body, `href="https://www.example.com/portal"`) || strings.Contains(body, "api.example.com") {
+		t.Error("an explicit per-page link must render without leaking the check address")
+	}
+}
+
 func TestTagsAreOnlyShownWhenAskedFor(t *testing.T) {
 	f := newFixture(t, false)
 	f.page(t, "public", nil)
