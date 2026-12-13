@@ -157,7 +157,7 @@ export function ChannelForm({
             <DialogDescription>{t("channels.subtitle")}</DialogDescription>
           </DialogHeader>
           <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
-            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1 pb-6">
+            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-1 pb-6">
               {error ? <ErrorBlock error={errorMessage(error, () => t("state.networkError"))} /> : null}
 
               <div className="grid gap-3 sm:grid-cols-2">

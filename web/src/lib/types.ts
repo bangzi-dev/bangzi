@@ -130,7 +130,7 @@ export type PluginI18n = {
   [locale: string]: {
     name?: string;
     description?: string;
-    config?: Record<string, { title?: string; description?: string }>;
+    config?: Record<string, { title?: string; description?: string; enumLabels?: Record<string, string> }>;
   };
 };
 

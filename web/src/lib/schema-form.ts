@@ -15,6 +15,7 @@ export type FormField = {
   placeholder?: string;
   required: boolean;
   enum?: Array<string | number>;
+  enumLabels?: Record<string, string>;
   default?: unknown;
   secret: boolean;
   /** Whether a value is already stored for a secret, and whether it can be read. */
@@ -127,6 +128,13 @@ function toField(name: string, path: string, raw: unknown, required: boolean, se
       (value): value is string | number => typeof value === "string" || typeof value === "number",
     );
     if (options.length > 0) field.enum = options;
+  }
+  if (field.enum && isRecord(schema.enumLabels)) {
+    const labels: Record<string, string> = {};
+    for (const [key, value] of Object.entries(schema.enumLabels)) {
+      if (typeof value === "string" && value !== "") labels[key] = value;
+    }
+    field.enumLabels = labels;
   }
   if (schema.default !== undefined) field.default = schema.default;
   if (field.type === "array") {

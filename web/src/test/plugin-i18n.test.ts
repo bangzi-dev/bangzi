@@ -49,6 +49,23 @@ test("config labels fall back per property and per field", () => {
   expect(picked.config.secret).toEqual({ title: "密钥" });
 });
 
+test("enum labels merge per value along the chain over the English root labels", () => {
+  const nested: PluginI18n = {
+    zh: { config: { mode: { enumLabels: { a: "甲", b: "乙" } } } },
+    "zh-CN": { config: { mode: { enumLabels: { a: "甲一" } } } },
+  };
+  const picked = pickLocalized(nested, "zh-CN");
+  expect(picked.config.mode.enumLabels).toEqual({ a: "甲一", b: "乙" });
+  const schema: JsonSchema = {
+    type: "object",
+    properties: { mode: { type: "string", enum: ["a", "b", "c"], enumLabels: { a: "A", b: "B", c: "C" } } },
+  };
+  const out = localizeSchema(schema, nested, "zh-CN")!;
+  expect(((out.properties as Record<string, { enumLabels?: Record<string, string> }>).mode).enumLabels).toEqual({ a: "甲一", b: "乙", c: "C" });
+  const fields = fieldsFromSchema(out, {});
+  expect(fields[0].enumLabels).toEqual({ a: "甲一", b: "乙", c: "C" });
+});
+
 test("localizeSchema swaps the labels a form shows without touching the schema", () => {
   const schema: JsonSchema = {
     type: "object",

@@ -14,7 +14,7 @@ const FORM_FIELDS = ["title", "description"] as const;
 export type LocalizedLabels = {
   name: string | null;
   description: string | null;
-  config: Record<string, Partial<Record<(typeof FORM_FIELDS)[number], string>>>;
+  config: Record<string, Partial<Record<(typeof FORM_FIELDS)[number], string>> & { enumLabels?: Record<string, string> }>;
 };
 
 /** Whatever carries plugin labels: an installed manifest or a market entry. */
@@ -83,6 +83,14 @@ export function pickLocalized(i18n: PluginI18n | undefined | null, locale: strin
           if (value !== null) target[field] = value;
         }
       }
+      if (isRecord(local.enumLabels)) {
+        const labels = (target.enumLabels ??= {});
+        for (const [key, raw] of Object.entries(local.enumLabels)) {
+          if (labels[key] !== undefined) continue;
+          const value = text(raw);
+          if (value !== null) labels[key] = value;
+        }
+      }
     }
   }
 
@@ -115,6 +123,10 @@ export function localizeSchema(
     merged[name] = { ...definition };
     for (const field of FORM_FIELDS) {
       if (overlay[field] !== undefined) (merged[name] as Record<string, unknown>)[field] = overlay[field];
+    }
+    if (overlay.enumLabels !== undefined) {
+      const root = isRecord(definition.enumLabels) ? definition.enumLabels : {};
+      (merged[name] as Record<string, unknown>).enumLabels = { ...root, ...overlay.enumLabels };
     }
   }
   return { ...schema, properties: merged };

@@ -30,6 +30,30 @@ func TestValidateAcceptsCompleteNotifier(t *testing.T) {
 	}
 }
 
+func TestValidateEnumLabels(t *testing.T) {
+	withSchema := func(schema string) Manifest {
+		m := notifier()
+		m.ConfigSchema = json.RawMessage(schema)
+		return m
+	}
+	good := withSchema(`{"type":"object","properties":{"mode":{"type":"string","enum":["a","b"],"enumLabels":{"a":"Alpha"}}}}`)
+	if err := good.Validate(); err != nil {
+		t.Fatalf("valid enumLabels rejected: %v", err)
+	}
+	rejected := []struct{ name, schema, want string }{
+		{"unknown value", `{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":{"b":"Bee"}}}}`, "is not one of the property enum values"},
+		{"labels without enum", `{"type":"object","properties":{"mode":{"type":"string","enumLabels":{"a":"Alpha"}}}}`, "requires the property to declare enum values"},
+		{"overlong label", `{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":{"a":"` + strings.Repeat("x", 81) + `"}}}}`, "must fit in 80"},
+		{"empty label", `{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":{"a":""}}}}`, "must be a non-empty string"},
+	}
+	for _, tc := range rejected {
+		err := withSchema(tc.schema).Validate()
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: expected %q, got %v", tc.name, tc.want, err)
+		}
+	}
+}
+
 func TestValidateAcceptsNotifierEndpointFields(t *testing.T) {
 	m := notifier()
 	m.Permissions.Network = nil

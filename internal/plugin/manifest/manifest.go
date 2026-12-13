@@ -228,6 +228,11 @@ func (m Manifest) Validate() error {
 			add("configSchema", fmt.Sprintf("is required for kind %q", m.Kind))
 		} else if _, err := compileSchema(m.ConfigSchema); err != nil {
 			add("configSchema", err.Error())
+		} else if problems := enumLabelProblems(m.ConfigSchema); len(problems) > 0 {
+			// enumLabels are display-only option labels; a label for a value
+			// the enum does not declare can only be a typo and would drop in
+			// silence at render time, so it fails the load like secrets do.
+			add("configSchema", strings.Join(problems, "; "))
 		} else if paths := secretPathsUnderArrays(m.ConfigSchema); len(paths) > 0 {
 			// A stored secret is addressed by its dotted path, which has no
 			// stable meaning once array items are reordered or removed.
@@ -385,6 +390,64 @@ func compileSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
 		return nil, fmt.Errorf("not a valid JSON Schema: %w", err)
 	}
 	return sch, nil
+}
+
+// maxEnumLabelLength bounds one option label: a dropdown entry, not a sentence.
+const maxEnumLabelLength = 80
+
+// enumLabelProblems reports every malformed enumLabels table in the schema.
+// Stored enum values are configuration data and never change; labels only
+// rename how an option reads, in the schema's own language or a locale's.
+func enumLabelProblems(raw json.RawMessage) []string {
+	var doc any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil
+	}
+	var problems []string
+	var walk func(node any, where string)
+	walk = func(node any, where string) {
+		obj, ok := node.(map[string]any)
+		if !ok {
+			return
+		}
+		if labels, present := obj["enumLabels"]; present {
+			problems = append(problems, enumLabelsProblem(labels, obj, where)...)
+		}
+		for key, child := range obj {
+			walk(child, where+"."+key)
+		}
+	}
+	walk(doc, "configSchema")
+	return problems
+}
+
+func enumLabelsProblem(labels any, property map[string]any, where string) []string {
+	at := where + ".enumLabels"
+	table, ok := labels.(map[string]any)
+	if !ok {
+		return []string{at + " must be an object keyed by enum value"}
+	}
+	rawEnum, ok := property["enum"].([]any)
+	if !ok {
+		return []string{at + " requires the property to declare enum values"}
+	}
+	declared := make(map[string]bool, len(rawEnum))
+	for _, value := range rawEnum {
+		declared[fmt.Sprint(value)] = true
+	}
+	var problems []string
+	for key, value := range table {
+		if !declared[key] {
+			problems = append(problems, at+"."+key+" is not one of the property enum values")
+		}
+		text, ok := value.(string)
+		if !ok || text == "" {
+			problems = append(problems, at+"."+key+" must be a non-empty string")
+		} else if len([]rune(text)) > maxEnumLabelLength {
+			problems = append(problems, fmt.Sprintf("%s.%s is %d characters; an option label must fit in %d", at, key, len([]rune(text)), maxEnumLabelLength))
+		}
+	}
+	return problems
 }
 
 func validateHostEntry(entry string) error {
