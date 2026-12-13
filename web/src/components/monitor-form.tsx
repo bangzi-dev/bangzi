@@ -949,7 +949,7 @@ export function MonitorForm({
           </div>
         </div>
 
-        <div className="sticky bottom-0 z-10 -mx-4 flex h-16 items-center border-t border-border/60 bg-background/95 px-4 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">
+        <div className="sticky bottom-0 z-10 -mx-4 -mb-6 flex h-16 items-center border-t border-border/60 bg-background/95 px-4 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-10 lg:-mb-8 lg:px-10">
           {testOutcome || testError ? (
             <div
               role="status"
