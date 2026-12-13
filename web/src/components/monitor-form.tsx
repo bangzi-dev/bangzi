@@ -949,6 +949,10 @@ export function MonitorForm({
           </div>
         </div>
 
+        {/* Full-bleed sticky bar: the negative margins cancel AppShell's main padding
+            (px-4 sm:px-6 lg:px-10 / py-6 lg:py-8 in app-shell.tsx) so the bar spans the
+            viewport width and, via -mb-*, also sits flush at the viewport bottom once
+            the page end returns it to flow. Keep both in sync if the shell padding changes. */}
         <div className="sticky bottom-0 z-10 -mx-4 -mb-6 flex h-16 items-center border-t border-border/60 bg-background/95 px-4 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-10 lg:-mb-8 lg:px-10">
           {testOutcome || testError ? (
             <div
