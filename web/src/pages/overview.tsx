@@ -84,7 +84,7 @@ function StatCard({
   return (
     <Panel
       className={cn(
-        "relative gap-2 p-5 transition",
+        "relative gap-1.5 p-3.5 transition sm:gap-2 sm:p-5",
         onClick && "cursor-pointer hover:-translate-y-0.5 hover:ring-brand/40",
         active && "bg-brand-soft ring-brand",
       )}
@@ -93,7 +93,7 @@ function StatCard({
         {status ? <StatusDot status={status} className="size-4" /> : null}
         {label}
       </span>
-      <span className="stat-num text-2xl font-semibold">{value}</span>
+      <span className="stat-num text-xl font-semibold sm:text-2xl">{value}</span>
       {onClick ? (
         <button
           type="button"
@@ -159,7 +159,7 @@ function StatusSummary({
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-6">
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-4 lg:grid-cols-6">
         <StatCard
           label={t("status.up")}
           value={counts.up}
@@ -259,16 +259,16 @@ function MonitorRow({ card, status }: { card: MonitorCard; status: Status }) {
         </RouteLink>
         <p className="truncate font-mono text-xs text-muted-foreground">{card.target}</p>
       </div>
-      <div className="hidden w-24 sm:block">
+      <div className="hidden w-24 shrink-0 sm:block">
         <StatusMeter ratio={card.uptime24h} status={status} />
       </div>
-      <span className="num w-16 text-right text-xs">
+      <span className="num w-16 shrink-0 text-right text-xs">
         {card.states.length === 0 ? EMPTY : formatPercent(card.uptime24h, 2, locale)}
       </span>
       <span className="num hidden w-20 text-right text-xs text-muted-foreground md:inline">
         {formatLatency(card.avgLatency24h)}
       </span>
-      <span className="num hidden w-24 text-right text-xs text-muted-foreground lg:inline">
+      <span className="num hidden w-24 shrink-0 text-right text-xs text-muted-foreground lg:inline">
         {formatRelativeTime(lastCheck, Date.now(), locale)}
       </span>
     </div>
@@ -334,8 +334,14 @@ export function OverviewPage() {
     () => new Map((data?.monitors ?? []).map((monitor) => [monitor.id, monitor.name])),
     [data],
   );
+  // With nothing ongoing, landing on the empty ongoing tab only shows a blank
+  // block — fall back to recently resolved when there is anything to show.
+  const effectiveIncidentView =
+    incidentView === "ongoing" && openIncidents.length === 0 && (data?.incidents ?? []).some((i) => !isOngoing(i))
+      ? "resolved"
+      : incidentView;
   const shownIncidents = (data?.incidents ?? []).filter((incident) =>
-    incidentView === "ongoing" ? isOngoing(incident) : !isOngoing(incident),
+    effectiveIncidentView === "ongoing" ? isOngoing(incident) : !isOngoing(incident),
   );
   const pausedCount = tiles.filter((tile) => !tile.card.enabled).length;
   const checkedTotal = tiles.length - pausedCount;
@@ -435,70 +441,6 @@ export function OverviewPage() {
           />
 
           <section className="space-y-3">
-            <h2 className="flex items-center gap-2 text-sm font-semibold">
-              {t("overview.attention")}
-              <Chip className="num">{attention.length}</Chip>
-            </h2>
-            {attention.length === 0 ? (
-              <Panel className="flex-row items-center justify-between gap-3 p-5">
-                <span className="flex items-center gap-2.5 text-sm">
-                  <StatusDot status="up" />
-                  {t("overview.hero.operational")}
-                </span>
-                <RouteLink
-                  route={{ name: "monitors" }}
-                  className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  {t("overview.viewAll")}
-                  <ArrowRight className="size-3" />
-                </RouteLink>
-              </Panel>
-            ) : (
-              <Panel className="divide-y divide-border/60 gap-0 py-0">
-                {attention.map((tile) => {
-                  const startedAt = downSince.get(tile.card.id);
-                  return (
-                    <AttentionRow
-                      key={tile.card.id}
-                      card={tile.card}
-                      status={tile.status}
-                      downForSec={startedAt === undefined ? undefined : (Date.now() - Date.parse(startedAt)) / 1000}
-                    />
-                  );
-                })}
-              </Panel>
-            )}
-          </section>
-
-          <section id="overview-incidents" className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="flex items-center gap-2 text-sm font-semibold">
-                {t("overview.incidents")}
-                <Chip className="num">{shownIncidents.length}</Chip>
-              </h2>
-              <Tabs value={incidentView} onValueChange={(value) => setIncidentView(value as "ongoing" | "resolved")}>
-                <TabsList>
-                  <TabsTrigger value="ongoing">{t("overview.ongoing")}</TabsTrigger>
-                  <TabsTrigger value="resolved">{t("overview.recentlyResolved")}</TabsTrigger>
-                </TabsList>
-              </Tabs>
-            </div>
-            {shownIncidents.length === 0 ? (
-              <EmptyBlock message={t("overview.noIncidents")} />
-            ) : (
-              <Panel className="divide-y divide-border/60 gap-0 py-0">
-                {shownIncidents.map((incident) => (
-                  <IncidentRow
-                    key={incident.id}
-                    incident={incident}
-                    name={monitorNames.get(incident.monitorId) ?? `#${incident.monitorId}`}
-                  />
-                ))}
-              </Panel>
-            )}
-          </section>
-
-          <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="flex items-center gap-2 text-sm font-semibold">
                 {t("overview.monitors")}
@@ -540,25 +482,66 @@ export function OverviewPage() {
               />
             ) : (
               <Panel className="divide-y divide-border/60 gap-0 py-0">
-                <div
-                  className="flex items-center gap-3 px-4 py-2 text-[11px] font-medium text-muted-foreground"
-                  aria-hidden
-                >
-                  <span className="w-7 shrink-0" />
-                  <span className="min-w-0 flex-1">
-                    {t("monitors.name")} · {t("overview.colTarget")}
-                  </span>
-                  <span className="hidden w-24 sm:block">{t("overview.colUptime")}</span>
-                  <span className="num w-16 text-right">{t("overview.colUptime")}</span>
-                  <span className="num hidden w-20 text-right md:inline">{t("overview.colLatency")}</span>
-                  <span className="num hidden w-24 text-right lg:inline">{t("overview.colLastCheck")}</span>
-                </div>
                 {visibleTiles.map((tile) => (
                   <MonitorRow key={tile.card.id} card={tile.card} status={tile.status} />
                 ))}
               </Panel>
             )}
           </section>
+          {attention.length > 0 ? (
+            <section className="space-y-3">
+              <h2 className="flex items-center gap-2 text-sm font-semibold">
+                {t("overview.attention")}
+                <Chip className="num">{attention.length}</Chip>
+              </h2>
+              <Panel className="divide-y divide-border/60 gap-0 py-0">
+                {attention.map((tile) => {
+                  const startedAt = downSince.get(tile.card.id);
+                  return (
+                    <AttentionRow
+                      key={tile.card.id}
+                      card={tile.card}
+                      status={tile.status}
+                      downForSec={startedAt === undefined ? undefined : (Date.now() - Date.parse(startedAt)) / 1000}
+                    />
+                  );
+                })}
+              </Panel>
+            </section>
+          ) : null}
+
+          {(data?.incidents ?? []).length > 0 ? (
+            <section id="overview-incidents" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="flex items-center gap-2 text-sm font-semibold">
+                  {t("overview.incidents")}
+                  <Chip className="num">{shownIncidents.length}</Chip>
+                </h2>
+                <Tabs
+                  value={effectiveIncidentView}
+                  onValueChange={(value) => setIncidentView(value as "ongoing" | "resolved")}
+                >
+                  <TabsList>
+                    <TabsTrigger value="ongoing">{t("overview.ongoing")}</TabsTrigger>
+                    <TabsTrigger value="resolved">{t("overview.recentlyResolved")}</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+              </div>
+              {shownIncidents.length === 0 ? (
+                <EmptyBlock message={t("overview.noIncidents")} />
+              ) : (
+                <Panel className="divide-y divide-border/60 gap-0 py-0">
+                  {shownIncidents.map((incident) => (
+                    <IncidentRow
+                      key={incident.id}
+                      incident={incident}
+                      name={monitorNames.get(incident.monitorId) ?? `#${incident.monitorId}`}
+                    />
+                  ))}
+                </Panel>
+              )}
+            </section>
+          ) : null}
         </>
       ) : null}
     </>
