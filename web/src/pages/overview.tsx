@@ -238,7 +238,7 @@ function AttentionRow({ card, status, downForSec }: { card: MonitorCard; status:
   );
 }
 
-function MonitorRow({ card, status }: { card: MonitorCard; status: Status }) {
+function MonitorRow({ card, status, now }: { card: MonitorCard; status: Status; now: number }) {
   const { t, locale } = useI18n();
   const paused = !card.enabled;
   const lastCheck = card.states
@@ -272,16 +272,16 @@ function MonitorRow({ card, status }: { card: MonitorCard; status: Status }) {
       </span>
       <span className="num hidden w-24 shrink-0 text-right text-xs text-muted-foreground lg:inline">
         <span className="sr-only">{t("overview.colLastCheck")}: </span>
-        {formatRelativeTime(lastCheck, Date.now(), locale)}
+        {formatRelativeTime(lastCheck, now, locale)}
       </span>
     </div>
   );
 }
 
-function IncidentRow({ incident, name }: { incident: Incident; name: string }) {
+function IncidentRow({ incident, name, now }: { incident: Incident; name: string; now: number }) {
   const { t, locale } = useI18n();
   const ongoing = isOngoing(incident);
-  const endedAt = incident.resolvedAt ? Date.parse(incident.resolvedAt) : Date.now();
+  const endedAt = incident.resolvedAt ? Date.parse(incident.resolvedAt) : now;
   return (
     <div className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40">
       <StatusDot status={ongoing ? "down" : "up"} />
@@ -298,7 +298,7 @@ function IncidentRow({ incident, name }: { incident: Incident; name: string }) {
         </p>
       </div>
       <span className="num hidden text-xs text-muted-foreground sm:inline">
-        {formatRelativeTime(incident.startedAt, Date.now(), locale)}
+        {formatRelativeTime(incident.startedAt, now, locale)}
       </span>
       <span className="num w-20 text-right text-xs font-medium">
         {formatDuration((endedAt - Date.parse(incident.startedAt)) / 1000, locale)}
@@ -332,7 +332,8 @@ export function OverviewPage() {
     return initial;
   }, [tiles]);
 
-  const openIncidents = (data?.incidents ?? []).filter(isOngoing);
+  const incidents = useMemo(() => data?.incidents ?? [], [data]);
+  const openIncidents = useMemo(() => incidents.filter(isOngoing), [incidents]);
   const monitorNames = useMemo(
     () => new Map((data?.monitors ?? []).map((monitor) => [monitor.id, monitor.name])),
     [data],
@@ -340,10 +341,10 @@ export function OverviewPage() {
   // With nothing ongoing, landing on the empty ongoing tab only shows a blank
   // block — fall back to recently resolved when there is anything to show.
   const effectiveIncidentView =
-    incidentView === "ongoing" && openIncidents.length === 0 && (data?.incidents ?? []).some((i) => !isOngoing(i))
+    incidentView === "ongoing" && openIncidents.length === 0 && incidents.some((i) => !isOngoing(i))
       ? "resolved"
       : incidentView;
-  const shownIncidents = (data?.incidents ?? []).filter((incident) =>
+  const shownIncidents = incidents.filter((incident) =>
     effectiveIncidentView === "ongoing" ? isOngoing(incident) : !isOngoing(incident),
   );
   const pausedCount = tiles.filter((tile) => !tile.card.enabled).length;
@@ -351,6 +352,9 @@ export function OverviewPage() {
   const checked = tiles.filter((tile) => tile.card.enabled);
   const meanUptime =
     checked.length > 0 ? checked.reduce((sum, tile) => sum + tile.card.uptime24h, 0) / checked.length : undefined;
+  // One consistent tick for every relative-time label on the page, taken
+  // from the last successful poll rather than Date.now() during render.
+  const now = dataUpdatedAt > 0 ? dataUpdatedAt : Date.now();
 
   // How long each monitor has been down comes from its open incident, which is
   // the only place the console records the start of an outage.
@@ -499,7 +503,7 @@ export function OverviewPage() {
                   <span className="num hidden w-24 shrink-0 text-right lg:inline">{t("overview.colLastCheck")}</span>
                 </div>
                 {visibleTiles.map((tile) => (
-                  <MonitorRow key={tile.card.id} card={tile.card} status={tile.status} />
+                  <MonitorRow key={tile.card.id} card={tile.card} status={tile.status} now={now} />
                 ))}
               </Panel>
             )}
@@ -518,7 +522,7 @@ export function OverviewPage() {
                       key={tile.card.id}
                       card={tile.card}
                       status={tile.status}
-                      downForSec={startedAt === undefined ? undefined : (Date.now() - Date.parse(startedAt)) / 1000}
+                      downForSec={startedAt === undefined ? undefined : (now - Date.parse(startedAt)) / 1000}
                     />
                   );
                 })}
@@ -552,6 +556,7 @@ export function OverviewPage() {
                       key={incident.id}
                       incident={incident}
                       name={monitorNames.get(incident.monitorId) ?? `#${incident.monitorId}`}
+                      now={now}
                     />
                   ))}
                 </Panel>
