@@ -120,8 +120,8 @@ function NumberField({
 
 /**
  * A card that can fold away, showing a one-line summary of its current
- * values while collapsed. Optional sections (delivery, other, timing)
- * start folded at their defaults; required/core sections stay expanded
+ * values while collapsed. Optional sections (locations, notifications,
+ * timing, other) start folded at their defaults; required/core sections stay expanded
  * via FormSection. Callers own the open state so non-default stored
  * values and errors can force a section open.
  */
@@ -278,7 +278,8 @@ export function MonitorForm({
   // defaults and expands itself when a stored monitor carries non-default
   // timing, mirroring the schema form's advanced-fields rule.
   const [timingOpen, setTimingOpen] = useState<boolean | null>(null);
-  const [deliveryOpen, setDeliveryOpen] = useState<boolean | null>(null);
+  const [locationsOpen, setLocationsOpen] = useState<boolean | null>(null);
+  const [notifyOpen, setNotifyOpen] = useState<boolean | null>(null);
   const [otherOpen, setOtherOpen] = useState<boolean | null>(null);
   // A sub-20s interval the user touched this visit asks once before saving;
   // an untouched stored short interval does not nag.
@@ -445,30 +446,34 @@ export function MonitorForm({
     `${t("monitors.retries")} ${retries.trim() || "0"}`,
   ].join(" · ");
 
-  // Locations & notifications and Other follow the same rule as timing:
-  // folded while they hold the defaults a new monitor ships with
-  // (local only, no channels, remind off, any-location policy), expanded
-  // when a stored monitor carries non-default delivery/other values or
+  // Locations, notifications, and Other follow the same rule as timing:
+  // folded while they hold the defaults a new monitor ships with,
+  // expanded when a stored monitor carries non-default values there or
   // a validation error needs a visible field. The summary keeps the
   // folded state legible, so a monitor with no channel still reads as one.
-  const deliveryHasError = Boolean(numericErrors.remindAfterMin || numericErrors.quorum);
-  const deliveryIsDefault =
-    probeIds.length === 1 &&
-    probeIds[0] === "local" &&
-    channelIds.length === 0 &&
-    policy === "any" &&
-    remindAmount === 0;
-  const deliveryShown = deliveryHasError || (deliveryOpen ?? !deliveryIsDefault);
-  const deliverySummary = [
+  const locationsHasError = Boolean(numericErrors.quorum);
+  const locationsIsDefault = probeIds.length === 1 && probeIds[0] === "local" && policy === "any";
+  const locationsShown = locationsHasError || (locationsOpen ?? !locationsIsDefault);
+  const locationsSummary = [
     probeOptions
       .filter((option) => probeIds.includes(option.value))
       .map((option) => option.label)
       .join(", "),
+    policyPreview,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const notifyHasError = Boolean(numericErrors.remindAfterMin);
+  const notifyIsDefault = channelIds.length === 0 && remindAmount === 0;
+  const notifyShown = notifyHasError || (notifyOpen ?? !notifyIsDefault);
+  const notifySummary = [
     channelOptions
       .filter((option) => channelIds.includes(Number(option.value)))
       .map((option) => option.label)
       .join(", "),
-    policyPreview,
+    remindAmount === 0
+      ? t("monitors.remindPresetNone")
+      : `${t("monitors.remindAfter")} ${formatDuration(remindAmount * 60, locale)}`,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -593,10 +598,19 @@ export function MonitorForm({
   const railItems = [
     { id: "monitor-section-basic", title: t("monitors.sectionBasic") },
     ...(pluginForm.fields.length > 0 ? [{ id: "monitor-section-config", title: t("monitors.config") }] : []),
-    { id: "monitor-section-delivery", title: t("monitors.sectionDelivery"), expand: () => setDeliveryOpen(true) },
     {
-      id: "monitor-section-advanced",
-      title: t("form.advancedOptions"),
+      id: "monitor-section-locations",
+      title: t("monitors.sectionLocations"),
+      expand: () => setLocationsOpen(true),
+    },
+    {
+      id: "monitor-section-notify",
+      title: t("channels.title"),
+      expand: () => setNotifyOpen(true),
+    },
+    {
+      id: "monitor-section-timing",
+      title: t("monitors.sectionTiming"),
       expand: () => setTimingOpen(true),
     },
     { id: "monitor-section-other", title: t("monitors.sectionOther"), expand: () => setOtherOpen(true) },
@@ -758,14 +772,14 @@ export function MonitorForm({
             ) : null}
 
             <CollapsibleCard
-              id="monitor-section-delivery"
-              title={t("monitors.sectionDelivery")}
-              summary={deliverySummary}
-              open={deliveryShown}
-              onOpenChange={setDeliveryOpen}
+              id="monitor-section-locations"
+              title={t("monitors.sectionLocations")}
+              summary={locationsSummary}
+              open={locationsShown}
+              onOpenChange={setLocationsOpen}
             >
               <Field>
-                <FieldLabel>{t("monitors.probes")}</FieldLabel>
+                <FieldLabel className="sr-only">{t("monitors.probes")}</FieldLabel>
                 <OptionChips
                   options={probeOptions}
                   selected={probeIds}
@@ -776,7 +790,48 @@ export function MonitorForm({
               </Field>
 
               <Field>
-                <FieldLabel>{t("monitors.channels")}</FieldLabel>
+                <FieldLabel htmlFor="monitor-policy">{t("monitors.probePolicy")}</FieldLabel>
+                <Select value={policy} onValueChange={(value) => value && setPolicy(value)}>
+                  <SelectTrigger id="monitor-policy">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="any">{t("monitors.policyAny")}</SelectItem>
+                    <SelectItem value="all">{t("monitors.policyAll")}</SelectItem>
+                    <SelectItem value="quorum">{t("monitors.policyQuorum")}</SelectItem>
+                  </SelectContent>
+                </Select>
+                {policy === "quorum" ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">{t("monitors.policyQuorumLabel")}</span>
+                    <Input
+                      id="monitor-quorum"
+                      aria-label={t("monitors.policyQuorumCount")}
+                      className="w-20"
+                      type="number"
+                      inputMode="numeric"
+                      min={2}
+                      placeholder="2"
+                      aria-invalid={numericErrors.quorum ? true : undefined}
+                      value={quorum}
+                      onChange={(event) => setQuorum(event.target.value)}
+                    />
+                    {numericErrors.quorum ? <FieldErrorMessage>{t("monitors.invalidNumber")}</FieldErrorMessage> : null}
+                  </div>
+                ) : null}
+                <FieldDescription>{policyPreview}</FieldDescription>
+              </Field>
+            </CollapsibleCard>
+
+            <CollapsibleCard
+              id="monitor-section-notify"
+              title={t("channels.title")}
+              summary={notifySummary}
+              open={notifyShown}
+              onOpenChange={setNotifyOpen}
+            >
+              <Field>
+                <FieldLabel className="sr-only">{t("monitors.channels")}</FieldLabel>
                 <OptionChips
                   options={channelOptions}
                   selected={channelIds.map(String)}
@@ -796,62 +851,26 @@ export function MonitorForm({
                 <FieldDescription>{t("monitors.channelsHint")}</FieldDescription>
               </Field>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <DurationField
-                  id="monitor-remind"
-                  label={t("monitors.remindAfter")}
-                  value={remindSecondsValue}
-                  units={["minute", "hour", "day"]}
-                  invalid={numericErrors.remindAfterMin}
-                  description={t("monitors.remindAfterHint")}
-                  presets={[
-                    { seconds: 0, label: t("monitors.remindPresetNone") },
-                    { seconds: 3600 },
-                    { seconds: 21600 },
-                    { seconds: 86400 },
-                  ]}
-                  onChange={(seconds) => setRemindAfterMin(seconds === "" ? "" : String(Number(seconds) / 60))}
-                />
-                <Field>
-                  <FieldLabel htmlFor="monitor-policy">{t("monitors.probePolicy")}</FieldLabel>
-                  <Select value={policy} onValueChange={(value) => value && setPolicy(value)}>
-                    <SelectTrigger id="monitor-policy">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="any">{t("monitors.policyAny")}</SelectItem>
-                      <SelectItem value="all">{t("monitors.policyAll")}</SelectItem>
-                      <SelectItem value="quorum">{t("monitors.policyQuorum")}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  {policy === "quorum" ? (
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-muted-foreground">{t("monitors.policyQuorumLabel")}</span>
-                      <Input
-                        id="monitor-quorum"
-                        aria-label={t("monitors.policyQuorumCount")}
-                        className="w-20"
-                        type="number"
-                        inputMode="numeric"
-                        min={2}
-                        placeholder="2"
-                        aria-invalid={numericErrors.quorum ? true : undefined}
-                        value={quorum}
-                        onChange={(event) => setQuorum(event.target.value)}
-                      />
-                      {numericErrors.quorum ? (
-                        <FieldErrorMessage>{t("monitors.invalidNumber")}</FieldErrorMessage>
-                      ) : null}
-                    </div>
-                  ) : null}
-                  <FieldDescription>{policyPreview}</FieldDescription>
-                </Field>
-              </div>
+              <DurationField
+                id="monitor-remind"
+                label={t("monitors.remindAfter")}
+                value={remindSecondsValue}
+                units={["minute", "hour", "day"]}
+                invalid={numericErrors.remindAfterMin}
+                description={t("monitors.remindAfterHint")}
+                presets={[
+                  { seconds: 0, label: t("monitors.remindPresetNone") },
+                  { seconds: 3600 },
+                  { seconds: 21600 },
+                  { seconds: 86400 },
+                ]}
+                onChange={(seconds) => setRemindAfterMin(seconds === "" ? "" : String(Number(seconds) / 60))}
+              />
             </CollapsibleCard>
 
             <CollapsibleCard
-              id="monitor-section-advanced"
-              title={`${t("form.advancedOptions")}: ${t("monitors.sectionTiming")}`}
+              id="monitor-section-timing"
+              title={t("monitors.sectionTiming")}
               summary={timingSummary}
               open={timingShown}
               onOpenChange={setTimingOpen}
