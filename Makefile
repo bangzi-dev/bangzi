@@ -48,7 +48,7 @@ export ADDR API DATA BIN PID LOG COOKIE ADMIN_USER ADMIN_PASS URL URLS DEV_PASSW
 # both conveniences.
 DEV_ENV := BANGZI_DEV_PASSWORD=$(DEV_PASSWORD) BANGZI_DEV_AUTOLOGIN=$(DEV_AUTOLOGIN)
 
-.PHONY: help web embed build probe worker check ci image run run-bg stop stop-all market-index market-failures sqlc audit
+.PHONY: help web embed build probe worker check ci image smoke-image run run-bg stop stop-all market-index market-failures sqlc audit
 
 help: ## List the available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9_-]+:.*## / {printf "  %-17s %s\n", $$1, $$2}' Makefile
@@ -124,8 +124,16 @@ image: ## Build both container images and run the healthcheck against the server
 	docker build --platform=$(PLATFORM) $(BASE_ARG) -f Dockerfile -t bangzi:ci $(IMAGE_CTX)
 	docker build --platform=$(PLATFORM) $(BASE_ARG) -f Dockerfile.probe -t bangzi-probe:ci $(IMAGE_CTX)
 	docker run --rm bangzi-probe:ci version
+	$(MAKE) --no-print-directory smoke-image SMOKE_IMAGE=bangzi:ci
+
+# The healthcheck half of `image`, split out so the edge workflow can smoke-
+# test its own multi-arch build (loaded for the host platform only) without
+# re-deriving it: a workflow that copies this loop is a second place for the
+# copy to go stale. SMOKE_IMAGE names an already-built server image.
+SMOKE_IMAGE ?=
+smoke-image: ## Run SMOKE_IMAGE and poll its healthcheck until it answers
 	@docker rm -f bangzi-ci-check >/dev/null 2>&1 || true
-	docker run -d --name bangzi-ci-check bangzi:ci
+	docker run -d --name bangzi-ci-check $(SMOKE_IMAGE)
 	@ok=0; \
 	for i in $$(seq 1 15); do \
 		if docker exec bangzi-ci-check /bangzi healthcheck >/dev/null 2>&1; then ok=1; break; \

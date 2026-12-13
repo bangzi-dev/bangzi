@@ -59,18 +59,12 @@ jobs:
           # passed CI is the run's head SHA; a dispatch names its own ref.
           ref: ${{ inputs.ref || github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
       # The Dockerfiles copy prebuilt binaries (see the note at the top of
       # Dockerfile), and the server embeds the SPA, so build it here exactly
       # as release.yml does.
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup
         with:
-          bun-version: latest
-      - run: cd web && bun install --frozen-lockfile
-      - run: make embed
+          embed: "true"
       - name: Cross-compile the image binaries
         run: |
           set -euo pipefail
@@ -95,33 +89,17 @@ jobs:
           done
           mkdir -p .imagectx/docker
           cp -R docker/data .imagectx/docker/
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
       - name: Smoke-test the amd64 server image
         run: |
           set -euo pipefail
           docker build --platform=linux/amd64 -f Dockerfile \
             -t bangzi:edge-smoke .imagectx
-          docker rm -f bangzi-edge-check >/dev/null 2>&1 || true
-          docker run -d --name bangzi-edge-check bangzi:edge-smoke
-          ok=0
-          for i in $(seq 1 15); do
-            if docker exec bangzi-edge-check /bangzi healthcheck >/dev/null 2>&1; then ok=1; break; fi
-            sleep 2
-          done
-          docker rm -f bangzi-edge-check >/dev/null
-          if [ "$ok" -eq 1 ]; then echo "image is healthy"; else echo "image did not become healthy"; exit 1; fi
-      - uses: docker/login-action@v4
+          make smoke-image SMOKE_IMAGE=bangzi:edge-smoke
+      - uses: ./.github/actions/docker-publish
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/login-action@v4
-        if: env.DOCKERHUB_ENABLED == 'true'
-        with:
-          registry: docker.io
-          username: bangzidev
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          ghcr-token: ${{ secrets.GITHUB_TOKEN }}
+          dockerhub-enabled: ${{ env.DOCKERHUB_ENABLED }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
       # Both images, both registries, one buildx run each: the probe must
       # move with the server or edge users end up running a new server
       # against an old probe. `edge` is the rolling channel; the

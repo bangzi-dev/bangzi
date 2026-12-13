@@ -1,0 +1,52 @@
+name: Setup build toolchain
+description: >-
+  The Go/Bun setup every workflow repeats, with switches for the parts a
+  given job does not need (the backend job never touches Bun, the
+  vulnerability job audits the lockfile without installing it).
+
+inputs:
+  go:
+    description: Install Go at the version go.mod pins, with the module cache
+    required: false
+    default: "true"
+  bun:
+    description: Install Bun (latest)
+    required: false
+    default: "true"
+  install:
+    description: Run bun install in web/ against the frozen lockfile
+    required: false
+    default: "true"
+  embed:
+    description: Build the SPA and copy it into the embed directory (make embed)
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v7
+      if: inputs.go == 'true'
+      with:
+        # go.mod carries the patch level, and the images now ship whatever
+        # this toolchain compiles, so the pin lives in one file.
+        go-version-file: go.mod
+        # Covers GOCACHE as well as GOMODCACHE, so the compiled dependency
+        # graph survives between runs; a separate actions/cache step on
+        # ~/.cache/go-build would only duplicate it.
+        cache: true
+    - uses: oven-sh/setup-bun@v2
+      if: inputs.bun == 'true'
+      with:
+        bun-version: latest
+    - run: cd web && bun install --frozen-lockfile
+      if: inputs.install == 'true' && inputs.bun == 'true'
+      shell: bash
+    # The Dockerfiles carry no frontend stage and the embed cannot tell a
+    # missing SPA from a built one (the release notes in release.yml tell
+    # this story), so image-building jobs ask for the embed explicitly.
+    # Jobs that go through `make image` leave this off: the Makefile builds
+    # and embeds as part of its own dependency chain.
+    - run: make embed
+      if: inputs.embed == 'true'
+      shell: bash

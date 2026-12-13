@@ -38,14 +38,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/setup
         with:
-          # go.mod is where the patch level lives, so the pin is not repeated here.
-          go-version-file: go.mod
-          # Covers GOCACHE as well as GOMODCACHE, so the compiled dependency
-          # graph survives between runs; a separate actions/cache step on
-          # ~/.cache/go-build would only duplicate it.
-          cache: true
+          bun: "false"
       - name: Check formatting
         run: |
           unformatted=$(gofmt -l cmd internal)
@@ -69,10 +64,9 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup
         with:
-          bun-version: latest
-      - run: bun install --frozen-lockfile
+          go: "false"
       - run: bun run format:check
       - run: bun run lint
       - run: bun run typecheck
@@ -90,14 +84,7 @@ jobs:
     if: github.event_name != 'pull_request'
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-      - run: cd web && bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       # The images copy the binaries rather than compiling them, which is what
       # GoReleaser hands them too, so this is the same `make image` a developer
       # runs: SPA into the embed directory, both binaries, both images, and the
@@ -241,10 +228,9 @@ jobs:
     if: github.event_name == 'pull_request' || github.event_name == 'schedule'
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/setup
         with:
-          go-version-file: go.mod
-          cache: true
+          install: "false"
       # Pinned: a scanner upgrade is a change to the gate, and it should arrive
       # as a reviewed commit rather than as "CI started failing on its own".
       # v1.10.0 matters here: v1.1.4 pins x/tools 0.29, whose SSA builder panics
@@ -262,8 +248,5 @@ jobs:
       # `bun audit` needs the lockfile and the network, not node_modules, so
       # there is no install step here. Exceptions live in
       # .github/bun-audit-ignore and are read by the script.
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
       - name: Audit the frontend dependencies
         run: bash .github/scripts/frontend-audit.sh
