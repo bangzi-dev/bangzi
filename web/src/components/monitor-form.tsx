@@ -511,14 +511,14 @@ export function MonitorForm({
     }
   };
 
+  // The rail is a plain section index: titles only, so every row has the
+  // same height. Explanations stay with their fields inside the cards.
   const railItems = [
     { id: "monitor-section-basic", title: t("monitors.sectionBasic") },
-    ...(pluginForm.fields.length > 0
-      ? [{ id: "monitor-section-config", title: t("monitors.config"), hint: undefined }]
-      : []),
-    { id: "monitor-section-delivery", title: t("monitors.sectionDelivery"), hint: t("monitors.probesHint") },
-    { id: "monitor-section-advanced", title: t("form.advancedOptions"), hint: t("monitors.sectionTiming") },
-    { id: "monitor-section-other", title: t("monitors.sectionOther"), hint: undefined },
+    ...(pluginForm.fields.length > 0 ? [{ id: "monitor-section-config", title: t("monitors.config") }] : []),
+    { id: "monitor-section-delivery", title: t("monitors.sectionDelivery") },
+    { id: "monitor-section-advanced", title: t("form.advancedOptions") },
+    { id: "monitor-section-other", title: t("monitors.sectionOther") },
   ];
 
   return (
@@ -556,9 +556,6 @@ export function MonitorForm({
                   className="rounded-lg px-3 py-2 text-left transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
                   <span className="block text-sm font-medium">{item.title}</span>
-                  {item.hint ? (
-                    <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{item.hint}</span>
-                  ) : null}
                 </button>
               ))}
             </nav>
