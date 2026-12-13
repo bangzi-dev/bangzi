@@ -66,6 +66,7 @@ func TestValidateEnumLabelsWalkerShapes(t *testing.T) {
 		{"enumLabels-shaped default payload", `{"type":"object","properties":{"cfg":{"type":"object","default":{"enumLabels":{"a":"Alpha"}}}}}`},
 		{"null and large-number values keyed the JS way", `{"type":"object","properties":{"v":{"enum":[null,100000000000000000000,true],"enumLabels":{"null":"Nothing","100000000000000000000":"Big","true":"Yes"}}}}`},
 		{"nested object property", `{"type":"object","properties":{"auth":{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":{"a":"Alpha"}}}}}}`},
+		{"fractional number keyed the JS way", `{"type":"object","properties":{"v":{"enum":[1.5],"enumLabels":{"1.5":"OneHalf"}}}}`},
 	}
 	for _, tc := range accepted {
 		if err := withSchema(tc.schema).Validate(); err != nil {
@@ -76,6 +77,7 @@ func TestValidateEnumLabelsWalkerShapes(t *testing.T) {
 		{"oneOf subschema checked", `{"type":"object","properties":{"mode":{"oneOf":[{"type":"string","enum":["a"],"enumLabels":{"b":"Bee"}}]}}}`, "is not one of the property enum values (a)"},
 		{"whitespace-only label", `{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":{"a":"   "}}}}`, "must be a non-empty string"},
 		{"empty label table", `{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":{}}}}`, "is empty"},
+		{"non-object label table", `{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":"Alpha"}}}`, "must be an object keyed by enum value"},
 	}
 	for _, tc := range rejected {
 		err := withSchema(tc.schema).Validate()
