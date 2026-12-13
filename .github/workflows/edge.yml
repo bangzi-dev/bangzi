@@ -115,7 +115,14 @@ jobs:
             server_tags+=(docker.io/bangzidev/bangzi:edge "docker.io/bangzidev/bangzi:$EDGE_VERSION")
             probe_tags+=(docker.io/bangzidev/bangzi-probe:edge "docker.io/bangzidev/bangzi-probe:$EDGE_VERSION")
           fi
-          tag_args() { printf -- '-t %s ' "$@"; }
+          as_tags() {
+            local -n out=$1; shift
+            out=()
+            local t
+            for t in "$@"; do out+=(-t "$t"); done
+          }
+          as_tags server_args "${server_tags[@]}"
+          as_tags probe_args "${probe_tags[@]}"
           docker buildx build --platform=linux/amd64,linux/arm64 --push \
             -f Dockerfile \
             --label "org.opencontainers.image.title=bangzi" \
@@ -125,7 +132,7 @@ jobs:
             --label "org.opencontainers.image.version=$EDGE_VERSION" \
             --label "org.opencontainers.image.revision=$EDGE_COMMIT" \
             --label "org.opencontainers.image.licenses=Apache-2.0" \
-            $(tag_args "${server_tags[@]}") \
+            "${server_args[@]}" \
             .imagectx
           docker buildx build --platform=linux/amd64,linux/arm64 --push \
             -f Dockerfile.probe \
@@ -136,5 +143,5 @@ jobs:
             --label "org.opencontainers.image.version=$EDGE_VERSION" \
             --label "org.opencontainers.image.revision=$EDGE_COMMIT" \
             --label "org.opencontainers.image.licenses=Apache-2.0" \
-            $(tag_args "${probe_tags[@]}") \
+            "${probe_args[@]}" \
             .imagectx
