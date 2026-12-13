@@ -432,6 +432,7 @@ export const ja: Record<TranslationKey, string> = {
   "form.secretUnreadable": "現在のキーでは保存値を読み取れません。再入力してください。",
   "form.jsonHint": "生の JSON 値です。",
   "form.selectPlaceholder": "選択…",
+  "form.patternInvalid": "Invalid format",
   "form.noFields": "このプラグインはオプションを宣言していません。",
   "form.yes": "はい",
   "form.no": "いいえ",

@@ -30,6 +30,86 @@ func TestValidateAcceptsCompleteNotifier(t *testing.T) {
 	}
 }
 
+func TestValidateEnumLabels(t *testing.T) {
+	withSchema := func(schema string) Manifest {
+		m := notifier()
+		m.ConfigSchema = json.RawMessage(schema)
+		return m
+	}
+	good := withSchema(`{"type":"object","properties":{"mode":{"type":"string","enum":["a","b"],"enumLabels":{"a":"Alpha"}}}}`)
+	if err := good.Validate(); err != nil {
+		t.Fatalf("valid enumLabels rejected: %v", err)
+	}
+	rejected := []struct{ name, schema, want string }{
+		{"unknown value", `{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":{"b":"Bee"}}}}`, "is not one of the property enum values"},
+		{"labels without enum", `{"type":"object","properties":{"mode":{"type":"string","enumLabels":{"a":"Alpha"}}}}`, "requires the property to declare enum values"},
+		{"overlong label", `{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":{"a":"` + strings.Repeat("x", 81) + `"}}}}`, "must fit in 80"},
+		{"empty label", `{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":{"a":""}}}}`, "must be a non-empty string"},
+	}
+	for _, tc := range rejected {
+		err := withSchema(tc.schema).Validate()
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: expected %q, got %v", tc.name, tc.want, err)
+		}
+	}
+}
+
+func TestValidateEnumLabelsWalkerShapes(t *testing.T) {
+	withSchema := func(schema string) Manifest {
+		m := notifier()
+		m.ConfigSchema = json.RawMessage(schema)
+		return m
+	}
+	accepted := []struct{ name, schema string }{
+		{"enum value named enumLabels", `{"type":"object","properties":{"mode":{"type":"string","enum":["enumLabels"],"enumLabels":{"enumLabels":"Self"}}}}`},
+		{"property named enumLabels", `{"type":"object","properties":{"enumLabels":{"type":"string","enum":["x"],"enumLabels":{"x":"Ex"}}}}`},
+		{"enumLabels-shaped default payload", `{"type":"object","properties":{"cfg":{"type":"object","default":{"enumLabels":{"a":"Alpha"}}}}}`},
+		{"null and large-number values keyed the JS way", `{"type":"object","properties":{"v":{"enum":[null,100000000000000000000,true],"enumLabels":{"null":"Nothing","100000000000000000000":"Big","true":"Yes"}}}}`},
+		{"nested object property", `{"type":"object","properties":{"auth":{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":{"a":"Alpha"}}}}}}`},
+		{"fractional number keyed the JS way", `{"type":"object","properties":{"v":{"enum":[1.5],"enumLabels":{"1.5":"OneHalf"}}}}`},
+	}
+	for _, tc := range accepted {
+		if err := withSchema(tc.schema).Validate(); err != nil {
+			t.Errorf("%s: rejected: %v", tc.name, err)
+		}
+	}
+	rejected := []struct{ name, schema, want string }{
+		{"oneOf subschema checked", `{"type":"object","properties":{"mode":{"oneOf":[{"type":"string","enum":["a"],"enumLabels":{"b":"Bee"}}]}}}`, "is not one of the property enum values (a)"},
+		{"whitespace-only label", `{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":{"a":"   "}}}}`, "must be a non-empty string"},
+		{"empty label table", `{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":{}}}}`, "is empty"},
+		{"non-object label table", `{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":"Alpha"}}}`, "must be an object keyed by enum value"},
+	}
+	for _, tc := range rejected {
+		err := withSchema(tc.schema).Validate()
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: expected %q, got %v", tc.name, tc.want, err)
+		}
+	}
+}
+
+func TestValidateConditionalFields(t *testing.T) {
+	withSchema := func(schema string) Manifest {
+		m := notifier()
+		m.ConfigSchema = json.RawMessage(schema)
+		return m
+	}
+	good := withSchema(`{"type":"object","properties":{"mentioning":{"type":"string","enum":["nobody","specify-mobiles"]},"atMobiles":{"type":"array","x-show-when":{"mentioning":"specify-mobiles"},"x-required-when":{"mentioning":"specify-mobiles"}}}}`)
+	if err := good.Validate(); err != nil {
+		t.Fatalf("valid conditional fields rejected: %v", err)
+	}
+	rejected := []struct{ name, schema, want string }{
+		{"unknown sibling", `{"type":"object","properties":{"atMobiles":{"type":"array","x-show-when":{"nope":"x"}}}}`, "references unknown property"},
+		{"value outside enum", `{"type":"object","properties":{"mentioning":{"enum":["nobody"]},"atMobiles":{"type":"array","x-show-when":{"mentioning":"specify-mobiles"}}}}`, "is not one of mentioning enum values"},
+		{"multi-key condition", `{"type":"object","properties":{"a":{"type":"string"},"b":{"type":"string"},"atMobiles":{"type":"array","x-show-when":{"a":"1","b":"2"}}}}`, "single-key"},
+	}
+	for _, tc := range rejected {
+		err := withSchema(tc.schema).Validate()
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: expected %q, got %v", tc.name, tc.want, err)
+		}
+	}
+}
+
 func TestValidateAcceptsNotifierEndpointFields(t *testing.T) {
 	m := notifier()
 	m.Permissions.Network = nil

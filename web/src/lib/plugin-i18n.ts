@@ -14,7 +14,10 @@ const FORM_FIELDS = ["title", "description"] as const;
 export type LocalizedLabels = {
   name: string | null;
   description: string | null;
-  config: Record<string, Partial<Record<(typeof FORM_FIELDS)[number], string>>>;
+  config: Record<
+    string,
+    Partial<Record<(typeof FORM_FIELDS)[number], string>> & { enumLabels?: Record<string, string> }
+  >;
 };
 
 /** Whatever carries plugin labels: an installed manifest or a market entry. */
@@ -32,6 +35,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Text only: the table is plugin author input, and a label reaches the DOM. */
 function text(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
+}
+
+/** An option label: same non-blank rule, plus the 80-code-point cap the validators enforce. */
+function enumLabelText(value: unknown): string | null {
+  if (typeof value !== "string" || value.trim() === "") return null;
+  return [...value].length <= 80 ? value : null;
 }
 
 /**
@@ -55,7 +64,7 @@ export function localeChain(locale: string): string[] {
  * its own. A whole-block fallback would throw away the one translation that exists.
  */
 export function pickLocalized(i18n: PluginI18n | undefined | null, locale: string): LocalizedLabels {
-  const picked: LocalizedLabels = { name: null, description: null, config: {} };
+  const picked: LocalizedLabels = { name: null, description: null, config: Object.create(null) };
   if (!isRecord(i18n)) return picked;
   const chain = localeChain(locale);
 
@@ -76,11 +85,25 @@ export function pickLocalized(i18n: PluginI18n | undefined | null, locale: strin
     if (!isRecord(config)) continue;
     for (const [property, local] of Object.entries(config)) {
       if (!isRecord(local)) continue;
-      const target = (picked.config[property] ??= {});
+      // hasOwn, not ??: a property named __proto__ must not resolve to Object.prototype.
+      if (!Object.hasOwn(picked.config, property)) picked.config[property] = {};
+      const target = picked.config[property];
       for (const field of FORM_FIELDS) {
         if (target[field] === undefined) {
           const value = text(local[field]);
           if (value !== null) target[field] = value;
+        }
+      }
+      if (isRecord(local.enumLabels)) {
+        let labels = target.enumLabels;
+        if (!labels) {
+          labels = Object.create(null) as Record<string, string>;
+          target.enumLabels = labels;
+        }
+        for (const [key, raw] of Object.entries(local.enumLabels)) {
+          if (Object.hasOwn(labels, key)) continue;
+          const value = enumLabelText(raw);
+          if (value !== null) labels[key] = value;
         }
       }
     }
@@ -91,7 +114,7 @@ export function pickLocalized(i18n: PluginI18n | undefined | null, locale: strin
 
 /**
  * A config schema with its field labels localized, shaped for `fieldsFromSchema`.
- * Only `title` and `description` are copied; every other keyword, and the schema
+ * Only `title`, `description` and `enumLabels` are copied; every other keyword, and the schema
  * itself when nothing applies, come back by reference.
  */
 export function localizeSchema(
@@ -99,15 +122,18 @@ export function localizeSchema(
   i18n: PluginI18n | undefined,
   locale: string,
 ): JsonSchema | undefined {
+  return localizeSchemaPicked(schema, pickLocalized(i18n, locale));
+}
+
+function localizeSchemaPicked(schema: JsonSchema | undefined, picked: LocalizedLabels): JsonSchema | undefined {
   if (!schema || !isRecord(schema)) return schema;
-  const picked = pickLocalized(i18n, locale);
   if (Object.keys(picked.config).length === 0) return schema;
   const properties = isRecord(schema.properties) ? schema.properties : null;
   if (!properties) return schema;
 
   const merged: Record<string, unknown> = {};
   for (const [name, definition] of Object.entries(properties)) {
-    const overlay = picked.config[name];
+    const overlay = Object.hasOwn(picked.config, name) ? picked.config[name] : undefined;
     if (!overlay || !isRecord(definition)) {
       merged[name] = definition;
       continue;
@@ -115,6 +141,12 @@ export function localizeSchema(
     merged[name] = { ...definition };
     for (const field of FORM_FIELDS) {
       if (overlay[field] !== undefined) (merged[name] as Record<string, unknown>)[field] = overlay[field];
+    }
+    if (overlay.enumLabels !== undefined) {
+      const root = isRecord(definition.enumLabels) ? definition.enumLabels : {};
+      const labels: Record<string, string> = Object.create(null);
+      Object.assign(labels, root, overlay.enumLabels);
+      (merged[name] as Record<string, unknown>).enumLabels = labels;
     }
   }
   return { ...schema, properties: merged };
@@ -131,6 +163,6 @@ export function localizeDocument(document: Localizable, locale: string): Localiz
   return {
     name: picked.name ?? document.name,
     description: picked.description ?? document.description,
-    configSchema: localizeSchema(document.configSchema, document.i18n, locale),
+    configSchema: localizeSchemaPicked(document.configSchema, picked),
   };
 }

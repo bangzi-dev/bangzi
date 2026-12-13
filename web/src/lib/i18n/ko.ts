@@ -429,6 +429,7 @@ export const ko: Record<TranslationKey, string> = {
   "form.secretUnreadable": "현재 키로는 저장된 값을 읽을 수 없어요. 다시 입력하세요.",
   "form.jsonHint": "원시 JSON 값이에요.",
   "form.selectPlaceholder": "선택…",
+  "form.patternInvalid": "Invalid format",
   "form.noFields": "이 플러그인은 옵션을 선언하지 않았어요.",
   "form.yes": "예",
   "form.no": "아니요",

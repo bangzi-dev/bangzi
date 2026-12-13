@@ -425,6 +425,7 @@ export const en = {
   "form.secretUnreadable": "The stored value cannot be read with the current key. Enter it again.",
   "form.jsonHint": "Raw JSON value.",
   "form.selectPlaceholder": "Select…",
+  "form.patternInvalid": "Invalid format",
   "form.noFields": "This plugin declares no options.",
   "form.yes": "Yes",
   "form.no": "No",

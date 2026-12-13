@@ -431,6 +431,7 @@ export const de: Record<TranslationKey, string> = {
     "Der gespeicherte Wert kann mit dem aktuellen Schlüssel nicht gelesen werden. Geben Sie ihn erneut ein.",
   "form.jsonHint": "Rohes JSON-Wert.",
   "form.selectPlaceholder": "Auswählen…",
+  "form.patternInvalid": "Invalid format",
   "form.noFields": "Dieses Plugin deklariert keine Optionen.",
   "form.yes": "Ja",
   "form.no": "Nein",

@@ -1,6 +1,6 @@
 import { ChevronDown, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { defaultValues, type FieldError, type FormField, type FormValues } from "@/lib/schema-form";
+import { defaultValues, isFieldVisible, type FieldError, type FormField, type FormValues } from "@/lib/schema-form";
 import type { TranslationKey } from "@/lib/i18n";
 import { useI18n } from "@/lib/use-i18n";
 import { Field, FieldContent, FieldDescription, FieldError as FieldErrorMessage, FieldLabel } from "./ui/field";
@@ -23,6 +23,7 @@ const ERROR_KEYS: Record<FieldError, TranslationKey> = {
   enum: "form.enum",
   json: "form.json",
   headers: "form.headersInvalid",
+  pattern: "form.patternInvalid",
 };
 
 type ControlProps = {
@@ -227,7 +228,9 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
           <SelectContent>
             {field.enum.map((option) => (
               <SelectItem key={String(option)} value={String(option)}>
-                {String(option)}
+                {(field.enumLabels && Object.hasOwn(field.enumLabels, String(option))
+                  ? field.enumLabels[String(option)]
+                  : undefined) ?? String(option)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -368,11 +371,12 @@ export function SchemaForm({
   // null until the user toggles: before that, a configured advanced field
   // keeps the section expanded; after, the user's choice wins.
   const [advancedOpen, setAdvancedOpen] = useState<boolean | null>(null);
-  if (fields.length === 0) {
+  const visibleFields = fields.filter((field) => isFieldVisible(field, values));
+  if (visibleFields.length === 0) {
     return <p className="text-xs text-muted-foreground">{t("form.noFields")}</p>;
   }
-  const basic = fields.filter((field) => !field.advanced);
-  const advanced = fields.filter((field) => field.advanced);
+  const basic = visibleFields.filter((field) => !field.advanced);
+  const advanced = visibleFields.filter((field) => field.advanced);
   // Advanced fields holding a non-default value (or an error) start expanded
   // so a configured monitor never hides its own settings.
   const advancedHasError = advanced.some((field) =>

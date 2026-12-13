@@ -412,6 +412,7 @@ export const zhTW: Record<TranslationKey, string> = {
   "form.secretUnreadable": "當前金鑰無法讀取已儲存的值，請重新填寫。",
   "form.jsonHint": "原始 JSON 值。",
   "form.selectPlaceholder": "請選擇…",
+  "form.patternInvalid": "Invalid format",
   "form.noFields": "該外掛沒有宣告任何選項。",
   "form.yes": "是",
   "form.no": "否",

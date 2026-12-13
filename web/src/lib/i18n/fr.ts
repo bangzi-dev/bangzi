@@ -433,6 +433,7 @@ export const fr: Record<TranslationKey, string> = {
   "form.secretUnreadable": "La valeur enregistrée ne peut pas être lue avec la clé actuelle. Saisissez-la à nouveau.",
   "form.jsonHint": "Valeur JSON brute.",
   "form.selectPlaceholder": "Sélectionner…",
+  "form.patternInvalid": "Invalid format",
   "form.noFields": "Ce plugin ne déclare aucune option.",
   "form.yes": "Oui",
   "form.no": "Non",

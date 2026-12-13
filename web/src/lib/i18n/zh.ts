@@ -421,6 +421,7 @@ export const zh: Record<TranslationKey, string> = {
   "form.secretUnreadable": "当前密钥无法读取已保存的值，请重新填写。",
   "form.jsonHint": "原始 JSON 值。",
   "form.selectPlaceholder": "请选择…",
+  "form.patternInvalid": "格式不正确",
   "form.noFields": "该插件没有声明任何选项。",
   "form.yes": "是",
   "form.no": "否",
