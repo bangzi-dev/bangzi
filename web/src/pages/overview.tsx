@@ -1,5 +1,5 @@
 import { ArrowRight } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Chip } from "@/components/chip";
 import { ActiveFilterBar, type ActiveFilter } from "@/components/filter-bar";
@@ -334,67 +334,35 @@ function IncidentRow({ incident, name, now }: { incident: Incident; name: string
   );
 }
 
-export function OverviewPage() {
-  const { t, locale } = useI18n();
-  const { data, error, isPending, isFetching, dataUpdatedAt, refetch } = useDashboardQuery(POLL_MS);
-  const [filter, setFilter] = useState<Filter>(null);
+function SectionHeader({ title, count, children }: { title: string; count: number; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="flex items-center gap-2 text-sm font-semibold">
+        {title}
+        <Chip className="num">{count}</Chip>
+      </h2>
+      {children}
+    </div>
+  );
+}
+
+function MonitorsSection({
+  tiles,
+  filter,
+  onFilterChange,
+  now,
+}: {
+  tiles: { card: MonitorCard; status: Status }[];
+  filter: Filter;
+  onFilterChange: (filter: Filter) => void;
+  now: number;
+}) {
+  const { t } = useI18n();
   const [sort, setSort] = useState<MonitorSort>("status");
-  const [incidentView, setIncidentView] = useState<"ongoing" | "resolved">("ongoing");
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
 
   useSearchShortcut(searchRef);
-
-  const tiles = useMemo(() => {
-    return (data?.monitors ?? [])
-      .map((card) => ({ card, status: aggregateStatus(card.states, card.probeIds, card.probePolicy) }))
-      .sort((a, b) => statusRank(a.status) - statusRank(b.status) || a.card.name.localeCompare(b.card.name));
-  }, [data]);
-
-  // A paused monitor is counted on its own, so the status figures describe the
-  // monitors that are actually being checked.
-  const counts = useMemo(() => {
-    const initial: Counts = { up: 0, down: 0, degraded: 0, pending: 0 };
-    for (const tile of tiles) if (tile.card.enabled) initial[tile.status] += 1;
-    return initial;
-  }, [tiles]);
-
-  const incidents = useMemo(() => data?.incidents ?? [], [data]);
-  const openIncidents = useMemo(() => incidents.filter(isOngoing), [incidents]);
-  const monitorNames = useMemo(
-    () => new Map((data?.monitors ?? []).map((monitor) => [monitor.id, monitor.name])),
-    [data],
-  );
-  // With nothing ongoing, landing on the empty ongoing tab only shows a blank
-  // block — fall back to recently resolved when there is anything to show.
-  const effectiveIncidentView =
-    incidentView === "ongoing" && openIncidents.length === 0 && incidents.some((i) => !isOngoing(i))
-      ? "resolved"
-      : incidentView;
-  const shownIncidents = incidents.filter((incident) =>
-    effectiveIncidentView === "ongoing" ? isOngoing(incident) : !isOngoing(incident),
-  );
-  const pausedCount = tiles.filter((tile) => !tile.card.enabled).length;
-  const checkedTotal = tiles.length - pausedCount;
-  const checked = tiles.filter((tile) => tile.card.enabled);
-  const meanUptime =
-    checked.length > 0 ? checked.reduce((sum, tile) => sum + tile.card.uptime24h, 0) / checked.length : undefined;
-  // One consistent tick for every relative-time label on the page, taken
-  // from the last successful poll rather than Date.now() during render.
-  const now = dataUpdatedAt > 0 ? dataUpdatedAt : Date.now();
-
-  // How long each monitor has been down comes from its open incident, which is
-  // the only place the console records the start of an outage.
-  const downSince = useMemo(() => {
-    const earliest = new Map<number, string>();
-    for (const incident of openIncidents) {
-      const current = earliest.get(incident.monitorId);
-      if (!current || incident.startedAt < current) earliest.set(incident.monitorId, incident.startedAt);
-    }
-    return earliest;
-  }, [openIncidents]);
-
-  const attention = tiles.filter((tile) => !tile.card.enabled || ATTENTION.includes(tile.status));
 
   const visibleTiles = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -429,7 +397,7 @@ export function OverviewPage() {
               filter === "paused"
                 ? t("monitors.paused")
                 : `${t("filter.status")}: ${t(`status.${filter}` as TranslationKey)}`,
-            onRemove: () => setFilter(null),
+            onRemove: () => onFilterChange(null),
           },
         ]),
     ...(search.trim() === ""
@@ -437,9 +405,210 @@ export function OverviewPage() {
       : [{ key: "search", label: `${t("filter.search")}: ${search.trim()}`, onRemove: () => setSearch("") }]),
   ];
   const clearFilters = () => {
-    setFilter(null);
+    onFilterChange(null);
     setSearch("");
   };
+
+  return (
+    <section className="space-y-3">
+      <SectionHeader title={t("overview.monitors")} count={visibleTiles.length}>
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder={t("monitors.searchPlaceholder")}
+            inputRef={searchRef}
+            className="w-52"
+          />
+          <MonitorSortSelect value={sort} onChange={setSort} />
+          <RouteLink
+            route={{ name: "monitors" }}
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+          >
+            {t("overview.viewAll")}
+            <ArrowRight className="size-3" />
+          </RouteLink>
+        </div>
+      </SectionHeader>
+      <ActiveFilterBar filters={activeFilters} onClearAll={clearFilters} />
+      {visibleTiles.length === 0 ? (
+        <EmptyBlock
+          message={rowsEmpty(tiles.length, filter, t)}
+          action={
+            tiles.length === 0 ? (
+              <Button size="sm" render={<RouteLink route={{ name: "monitors" }} />}>
+                {t("monitors.new")}
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" onClick={clearFilters}>
+                {t("filter.clearAll")}
+              </Button>
+            )
+          }
+        />
+      ) : (
+        <Panel className="divide-y divide-border/60 gap-0 py-0">
+          <div className="flex items-center gap-3 px-4 py-2 text-[11px] font-medium text-muted-foreground" aria-hidden>
+            <span className="w-7 shrink-0" />
+            <span className="min-w-0 flex-1">
+              {t("monitors.name")} · {t("overview.colTarget")}
+            </span>
+            <span className="hidden w-24 shrink-0 sm:block">{t("overview.uptime24h")}</span>
+            <span className="num w-16 shrink-0 text-right">{t("overview.colUptime")}</span>
+            <span className="num hidden w-20 shrink-0 text-right md:inline">{t("overview.colLatency")}</span>
+            <span className="num hidden w-24 shrink-0 text-right lg:inline">{t("overview.colLastCheck")}</span>
+          </div>
+          {visibleTiles.map((tile) => (
+            <MonitorRow key={tile.card.id} card={tile.card} status={tile.status} now={now} />
+          ))}
+        </Panel>
+      )}
+    </section>
+  );
+}
+
+function AttentionSection({
+  tiles,
+  downSince,
+  now,
+}: {
+  tiles: { card: MonitorCard; status: Status }[];
+  downSince: Map<number, string>;
+  now: number;
+}) {
+  const { t } = useI18n();
+  if (tiles.length === 0) return null;
+  return (
+    <section className="space-y-3">
+      <SectionHeader title={t("overview.attention")} count={tiles.length} />
+      <Panel className="divide-y divide-border/60 gap-0 py-0">
+        {tiles.map((tile) => {
+          const startedAt = downSince.get(tile.card.id);
+          return (
+            <AttentionRow
+              key={tile.card.id}
+              card={tile.card}
+              status={tile.status}
+              downForSec={startedAt === undefined ? undefined : (now - Date.parse(startedAt)) / 1000}
+            />
+          );
+        })}
+      </Panel>
+    </section>
+  );
+}
+
+function IncidentsSection({
+  incidents,
+  monitorNames,
+  now,
+}: {
+  incidents: Incident[];
+  monitorNames: Map<number, string>;
+  now: number;
+}) {
+  const { t } = useI18n();
+  const [view, setView] = useState<"ongoing" | "resolved">("ongoing");
+  const [touched, setTouched] = useState(false);
+  const ongoingIncidents = useMemo(() => incidents.filter(isOngoing), [incidents]);
+  const resolvedIncidents = useMemo(() => incidents.filter((incident) => !isOngoing(incident)), [incidents]);
+
+  // With nothing ongoing, landing on the empty ongoing tab only shows a blank
+  // block — fall back to recently resolved when there is anything to show.
+  // Latching the fallback into state keeps the tab control honest (its value
+  // is the real state) and stops the view flipping back when a new incident
+  // appears while the reader is on the resolved list; an explicit tab pick
+  // (touched) is always respected.
+  useEffect(() => {
+    if (!touched && view === "ongoing" && ongoingIncidents.length === 0 && resolvedIncidents.length > 0) {
+      setView("resolved");
+      setTouched(true);
+    }
+  }, [touched, view, ongoingIncidents.length, resolvedIncidents.length]);
+
+  if (incidents.length === 0) return null;
+  const shownIncidents = view === "ongoing" ? ongoingIncidents : resolvedIncidents;
+
+  return (
+    <section id="overview-incidents" className="scroll-mt-6 space-y-3">
+      <SectionHeader title={t("overview.incidents")} count={shownIncidents.length}>
+        <Tabs
+          value={view}
+          onValueChange={(value) => {
+            setTouched(true);
+            setView(value as "ongoing" | "resolved");
+          }}
+        >
+          <TabsList>
+            <TabsTrigger value="ongoing">{t("overview.ongoing")}</TabsTrigger>
+            <TabsTrigger value="resolved">{t("overview.recentlyResolved")}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </SectionHeader>
+      {shownIncidents.length === 0 ? (
+        <EmptyBlock message={t("overview.noIncidents")} />
+      ) : (
+        <Panel className="divide-y divide-border/60 gap-0 py-0">
+          {shownIncidents.map((incident) => (
+            <IncidentRow
+              key={incident.id}
+              incident={incident}
+              name={monitorNames.get(incident.monitorId) ?? `#${incident.monitorId}`}
+              now={now}
+            />
+          ))}
+        </Panel>
+      )}
+    </section>
+  );
+}
+
+export function OverviewPage() {
+  const { t, locale } = useI18n();
+  const { data, error, isPending, isFetching, dataUpdatedAt, refetch } = useDashboardQuery(POLL_MS);
+  const [filter, setFilter] = useState<Filter>(null);
+
+  const tiles = useMemo(() => {
+    return (data?.monitors ?? [])
+      .map((card) => ({ card, status: aggregateStatus(card.states, card.probeIds, card.probePolicy) }))
+      .sort((a, b) => statusRank(a.status) - statusRank(b.status) || a.card.name.localeCompare(b.card.name));
+  }, [data]);
+
+  // A paused monitor is counted on its own, so the status figures describe the
+  // monitors that are actually being checked.
+  const counts = useMemo(() => {
+    const initial: Counts = { up: 0, down: 0, degraded: 0, pending: 0 };
+    for (const tile of tiles) if (tile.card.enabled) initial[tile.status] += 1;
+    return initial;
+  }, [tiles]);
+
+  const incidents = useMemo(() => data?.incidents ?? [], [data]);
+  const openIncidents = useMemo(() => incidents.filter(isOngoing), [incidents]);
+  const monitorNames = useMemo(
+    () => new Map((data?.monitors ?? []).map((monitor) => [monitor.id, monitor.name])),
+    [data],
+  );
+  const pausedCount = tiles.filter((tile) => !tile.card.enabled).length;
+  const checkedTotal = tiles.length - pausedCount;
+  const checked = tiles.filter((tile) => tile.card.enabled);
+  const meanUptime =
+    checked.length > 0 ? checked.reduce((sum, tile) => sum + tile.card.uptime24h, 0) / checked.length : undefined;
+  // One consistent tick for every relative-time label on the page, taken
+  // from the last successful poll rather than Date.now() during render.
+  const now = dataUpdatedAt > 0 ? dataUpdatedAt : Date.now();
+
+  // How long each monitor has been down comes from its open incident, which is
+  // the only place the console records the start of an outage.
+  const downSince = useMemo(() => {
+    const earliest = new Map<number, string>();
+    for (const incident of openIncidents) {
+      const current = earliest.get(incident.monitorId);
+      if (!current || incident.startedAt < current) earliest.set(incident.monitorId, incident.startedAt);
+    }
+    return earliest;
+  }, [openIncidents]);
+
+  const attention = tiles.filter((tile) => !tile.card.enabled || ATTENTION.includes(tile.status));
 
   return (
     <>
@@ -474,122 +643,10 @@ export function OverviewPage() {
             onFilter={setFilter}
           />
 
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="flex items-center gap-2 text-sm font-semibold">
-                {t("overview.monitors")}
-                <Chip className="num">{visibleTiles.length}</Chip>
-              </h2>
-              <div className="flex flex-wrap items-center gap-3">
-                <SearchInput
-                  value={search}
-                  onChange={setSearch}
-                  placeholder={t("monitors.searchPlaceholder")}
-                  inputRef={searchRef}
-                  className="w-52"
-                />
-                <MonitorSortSelect value={sort} onChange={setSort} />
-                <RouteLink
-                  route={{ name: "monitors" }}
-                  className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  {t("overview.viewAll")}
-                  <ArrowRight className="size-3" />
-                </RouteLink>
-              </div>
-            </div>
-            <ActiveFilterBar filters={activeFilters} onClearAll={clearFilters} />
-            {visibleTiles.length === 0 ? (
-              <EmptyBlock
-                message={rowsEmpty(tiles.length, filter, t)}
-                action={
-                  tiles.length === 0 ? (
-                    <Button size="sm" render={<RouteLink route={{ name: "monitors" }} />}>
-                      {t("monitors.new")}
-                    </Button>
-                  ) : (
-                    <Button size="sm" variant="outline" onClick={clearFilters}>
-                      {t("filter.clearAll")}
-                    </Button>
-                  )
-                }
-              />
-            ) : (
-              <Panel className="divide-y divide-border/60 gap-0 py-0">
-                <div
-                  className="flex items-center gap-3 px-4 py-2 text-[11px] font-medium text-muted-foreground"
-                  aria-hidden
-                >
-                  <span className="w-7 shrink-0" />
-                  <span className="min-w-0 flex-1">
-                    {t("monitors.name")} · {t("overview.colTarget")}
-                  </span>
-                  <span className="hidden w-24 shrink-0 sm:block">{t("overview.uptime24h")}</span>
-                  <span className="num w-16 shrink-0 text-right">{t("overview.colUptime")}</span>
-                  <span className="num hidden w-20 shrink-0 text-right md:inline">{t("overview.colLatency")}</span>
-                  <span className="num hidden w-24 shrink-0 text-right lg:inline">{t("overview.colLastCheck")}</span>
-                </div>
-                {visibleTiles.map((tile) => (
-                  <MonitorRow key={tile.card.id} card={tile.card} status={tile.status} now={now} />
-                ))}
-              </Panel>
-            )}
-          </section>
-          {attention.length > 0 ? (
-            <section className="space-y-3">
-              <h2 className="flex items-center gap-2 text-sm font-semibold">
-                {t("overview.attention")}
-                <Chip className="num">{attention.length}</Chip>
-              </h2>
-              <Panel className="divide-y divide-border/60 gap-0 py-0">
-                {attention.map((tile) => {
-                  const startedAt = downSince.get(tile.card.id);
-                  return (
-                    <AttentionRow
-                      key={tile.card.id}
-                      card={tile.card}
-                      status={tile.status}
-                      downForSec={startedAt === undefined ? undefined : (now - Date.parse(startedAt)) / 1000}
-                    />
-                  );
-                })}
-              </Panel>
-            </section>
-          ) : null}
+          <MonitorsSection tiles={tiles} filter={filter} onFilterChange={setFilter} now={now} />
+          <AttentionSection tiles={attention} downSince={downSince} now={now} />
 
-          {(data?.incidents ?? []).length > 0 ? (
-            <section id="overview-incidents" className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="flex items-center gap-2 text-sm font-semibold">
-                  {t("overview.incidents")}
-                  <Chip className="num">{shownIncidents.length}</Chip>
-                </h2>
-                <Tabs
-                  value={effectiveIncidentView}
-                  onValueChange={(value) => setIncidentView(value as "ongoing" | "resolved")}
-                >
-                  <TabsList>
-                    <TabsTrigger value="ongoing">{t("overview.ongoing")}</TabsTrigger>
-                    <TabsTrigger value="resolved">{t("overview.recentlyResolved")}</TabsTrigger>
-                  </TabsList>
-                </Tabs>
-              </div>
-              {shownIncidents.length === 0 ? (
-                <EmptyBlock message={t("overview.noIncidents")} />
-              ) : (
-                <Panel className="divide-y divide-border/60 gap-0 py-0">
-                  {shownIncidents.map((incident) => (
-                    <IncidentRow
-                      key={incident.id}
-                      incident={incident}
-                      name={monitorNames.get(incident.monitorId) ?? `#${incident.monitorId}`}
-                      now={now}
-                    />
-                  ))}
-                </Panel>
-              )}
-            </section>
-          ) : null}
+          <IncidentsSection incidents={incidents} monitorNames={monitorNames} now={now} />
         </>
       ) : null}
     </>
