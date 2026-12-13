@@ -595,7 +595,7 @@ func (r *Renderer) handleFeed(w http.ResponseWriter, req *http.Request) {
 	}
 	incidents = attached
 
-	feed := buildFeed(page, absoluteURL(req, "/status/"+page.Slug), pageMonitorNames(page, monitors), incidents, now)
+	feed := buildFeed(page, absoluteURL(req, "/status/"+page.Slug), pageMonitorNames(page, monitors), pageMonitorTargets(monitors), incidents, now)
 	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	if _, err := io.WriteString(w, xml.Header); err != nil {
@@ -869,6 +869,7 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 	worst := model.StatusUp
 	rendered := 0
 	names := make(map[int64]string, len(ids))
+	targets := make(map[int64]string, len(ids))
 	for _, group := range groups {
 		view := groupView{Name: group.Name}
 		for _, entry := range group.Monitors {
@@ -883,6 +884,7 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 				name = monitor.Name
 			}
 			names[monitor.ID] = name
+			targets[monitor.ID] = monitor.Target
 
 			row := monitorView{
 				ID:      monitor.ID,
@@ -902,7 +904,7 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 			} else {
 				status, message := monitorStatus(statesByMonitor[monitor.ID], scoped)
 				row.Status = string(status)
-				row.LastMessage = message
+				row.LastMessage = publicMessage(message, monitor.Target)
 				switch status {
 				case model.StatusDown:
 					worst = model.StatusDown
@@ -966,7 +968,7 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 		data.Announcements = append(data.Announcements, view)
 	}
 
-	history, older, err := r.history(ctx, page, ids, names, before, cfg.Timezone)
+	history, older, err := r.history(ctx, page, ids, names, targets, before, cfg.Timezone)
 	if err != nil {
 		return pageData{}, err
 	}
@@ -991,7 +993,7 @@ func (r *Renderer) build(ctx context.Context, page model.StatusPage, now, before
 			ProbeID:     incident.ProbeID,
 			StartedAt:   incident.StartedAt.Format(time.RFC3339),
 			Since:       humanDuration(now.Sub(incident.StartedAt)),
-			Error:       incident.LastError,
+			Error:       publicMessage(incident.LastError, monitorByID[incident.MonitorID].Target),
 		})
 	}
 	return data, nil
@@ -1004,6 +1006,7 @@ func (r *Renderer) history(
 	page model.StatusPage,
 	ids []int64,
 	names map[int64]string,
+	targets map[int64]string,
 	before time.Time,
 	timezone string,
 ) ([]historyDay, string, error) {
@@ -1028,7 +1031,7 @@ func (r *Renderer) history(
 		}
 		entries = append(entries, historyEntry{
 			Title:     name + " was down",
-			Detail:    incident.LastError,
+			Detail:    publicMessage(incident.LastError, targets[incident.MonitorID]),
 			StartedAt: incident.StartedAt.Format(time.RFC3339),
 			Duration:  humanDuration(incident.ResolvedAt.Sub(incident.StartedAt)),
 			at:        incident.StartedAt,
@@ -1133,6 +1136,16 @@ func pageMonitorNames(page model.StatusPage, monitors []model.Monitor) map[int64
 		}
 	}
 	return byID
+}
+
+// pageMonitorTargets maps each monitor to the address it checks, for
+// scrubbing public renderings of its check messages (see publicMessage).
+func pageMonitorTargets(monitors []model.Monitor) map[int64]string {
+	targets := make(map[int64]string, len(monitors))
+	for _, monitor := range monitors {
+		targets[monitor.ID] = monitor.Target
+	}
+	return targets
 }
 
 // newestOnly keeps the last bar of a strip, which is the most recent reading.

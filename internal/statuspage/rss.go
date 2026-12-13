@@ -37,7 +37,9 @@ type rssItem struct {
 
 // buildFeed turns the incidents of a page into an RSS document. The link of
 // every item points at the page itself: an incident has no page of its own.
-func buildFeed(page model.StatusPage, link string, names map[int64]string, incidents []model.Incident, now time.Time) rssFeed {
+// Incident descriptions pass through publicMessage like every other public
+// rendering, so a check address inside an error cannot ride out in the feed.
+func buildFeed(page model.StatusPage, link string, names, targets map[int64]string, incidents []model.Incident, now time.Time) rssFeed {
 	channel := rssChannel{
 		Title:         page.RSSTitle,
 		Link:          link,
@@ -59,7 +61,7 @@ func buildFeed(page model.StatusPage, link string, names map[int64]string, incid
 		if name == "" {
 			name = fmt.Sprintf("monitor %d", incident.MonitorID)
 		}
-		description := incident.LastError
+		description := publicMessage(incident.LastError, targets[incident.MonitorID])
 		if incident.ResolvedAt != nil {
 			description = fmt.Sprintf("Resolved after %s. %s", humanDuration(incident.ResolvedAt.Sub(incident.StartedAt)), description)
 		}

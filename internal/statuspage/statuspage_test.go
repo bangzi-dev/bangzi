@@ -1277,3 +1277,56 @@ func TestFeedIgnoresDetachedProbeIncidents(t *testing.T) {
 		t.Error("the detached location's incident must not appear in the feed")
 	}
 }
+
+// A down monitor's error message is where a check address most easily
+// slips onto a public page: the stored message is kept verbatim for the
+// operator, but every public rendering of it — the monitor row, the data
+// document, ongoing and past incidents, and the RSS feed — must scrub
+// the address (here, a *url.Error spelling out the URL and the dialled
+// IP) while staying readable.
+func TestPublicErrorMessagesAreScrubbed(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+	leaky := `Get "https://api.example.com/health?token=s3cr3t": dial tcp 192.0.2.40:443: connect: connection refused`
+
+	now := time.Now().UTC()
+	if err := f.store.UpsertMonitorState(ctx, model.MonitorState{
+		MonitorID: f.monitorID, ProbeID: model.LocalProbeID,
+		Status: model.StatusDown, LastCheckAt: &now, LastMessage: leaky,
+	}); err != nil {
+		t.Fatalf("seed down state: %v", err)
+	}
+	if _, err := f.store.CreateIncident(ctx, model.Incident{
+		MonitorID: f.monitorID, ProbeID: model.LocalProbeID,
+		StartedAt: now.Add(-time.Hour), LastError: leaky,
+	}); err != nil {
+		t.Fatalf("seed open incident: %v", err)
+	}
+	resolvedID, err := f.store.CreateIncident(ctx, model.Incident{
+		MonitorID: f.monitorID, ProbeID: model.LocalProbeID,
+		StartedAt: now.Add(-48 * time.Hour), LastError: leaky,
+	})
+	if err != nil {
+		t.Fatalf("seed resolved incident: %v", err)
+	}
+	if err := f.store.ResolveIncident(ctx, resolvedID, now.Add(-47*time.Hour)); err != nil {
+		t.Fatalf("resolve incident: %v", err)
+	}
+	f.page(t, "public", nil)
+
+	absent := []string{"api.example.com", "192.0.2.40", "s3cr3t"}
+	for _, path := range []string{"/status/public", "/status/public/data.json", "/status/public/rss.xml"} {
+		code, body := get(t, f.handler, path)
+		if code != http.StatusOK {
+			t.Fatalf("%s = %d", path, code)
+		}
+		for _, leaked := range absent {
+			if strings.Contains(body, leaked) {
+				t.Errorf("%s leaks %q", path, leaked)
+			}
+		}
+		if !strings.Contains(body, "connection refused") {
+			t.Errorf("%s must keep the readable part of the error", path)
+		}
+	}
+}
