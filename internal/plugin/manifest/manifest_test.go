@@ -87,6 +87,29 @@ func TestValidateEnumLabelsWalkerShapes(t *testing.T) {
 	}
 }
 
+func TestValidateConditionalFields(t *testing.T) {
+	withSchema := func(schema string) Manifest {
+		m := notifier()
+		m.ConfigSchema = json.RawMessage(schema)
+		return m
+	}
+	good := withSchema(`{"type":"object","properties":{"mentioning":{"type":"string","enum":["nobody","specify-mobiles"]},"atMobiles":{"type":"array","x-show-when":{"mentioning":"specify-mobiles"},"x-required-when":{"mentioning":"specify-mobiles"}}}}`)
+	if err := good.Validate(); err != nil {
+		t.Fatalf("valid conditional fields rejected: %v", err)
+	}
+	rejected := []struct{ name, schema, want string }{
+		{"unknown sibling", `{"type":"object","properties":{"atMobiles":{"type":"array","x-show-when":{"nope":"x"}}}}`, "references unknown property"},
+		{"value outside enum", `{"type":"object","properties":{"mentioning":{"enum":["nobody"]},"atMobiles":{"type":"array","x-show-when":{"mentioning":"specify-mobiles"}}}}`, "is not one of mentioning enum values"},
+		{"multi-key condition", `{"type":"object","properties":{"a":{"type":"string"},"b":{"type":"string"},"atMobiles":{"type":"array","x-show-when":{"a":"1","b":"2"}}}}`, "single-key"},
+	}
+	for _, tc := range rejected {
+		err := withSchema(tc.schema).Validate()
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: expected %q, got %v", tc.name, tc.want, err)
+		}
+	}
+}
+
 func TestValidateAcceptsNotifierEndpointFields(t *testing.T) {
 	m := notifier()
 	m.Permissions.Network = nil

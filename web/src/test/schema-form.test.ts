@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import {
   buildConfig,
+  clearHiddenFields,
+  isFieldVisible,
   defaultValues,
   fieldsFromSchema,
   validateFields,
@@ -288,4 +290,48 @@ test("a headers field validates rows and builds back into an object", () => {
     headers: { Accept: "x" },
   });
   expect(buildConfig(fields, { headers: {} })).toEqual({});
+});
+
+test("conditional fields: visibility, required-when, item pattern, and clearing on switch", () => {
+  const conditional: JsonSchema = {
+    type: "object",
+    properties: {
+      mentioning: { type: "string", enum: ["nobody", "specify-mobiles", "specify-users"] },
+      atMobiles: {
+        type: "array",
+        items: { type: "string", pattern: "^1[3-9]\\d{9}$" },
+        "x-show-when": { mentioning: "specify-mobiles" },
+        "x-required-when": { mentioning: "specify-mobiles" },
+      },
+      atUserIds: {
+        type: "array",
+        items: { type: "string", pattern: "^[A-Za-z0-9_-]+$" },
+        "x-show-when": { mentioning: "specify-users" },
+        "x-required-when": { mentioning: "specify-users" },
+      },
+    },
+  };
+  const fields = fieldsFromSchema(conditional);
+  const byName = (n: string) => fields.find((f) => f.name === n)!;
+  // Hidden unless the controlling value matches.
+  expect(isFieldVisible(byName("atMobiles"), { mentioning: "specify-mobiles" })).toBe(true);
+  expect(isFieldVisible(byName("atMobiles"), { mentioning: "nobody" })).toBe(false);
+  expect(isFieldVisible(byName("atMobiles"), {})).toBe(false);
+  // Required only in its mode; hidden fields never error.
+  expect(validateFields(fields, { mentioning: "specify-mobiles", atMobiles: [] }).atMobiles).toBe("required");
+  expect(validateFields(fields, { mentioning: "nobody", atMobiles: [] }).atMobiles).toBeUndefined();
+  expect(validateFields(fields, { mentioning: "specify-users", atUserIds: ["u_1"] }).atUserIds).toBeUndefined();
+  // Per-entry pattern validation.
+  expect(validateFields(fields, { mentioning: "specify-mobiles", atMobiles: ["12345"] }).atMobiles).toBe("pattern");
+  expect(
+    validateFields(fields, { mentioning: "specify-mobiles", atMobiles: ["13800000000"] }).atMobiles,
+  ).toBeUndefined();
+  // Switching the controller clears the now-hidden list; seeding does not.
+  const switched = clearHiddenFields(
+    fields,
+    { mentioning: "specify-users", atMobiles: ["13800000000"], atUserIds: ["u1"] },
+    "mentioning",
+  );
+  expect(switched.atMobiles).toEqual([]);
+  expect(switched.atUserIds).toEqual(["u1"]);
 });

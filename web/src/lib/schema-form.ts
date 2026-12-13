@@ -2,7 +2,7 @@ import { headerRowsFromValue, headerValueFromRows, validateHeaderRows } from "./
 
 export type FieldType = "string" | "number" | "integer" | "boolean" | "array" | "object" | "json" | "headers";
 
-export type FieldError = "required" | "number" | "integer" | "enum" | "json" | "headers";
+export type FieldError = "required" | "number" | "integer" | "enum" | "json" | "headers" | "pattern";
 
 export type FormField = {
   /** Dot path into the config object, e.g. `auth.token`. */
@@ -27,7 +27,16 @@ export type FormField = {
   duration?: boolean;
   /** Declared with `"x-advanced": true`: grouped under a collapsed "Advanced options" section. */
   advanced?: boolean;
+  /** `"x-show-when": {"<sibling>": "<value>"}`: rendered only while that sibling holds the value. */
+  visibleWhen?: FieldCondition;
+  /** `"x-required-when": {"<sibling>": "<value>"}`: required only while that sibling holds the value. */
+  requiredWhen?: FieldCondition;
+  /** JSON Schema `pattern` for a string field, or `items.pattern` for an array of strings. */
+  pattern?: string;
+  itemPattern?: string;
 };
+
+export type FieldCondition = { path: string; equals: string };
 
 export type FormValues = Record<string, unknown>;
 
@@ -102,6 +111,53 @@ function fieldType(schema: JsonSchema): FieldType {
   return "json";
 }
 
+function parseCondition(raw: unknown, siblingPath: (key: string) => string): FieldCondition | undefined {
+  if (!isRecord(raw)) return undefined;
+  const entries = Object.entries(raw);
+  if (entries.length !== 1) return undefined;
+  const [[key, value]] = entries;
+  if (typeof value !== "string") return undefined;
+  return { path: siblingPath(key), equals: value };
+}
+
+function conditionHolds(condition: FieldCondition, values: FormValues): boolean {
+  return String(values[condition.path] ?? "") === condition.equals;
+}
+
+/** A field without a condition is always visible; seeded legacy values stay put until its controller changes. */
+export function isFieldVisible(field: FormField, values: FormValues): boolean {
+  return !field.visibleWhen || conditionHolds(field.visibleWhen, values);
+}
+
+function matchesPattern(pattern: string, value: string): boolean {
+  try {
+    return new RegExp(pattern).test(value);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Mirrors Uptime Kuma's mentioning switch: when a controlling field changes,
+ * every field it governs that is now hidden is cleared, so a stale list from
+ * the previous mode is never saved alongside the new one. Seeding alone does
+ * not clear — a legacy config whose controller was never set keeps its lists
+ * until the operator actually switches.
+ */
+export function clearHiddenFields(fields: FormField[], values: FormValues, changedPath: string): FormValues {
+  const govern = (list: FormField[]) => {
+    for (const field of list) {
+      if (field.fields) govern(field.fields);
+      const condition = field.visibleWhen ?? field.requiredWhen;
+      if (!condition || condition.path !== changedPath) continue;
+      if (isFieldVisible(field, values)) continue;
+      values[field.path] = field.type === "array" ? [] : undefined;
+    }
+  };
+  govern(fields);
+  return values;
+}
+
 function toField(name: string, path: string, raw: unknown, required: boolean, secrets: SecretStates): FormField {
   const schema = isRecord(raw) ? raw : {};
   const type = fieldType(schema);
@@ -123,6 +179,18 @@ function toField(name: string, path: string, raw: unknown, required: boolean, se
   if (typeof schema.description === "string" && schema.description.length > 0) field.description = schema.description;
   if (schema.format === "duration" && (field.type === "integer" || field.type === "number")) field.duration = true;
   if (schema["x-advanced"] === true) field.advanced = true;
+  const siblingPath = (key: string) => {
+    const dot = path.lastIndexOf(".");
+    return dot >= 0 ? path.slice(0, dot + 1) + key : key;
+  };
+  const visibleWhen = parseCondition(schema["x-show-when"], siblingPath);
+  if (visibleWhen) field.visibleWhen = visibleWhen;
+  const requiredWhen = parseCondition(schema["x-required-when"], siblingPath);
+  if (requiredWhen) field.requiredWhen = requiredWhen;
+  if (typeof schema.pattern === "string" && schema.pattern !== "") field.pattern = schema.pattern;
+  if (isRecord(schema.items) && typeof schema.items.pattern === "string" && schema.items.pattern !== "") {
+    field.itemPattern = schema.items.pattern;
+  }
   if (Array.isArray(schema.enum)) {
     const options = schema.enum.filter(
       (value): value is string | number => typeof value === "string" || typeof value === "number",
@@ -212,13 +280,16 @@ export function valuesFromConfig(fields: FormField[], config: Record<string, unk
   return values;
 }
 
-function validateField(field: FormField, value: unknown): FieldError | undefined {
+function validateField(field: FormField, value: unknown, values: FormValues): FieldError | undefined {
   if (field.type === "object") return undefined;
   // A blank secret keeps what is stored, so it only fails when nothing is
   // stored or when the stored value can no longer be read.
   if (field.secret && isEmpty(value) && value !== null && field.configured === "set") return undefined;
   if (field.secret && isEmpty(value) && value !== null && field.configured === "unreadable") return "required";
-  if (field.required && isEmpty(value)) return "required";
+  if (!isFieldVisible(field, values)) return undefined;
+  const requiredNow =
+    field.required || (field.requiredWhen !== undefined && conditionHolds(field.requiredWhen, values));
+  if (requiredNow && isEmpty(value)) return "required";
   if (isEmpty(value)) return undefined;
   if (field.type === "number" || field.type === "integer") {
     const parsed = typeof value === "number" ? value : Number(value);
@@ -236,6 +307,12 @@ function validateField(field: FormField, value: unknown): FieldError | undefined
     }
   }
   if (field.enum && !field.enum.includes(value as string | number)) return "enum";
+  if (field.pattern && typeof value === "string" && !matchesPattern(field.pattern, value)) return "pattern";
+  if (field.itemPattern && Array.isArray(value)) {
+    for (const item of value) {
+      if (typeof item === "string" && item.trim() !== "" && !matchesPattern(field.itemPattern, item)) return "pattern";
+    }
+  }
   return undefined;
 }
 
@@ -247,7 +324,7 @@ export function validateFields(fields: FormField[], values: FormValues): Record<
         assign(errors, path, error);
       continue;
     }
-    const error = validateField(field, values[field.path]);
+    const error = validateField(field, values[field.path], values);
     if (error) assign(errors, field.path, error);
   }
   return errors;

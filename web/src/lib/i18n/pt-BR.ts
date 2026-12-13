@@ -429,6 +429,7 @@ export const ptBR: Record<TranslationKey, string> = {
   "form.secretUnreadable": "O valor salvo não pode ser lido com a chave atual. Digite-o novamente.",
   "form.jsonHint": "Valor JSON bruto.",
   "form.selectPlaceholder": "Selecionar…",
+  "form.patternInvalid": "Invalid format",
   "form.noFields": "Este plugin não declara opções.",
   "form.yes": "Sim",
   "form.no": "Não",

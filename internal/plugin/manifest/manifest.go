@@ -240,6 +240,9 @@ func (m Manifest) Validate() error {
 			if problems := enumLabelProblems(m.ConfigSchema); len(problems) > 0 {
 				add("configSchema", strings.Join(problems, "; "))
 			}
+			if problems := conditionalFieldProblems(m.ConfigSchema); len(problems) > 0 {
+				add("configSchema", strings.Join(problems, "; "))
+			}
 			if paths := secretPathsUnderArrays(m.ConfigSchema); len(paths) > 0 {
 				// A stored secret is addressed by its dotted path, which has no
 				// stable meaning once array items are reordered or removed.
@@ -543,6 +546,76 @@ func enumLabelsProblem(labels any, property map[string]any, where string) []stri
 		}
 	}
 	return problems
+}
+
+// conditionalFieldProblems checks x-show-when / x-required-when references on
+// top-level properties: each must be a single-key {sibling: value} object
+// naming a declared sibling property, and when that sibling declares enum
+// values the required value must be one of them.
+func conditionalFieldProblems(raw json.RawMessage) []string {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var doc struct {
+		Properties map[string]map[string]any `json:"properties"`
+	}
+	if err := dec.Decode(&doc); err != nil || doc.Properties == nil {
+		return nil
+	}
+	var problems []string
+	for _, property := range sortedKeysAny(doc.Properties) {
+		def := doc.Properties[property]
+		for _, keyword := range []string{"x-show-when", "x-required-when"} {
+			rawCondition, present := def[keyword]
+			if !present {
+				continue
+			}
+			at := "properties." + property + "." + keyword
+			condition, ok := rawCondition.(map[string]any)
+			if !ok || len(condition) != 1 {
+				problems = append(problems, at+" must be a single-key {sibling: value} object")
+				continue
+			}
+			for key, value := range condition {
+				sibling, known := doc.Properties[key]
+				if !known {
+					problems = append(problems, at+" references unknown property \""+key+"\"")
+					continue
+				}
+				text, ok := value.(string)
+				if !ok {
+					problems = append(problems, at+" value must be a string")
+					continue
+				}
+				if rawEnum, isEnum := sibling["enum"].([]any); isEnum {
+					found := false
+					var declared []string
+					for _, item := range rawEnum {
+						k := enumValueKey(item)
+						declared = append(declared, k)
+						if k == text {
+							found = true
+						}
+					}
+					if !found {
+						problems = append(problems, at+" value \""+text+"\" is not one of "+key+" enum values ("+strings.Join(declared, ", ")+")")
+					}
+				}
+			}
+		}
+	}
+	if len(problems) > 1 {
+		sort.Strings(problems)
+	}
+	return problems
+}
+
+func sortedKeysAny(m map[string]map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func validateHostEntry(entry string) error {

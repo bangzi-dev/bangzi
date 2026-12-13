@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   buildConfig,
+  clearHiddenFields,
   fieldsFromSchema,
   validateFields,
   valuesFromConfig,
@@ -31,7 +32,8 @@ export function usePluginConfigForm(
     setErrors({});
   }, [fields, config]);
 
-  const onChange = (path: string, value: unknown) => setValues((current) => ({ ...current, [path]: value }));
+  const onChange = (path: string, value: unknown) =>
+    setValues((current) => clearHiddenFields(fields, { ...current, [path]: value }, path));
 
   const validate = () => {
     const next = validateFields(fields, values);

@@ -440,6 +440,7 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "form.secretUnreadable": "Сохранённое значение нельзя прочитать текущим ключом. Введите его снова.",
   "form.jsonHint": "Исходное значение JSON.",
   "form.selectPlaceholder": "Выбрать…",
+  "form.patternInvalid": "Invalid format",
   "form.noFields": "Этот плагин не объявляет параметров.",
   "form.yes": "Да",
   "form.no": "Нет",
