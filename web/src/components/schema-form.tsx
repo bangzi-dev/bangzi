@@ -366,7 +366,8 @@ export function SchemaForm({
   errors,
   onChange,
   idPrefix,
-}: Omit<ControlProps, "field"> & { fields: FormField[] }) {
+  columns = false,
+}: Omit<ControlProps, "field"> & { fields: FormField[]; columns?: boolean }) {
   const { t } = useI18n();
   // null until the user toggles: before that, a configured advanced field
   // keeps the section expanded; after, the user's choice wins.
@@ -396,9 +397,27 @@ export function SchemaForm({
       idPrefix={idPrefix}
     />
   );
+  // Wide editors (nested objects, arrays, headers, raw JSON) keep a full
+  // row; short controls pair up on wide layouts so a page-width form does
+  // not spend one row per scalar field.
+  const wide = (field: FormField) =>
+    field.type === "object" ||
+    field.type === "array" ||
+    field.type === "headers" ||
+    field.type === "json" ||
+    field.type === "boolean";
+  const renderColumns = (list: FormField[]) => (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {list.map((field) => (
+        <div key={field.path} className={wide(field) ? "min-w-0 sm:col-span-2" : "min-w-0"}>
+          {renderField(field)}
+        </div>
+      ))}
+    </div>
+  );
   return (
     <div className="flex flex-col gap-3">
-      {basic.map(renderField)}
+      {columns ? renderColumns(basic) : basic.map(renderField)}
       {advanced.length > 0 ? (
         <Collapsible open={advancedShown} onOpenChange={setAdvancedOpen}>
           {/* px-0 (no negative margin) keeps the trigger text aligned with the field labels without pushing its box left of the content edge, where the dialog scroll areas (px-1) would clip its focus ring. */}
@@ -411,7 +430,9 @@ export function SchemaForm({
               <span className="size-1.5 rounded-full bg-primary" aria-hidden />
             ) : null}
           </CollapsibleTrigger>
-          <CollapsibleContent className="flex flex-col gap-3 pt-2">{advanced.map(renderField)}</CollapsibleContent>
+          <CollapsibleContent className={columns ? "pt-2" : "flex flex-col gap-3 pt-2"}>
+            {columns ? renderColumns(advanced) : advanced.map(renderField)}
+          </CollapsibleContent>
         </Collapsible>
       ) : null}
     </div>

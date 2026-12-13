@@ -86,8 +86,8 @@ export function useMonitorsQuery(pollMs?: number) {
   return useQuery(monitorsQueryOptions(pollMs));
 }
 
-export function useMonitorQuery(id: number) {
-  return useQuery(monitorQueryOptions(id));
+export function useMonitorQuery(id: number, enabled = true) {
+  return useQuery({ ...monitorQueryOptions(id), enabled: enabled && id > 0 });
 }
 
 export function useMonitorResultsQuery(id: number, probeId: string | undefined, range: TimeRange, pollMs?: number) {

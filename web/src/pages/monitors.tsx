@@ -13,7 +13,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import { MonitorForm } from "@/components/monitor-form";
+import { navigate } from "@/lib/router";
 import { Panel } from "@/components/panel";
 import { ConfirmActionDialog } from "@/components/confirm-dialog";
 import { Chip } from "@/components/chip";
@@ -78,10 +78,6 @@ export function MonitorsPage() {
   const [view, setView] = useState<"groups" | "all">("groups");
   const [sort, setSort] = useState<MonitorSort>("status");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string | null>>(new Set());
-  const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<Monitor | undefined>(undefined);
-  const [cloning, setCloning] = useState<Monitor | undefined>(undefined);
-  const [presetKind, setPresetKind] = useState<MonitorKind | undefined>(undefined);
   const [deleting, setDeleting] = useState<Monitor | undefined>(undefined);
   const [busyId, setBusyId] = useState<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -137,10 +133,7 @@ export function MonitorsPage() {
   }, [visible]);
 
   const openCreate = (kind?: MonitorKind) => {
-    setEditing(undefined);
-    setCloning(undefined);
-    setPresetKind(kind);
-    setFormOpen(true);
+    navigate({ name: "monitor-new", kind });
   };
 
   const toggleEnabled = async (monitor: Monitor, enabled: boolean) => {
@@ -282,14 +275,7 @@ export function MonitorsPage() {
             <MoreHorizontal />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              onClick={() => {
-                setEditing(monitor);
-                setCloning(undefined);
-                setPresetKind(undefined);
-                setFormOpen(true);
-              }}
-            >
+            <DropdownMenuItem onClick={() => navigate({ name: "monitor-edit", id: monitor.id })}>
               <Pencil />
               {t("action.edit")}
             </DropdownMenuItem>
@@ -301,14 +287,7 @@ export function MonitorsPage() {
               <Zap />
               {t("action.checkNow")}
             </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => {
-                setEditing(undefined);
-                setCloning(monitor);
-                setPresetKind(undefined);
-                setFormOpen(true);
-              }}
-            >
+            <DropdownMenuItem onClick={() => navigate({ name: "monitor-new", cloneId: monitor.id })}>
               <CopyPlus />
               {t("monitors.clone")}
             </DropdownMenuItem>
@@ -501,17 +480,6 @@ export function MonitorsPage() {
             })}
           </div>
         )
-      ) : null}
-
-      {formOpen ? (
-        <MonitorForm
-          open={formOpen}
-          onOpenChange={setFormOpen}
-          monitor={editing}
-          cloneFrom={cloning}
-          presetKind={presetKind}
-          onSaved={() => void invalidateMonitorQueries(queryClient, editing?.id)}
-        />
       ) : null}
 
       <ConfirmActionDialog
