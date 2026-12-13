@@ -102,18 +102,20 @@ jobs:
           dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
       # Both images, both registries, one buildx run each: the probe must
       # move with the server or edge users end up running a new server
-      # against an old probe. `edge` is the rolling channel; the
-      # commit-suffixed tag is the immutable handle a rollback or a bug
-      # report can point at. The formal tags (latest, vX) are never
-      # touched here — they belong to release.yml alone.
+      # against an old probe. `edge` is a rolling channel only — every
+      # publish overwrites the same tag and no per-commit tags are pushed.
+      # The exact commit stays identifiable from the image's revision label
+      # and the binary's embedded version (`edge-<short-sha>`), so a bug
+      # report can still name its commit. The formal tags (latest, vX) are
+      # never touched here — they belong to release.yml alone.
       - name: Build and push both images
         run: |
           set -euo pipefail
-          server_tags=(ghcr.io/bangzi-dev/bangzi:edge "ghcr.io/bangzi-dev/bangzi:$EDGE_VERSION")
-          probe_tags=(ghcr.io/bangzi-dev/bangzi-probe:edge "ghcr.io/bangzi-dev/bangzi-probe:$EDGE_VERSION")
+          server_tags=(ghcr.io/bangzi-dev/bangzi:edge)
+          probe_tags=(ghcr.io/bangzi-dev/bangzi-probe:edge)
           if [ "$DOCKERHUB_ENABLED" = 'true' ]; then
-            server_tags+=(docker.io/bangzidev/bangzi:edge "docker.io/bangzidev/bangzi:$EDGE_VERSION")
-            probe_tags+=(docker.io/bangzidev/bangzi-probe:edge "docker.io/bangzidev/bangzi-probe:$EDGE_VERSION")
+            server_tags+=(docker.io/bangzidev/bangzi:edge)
+            probe_tags+=(docker.io/bangzidev/bangzi-probe:edge)
           fi
           server_args=()
           for t in "${server_tags[@]}"; do server_args+=(-t "$t"); done
