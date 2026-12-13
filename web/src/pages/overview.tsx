@@ -239,7 +239,7 @@ function AttentionRow({ card, status, downForSec }: { card: MonitorCard; status:
 }
 
 function MonitorRow({ card, status }: { card: MonitorCard; status: Status }) {
-  const { locale } = useI18n();
+  const { t, locale } = useI18n();
   const paused = !card.enabled;
   const lastCheck = card.states
     .map((state) => state.lastCheckAt)
@@ -263,12 +263,15 @@ function MonitorRow({ card, status }: { card: MonitorCard; status: Status }) {
         <StatusMeter ratio={card.uptime24h} status={status} />
       </div>
       <span className="num w-16 shrink-0 text-right text-xs">
+        <span className="sr-only">{t("overview.colUptime")}: </span>
         {card.states.length === 0 ? EMPTY : formatPercent(card.uptime24h, 2, locale)}
       </span>
-      <span className="num hidden w-20 text-right text-xs text-muted-foreground md:inline">
+      <span className="num hidden w-20 shrink-0 text-right text-xs text-muted-foreground md:inline">
+        <span className="sr-only">{t("overview.colLatency")}: </span>
         {formatLatency(card.avgLatency24h)}
       </span>
       <span className="num hidden w-24 shrink-0 text-right text-xs text-muted-foreground lg:inline">
+        <span className="sr-only">{t("overview.colLastCheck")}: </span>
         {formatRelativeTime(lastCheck, Date.now(), locale)}
       </span>
     </div>
@@ -482,6 +485,19 @@ export function OverviewPage() {
               />
             ) : (
               <Panel className="divide-y divide-border/60 gap-0 py-0">
+                <div
+                  className="flex items-center gap-3 px-4 py-2 text-[11px] font-medium text-muted-foreground"
+                  aria-hidden
+                >
+                  <span className="w-7 shrink-0" />
+                  <span className="min-w-0 flex-1">
+                    {t("monitors.name")} · {t("overview.colTarget")}
+                  </span>
+                  <span className="hidden w-24 shrink-0 sm:block">{t("overview.uptime24h")}</span>
+                  <span className="num w-16 shrink-0 text-right">{t("overview.colUptime")}</span>
+                  <span className="num hidden w-20 shrink-0 text-right md:inline">{t("overview.colLatency")}</span>
+                  <span className="num hidden w-24 shrink-0 text-right lg:inline">{t("overview.colLastCheck")}</span>
+                </div>
                 {visibleTiles.map((tile) => (
                   <MonitorRow key={tile.card.id} card={tile.card} status={tile.status} />
                 ))}
