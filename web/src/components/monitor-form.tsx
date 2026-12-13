@@ -118,6 +118,53 @@ function NumberField({
   );
 }
 
+/**
+ * A card that can fold away, showing a one-line summary of its current
+ * values while collapsed. Optional sections (delivery, other, timing)
+ * start folded at their defaults; required/core sections stay expanded
+ * via FormSection. Callers own the open state so non-default stored
+ * values and errors can force a section open.
+ */
+function CollapsibleCard({
+  id,
+  title,
+  summary,
+  open,
+  onOpenChange,
+  children,
+}: {
+  id: string;
+  title: string;
+  summary: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <Panel id={id} className="scroll-mt-6 px-(--card-spacing)">
+      <Collapsible open={open} onOpenChange={onOpenChange}>
+        <CollapsibleTrigger
+          render={
+            <button
+              type="button"
+              className="flex w-full items-center justify-between gap-4 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            />
+          }
+        >
+          <span className="min-w-0">
+            <span className="block text-base font-semibold tracking-tight">{title}</span>
+            {!open ? <span className="mt-1 block truncate text-sm text-muted-foreground">{summary}</span> : null}
+          </span>
+          <ChevronDown className={cn("size-4 shrink-0 transition-transform", open && "rotate-180")} aria-hidden />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="pt-4">
+          <div className="flex flex-col gap-4">{children}</div>
+        </CollapsibleContent>
+      </Collapsible>
+    </Panel>
+  );
+}
+
 /** One task-sized section of the page: a titled card, not a flat heading. */
 function FormSection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -231,6 +278,8 @@ export function MonitorForm({
   // defaults and expands itself when a stored monitor carries non-default
   // timing, mirroring the schema form's advanced-fields rule.
   const [timingOpen, setTimingOpen] = useState<boolean | null>(null);
+  const [deliveryOpen, setDeliveryOpen] = useState<boolean | null>(null);
+  const [otherOpen, setOtherOpen] = useState<boolean | null>(null);
   // A sub-20s interval the user touched this visit asks once before saving;
   // an untouched stored short interval does not nag.
   const lowIntervalEdited = useRef(false);
@@ -387,9 +436,7 @@ export function MonitorForm({
   // Timing lives in Advanced settings: collapsed while it holds the
   // defaults a new monitor ships with, expanded when a stored monitor
   // carries its own timing or a validation error needs a visible field.
-  const timingHasError = ["intervalSec", "timeoutSec", "retries", "retryIntervalSec", "quorum"].some(
-    (key) => numericErrors[key],
-  );
+  const timingHasError = ["intervalSec", "timeoutSec", "retries", "retryIntervalSec"].some((key) => numericErrors[key]);
   const timingIsDefault = intervalTotal === 60 && timeoutTotal === 10 && retriesAmount === 2 && retryTotal === 30;
   const timingShown = timingHasError || (timingOpen ?? !timingIsDefault);
   const timingSummary = [
@@ -397,6 +444,36 @@ export function MonitorForm({
     `${t("monitors.timeout")} ${timeoutTotal !== null ? formatDuration(timeoutTotal, locale) : timeoutSec || "—"}`,
     `${t("monitors.retries")} ${retries.trim() || "0"}`,
   ].join(" · ");
+
+  // Locations & notifications and Other follow the same rule as timing:
+  // folded while they hold the defaults a new monitor ships with
+  // (local only, no channels, remind off, any-location policy), expanded
+  // when a stored monitor carries non-default delivery/other values or
+  // a validation error needs a visible field. The summary keeps the
+  // folded state legible, so a monitor with no channel still reads as one.
+  const deliveryHasError = Boolean(numericErrors.remindAfterMin || numericErrors.quorum);
+  const deliveryIsDefault =
+    probeIds.length === 1 &&
+    probeIds[0] === "local" &&
+    channelIds.length === 0 &&
+    policy === "any" &&
+    remindAmount === 0;
+  const deliveryShown = deliveryHasError || (deliveryOpen ?? !deliveryIsDefault);
+  const deliverySummary = [
+    probeOptions
+      .filter((option) => probeIds.includes(option.value))
+      .map((option) => option.label)
+      .join(", "),
+    channelOptions
+      .filter((option) => channelIds.includes(Number(option.value)))
+      .map((option) => option.label)
+      .join(", "),
+    policyPreview,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const otherShown = otherOpen ?? (tags.length > 0 || !enabled);
+  const otherSummary = `${enabled ? t("monitors.enabled") : t("monitors.paused")}${tags.length > 0 ? ` · ${tags.join(", ")}` : ""}`;
 
   // Validates the whole form and builds the payload, or reports the first
   // problem on its field and returns null. Shared by save and draft-test so
@@ -516,9 +593,13 @@ export function MonitorForm({
   const railItems = [
     { id: "monitor-section-basic", title: t("monitors.sectionBasic") },
     ...(pluginForm.fields.length > 0 ? [{ id: "monitor-section-config", title: t("monitors.config") }] : []),
-    { id: "monitor-section-delivery", title: t("monitors.sectionDelivery") },
-    { id: "monitor-section-advanced", title: t("form.advancedOptions") },
-    { id: "monitor-section-other", title: t("monitors.sectionOther") },
+    { id: "monitor-section-delivery", title: t("monitors.sectionDelivery"), expand: () => setDeliveryOpen(true) },
+    {
+      id: "monitor-section-advanced",
+      title: t("form.advancedOptions"),
+      expand: () => setTimingOpen(true),
+    },
+    { id: "monitor-section-other", title: t("monitors.sectionOther"), expand: () => setOtherOpen(true) },
   ];
 
   return (
@@ -552,7 +633,10 @@ export function MonitorForm({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => scrollToSection(item.id)}
+                  onClick={() => {
+                    item.expand?.();
+                    scrollToSection(item.id);
+                  }}
                   className="flex h-11 items-center rounded-lg px-3 text-left transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
                   <span className="block text-sm font-medium">{item.title}</span>
@@ -673,7 +757,13 @@ export function MonitorForm({
               </FormSection>
             ) : null}
 
-            <FormSection id="monitor-section-delivery" title={t("monitors.sectionDelivery")}>
+            <CollapsibleCard
+              id="monitor-section-delivery"
+              title={t("monitors.sectionDelivery")}
+              summary={deliverySummary}
+              open={deliveryShown}
+              onOpenChange={setDeliveryOpen}
+            >
               <Field>
                 <FieldLabel>{t("monitors.probes")}</FieldLabel>
                 <OptionChips
@@ -757,78 +847,65 @@ export function MonitorForm({
                   <FieldDescription>{policyPreview}</FieldDescription>
                 </Field>
               </div>
-            </FormSection>
+            </CollapsibleCard>
 
-            <Panel id="monitor-section-advanced" className="scroll-mt-6 px-(--card-spacing)">
-              <Collapsible open={timingShown} onOpenChange={setTimingOpen}>
-                <CollapsibleTrigger
-                  render={
-                    <button
-                      type="button"
-                      className="flex w-full items-center justify-between gap-4 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-                    />
-                  }
-                >
-                  <span className="min-w-0">
-                    <span className="block text-base font-semibold tracking-tight">
-                      {t("form.advancedOptions")}: {t("monitors.sectionTiming")}
-                    </span>
-                    {!timingShown ? (
-                      <span className="mt-1 block truncate text-sm text-muted-foreground">{timingSummary}</span>
-                    ) : null}
-                  </span>
-                  <ChevronDown
-                    className={cn("size-4 shrink-0 transition-transform", timingShown && "rotate-180")}
-                    aria-hidden
+            <CollapsibleCard
+              id="monitor-section-advanced"
+              title={`${t("form.advancedOptions")}: ${t("monitors.sectionTiming")}`}
+              summary={timingSummary}
+              open={timingShown}
+              onOpenChange={setTimingOpen}
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <DurationField
+                  id="monitor-interval"
+                  label={t("monitors.interval")}
+                  value={intervalSec}
+                  invalid={numericErrors.intervalSec}
+                  warning={lowIntervalWarning}
+                  description={rangeDescription(INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)}
+                  presets={[60, 300, 1800, 3600].map((seconds) => ({ seconds }))}
+                  onChange={handleIntervalChange}
+                />
+                <DurationField
+                  id="monitor-timeout"
+                  label={t("monitors.timeout")}
+                  value={timeoutSec}
+                  units={["second", "minute"]}
+                  invalid={numericErrors.timeoutSec}
+                  warning={timeoutWarning}
+                  description={rangeDescription(TIMEOUT_MIN_SEC, TIMEOUT_MAX_SEC)}
+                  onChange={setTimeoutSec}
+                />
+                <NumberField
+                  id="monitor-retries"
+                  label={t("monitors.retries")}
+                  value={retries}
+                  min={0}
+                  errorText={numericErrors.retries}
+                  onChange={setRetries}
+                />
+                {!retryDisabled ? (
+                  <DurationField
+                    id="monitor-retry-interval"
+                    label={t("monitors.retryInterval")}
+                    value={retryIntervalSec}
+                    invalid={numericErrors.retryIntervalSec}
+                    warning={retryLowWarning}
+                    description={rangeDescription(RETRY_INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)}
+                    onChange={handleRetryIntervalChange}
                   />
-                </CollapsibleTrigger>
-                <CollapsibleContent className="pt-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <DurationField
-                      id="monitor-interval"
-                      label={t("monitors.interval")}
-                      value={intervalSec}
-                      invalid={numericErrors.intervalSec}
-                      warning={lowIntervalWarning}
-                      description={rangeDescription(INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)}
-                      presets={[60, 300, 1800, 3600].map((seconds) => ({ seconds }))}
-                      onChange={handleIntervalChange}
-                    />
-                    <DurationField
-                      id="monitor-timeout"
-                      label={t("monitors.timeout")}
-                      value={timeoutSec}
-                      units={["second", "minute"]}
-                      invalid={numericErrors.timeoutSec}
-                      warning={timeoutWarning}
-                      description={rangeDescription(TIMEOUT_MIN_SEC, TIMEOUT_MAX_SEC)}
-                      onChange={setTimeoutSec}
-                    />
-                    <NumberField
-                      id="monitor-retries"
-                      label={t("monitors.retries")}
-                      value={retries}
-                      min={0}
-                      errorText={numericErrors.retries}
-                      onChange={setRetries}
-                    />
-                    {!retryDisabled ? (
-                      <DurationField
-                        id="monitor-retry-interval"
-                        label={t("monitors.retryInterval")}
-                        value={retryIntervalSec}
-                        invalid={numericErrors.retryIntervalSec}
-                        warning={retryLowWarning}
-                        description={rangeDescription(RETRY_INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)}
-                        onChange={handleRetryIntervalChange}
-                      />
-                    ) : null}
-                  </div>
-                </CollapsibleContent>
-              </Collapsible>
-            </Panel>
+                ) : null}
+              </div>
+            </CollapsibleCard>
 
-            <FormSection id="monitor-section-other" title={t("monitors.sectionOther")}>
+            <CollapsibleCard
+              id="monitor-section-other"
+              title={t("monitors.sectionOther")}
+              summary={otherSummary}
+              open={otherShown}
+              onOpenChange={setOtherOpen}
+            >
               <TagsField
                 id="monitor-tags"
                 label={t("monitors.tags")}
@@ -849,7 +926,7 @@ export function MonitorForm({
                   onCheckedChange={setEnabled}
                 />
               </Field>
-            </FormSection>
+            </CollapsibleCard>
           </div>
         </div>
 
