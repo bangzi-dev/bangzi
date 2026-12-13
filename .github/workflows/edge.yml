@@ -1,0 +1,162 @@
+name: Edge
+
+# A rolling preview channel, deliberately separate from the release pipeline:
+# merging to main and landing a green CI run publishes the `edge` images, with
+# no tag, no GitHub release and nothing for a maintainer to click. It is not a
+# nightly build — it follows main commit by commit, and stays put until the
+# next green merge replaces it.
+#
+# workflow_run fires off the completed CI run, so this workflow never
+# re-decides whether a commit is worth publishing: CI already ran the tests
+# and built and health-checked both images on this exact commit. The manual
+# dispatch is the escape hatch for putting one chosen commit back on `edge`
+# (e.g. after a bad merge is reverted), and it smoke-tests before pushing
+# because no CI run stands behind an arbitrary SHA.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit or ref to publish (blank = the default branch HEAD)
+        required: false
+        type: string
+
+# Only the newest edge build matters: a superseded run still building wastes
+# the runner and can only publish a staler commit over a fresher one, so a
+# newer trigger cancels it. The push step is kept short and runs last, after
+# the smoke test, so the window where a cancellation could leave a
+# half-pushed tag is the push itself rather than the whole build.
+concurrency:
+  group: edge
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write # push to ghcr.io
+
+jobs:
+  edge:
+    name: Publish edge images
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # A workflow_run from a fork carries a read-only token and belongs to the
+    # fork's package namespace, not this one; publishing would fail, not
+    # misbehave, but a red run on every fork push helps nobody.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.head_repository.full_name == github.repository
+    env:
+      # Same fork story as release.yml: no Docker Hub token, no Docker Hub
+      # names, ghcr alone.
+      DOCKERHUB_ENABLED: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # workflow_run runs off the default branch and the commit that
+          # passed CI is the run's head SHA; a dispatch names its own ref.
+          ref: ${{ inputs.ref || github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      # The Dockerfiles copy prebuilt binaries (see the note at the top of
+      # Dockerfile), and the server embeds the SPA, so build it here exactly
+      # as release.yml does.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: cd web && bun install --frozen-lockfile
+      - run: make embed
+      - name: Cross-compile the image binaries
+        run: |
+          set -euo pipefail
+          # Report the channel and commit, not a release version: a bug
+          # report against edge should name its commit without anyone
+          # having to ask. The commit is read from the checkout itself, so
+          # a dispatch that names a branch publishes that branch's HEAD
+          # commit, not the ref text.
+          version="edge-$(git rev-parse --short=7 HEAD)"
+          commit="$(git rev-parse HEAD)"
+          date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "EDGE_VERSION=$version" >> "$GITHUB_ENV"
+          echo "EDGE_COMMIT=$commit" >> "$GITHUB_ENV"
+          for arch in amd64 arm64; do
+            ctx=".imagectx/linux/$arch"
+            mkdir -p "$ctx"
+            for bin in bangzi bangzi-probe bangzi-worker; do
+              CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build \
+                -ldflags "-s -w -X main.version=$version -X main.commit=$commit -X main.date=$date" \
+                -o "$ctx/$bin" "./cmd/$bin"
+            done
+          done
+          mkdir -p .imagectx/docker
+          cp -R docker/data .imagectx/docker/
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - name: Smoke-test the amd64 server image
+        run: |
+          set -euo pipefail
+          docker build --platform=linux/amd64 -f Dockerfile \
+            -t bangzi:edge-smoke .imagectx
+          docker rm -f bangzi-edge-check >/dev/null 2>&1 || true
+          docker run -d --name bangzi-edge-check bangzi:edge-smoke
+          ok=0
+          for i in $(seq 1 15); do
+            if docker exec bangzi-edge-check /bangzi healthcheck >/dev/null 2>&1; then ok=1; break; fi
+            sleep 2
+          done
+          docker rm -f bangzi-edge-check >/dev/null
+          if [ "$ok" -eq 1 ]; then echo "image is healthy"; else echo "image did not become healthy"; exit 1; fi
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/login-action@v4
+        if: env.DOCKERHUB_ENABLED == 'true'
+        with:
+          registry: docker.io
+          username: bangzidev
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # Both images, both registries, one buildx run each: the probe must
+      # move with the server or edge users end up running a new server
+      # against an old probe. `edge` is the rolling channel; the
+      # commit-suffixed tag is the immutable handle a rollback or a bug
+      # report can point at. The formal tags (latest, vX) are never
+      # touched here — they belong to release.yml alone.
+      - name: Build and push both images
+        run: |
+          set -euo pipefail
+          server_tags=(ghcr.io/bangzi-dev/bangzi:edge "ghcr.io/bangzi-dev/bangzi:$EDGE_VERSION")
+          probe_tags=(ghcr.io/bangzi-dev/bangzi-probe:edge "ghcr.io/bangzi-dev/bangzi-probe:$EDGE_VERSION")
+          if [ "$DOCKERHUB_ENABLED" = 'true' ]; then
+            server_tags+=(docker.io/bangzidev/bangzi:edge "docker.io/bangzidev/bangzi:$EDGE_VERSION")
+            probe_tags+=(docker.io/bangzidev/bangzi-probe:edge "docker.io/bangzidev/bangzi-probe:$EDGE_VERSION")
+          fi
+          tag_args() { printf -- '-t %s ' "$@"; }
+          docker buildx build --platform=linux/amd64,linux/arm64 --push \
+            -f Dockerfile \
+            --label "org.opencontainers.image.title=bangzi" \
+            --label "org.opencontainers.image.description=Self-hosted uptime monitor with a plugin ecosystem" \
+            --label "org.opencontainers.image.url=https://github.com/bangzi-dev/bangzi" \
+            --label "org.opencontainers.image.source=https://github.com/bangzi-dev/bangzi" \
+            --label "org.opencontainers.image.version=$EDGE_VERSION" \
+            --label "org.opencontainers.image.revision=$EDGE_COMMIT" \
+            --label "org.opencontainers.image.licenses=Apache-2.0" \
+            $(tag_args "${server_tags[@]}") \
+            .imagectx
+          docker buildx build --platform=linux/amd64,linux/arm64 --push \
+            -f Dockerfile.probe \
+            --label "org.opencontainers.image.title=bangzi-probe" \
+            --label "org.opencontainers.image.description=Self-hosted uptime monitor with a plugin ecosystem" \
+            --label "org.opencontainers.image.url=https://github.com/bangzi-dev/bangzi" \
+            --label "org.opencontainers.image.source=https://github.com/bangzi-dev/bangzi" \
+            --label "org.opencontainers.image.version=$EDGE_VERSION" \
+            --label "org.opencontainers.image.revision=$EDGE_COMMIT" \
+            --label "org.opencontainers.image.licenses=Apache-2.0" \
+            $(tag_args "${probe_tags[@]}") \
+            .imagectx

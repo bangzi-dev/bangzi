@@ -556,6 +556,13 @@ Images carry `vX.Y.Z`, `vX.Y`, `vX` and (for non-prereleases) `latest`, so pinni
 install shapes and, computed from the diff against the previous tag, whether the
 release adds a SQLite migration.
 
+Alongside the release tags there is a rolling preview channel: every merge to
+`main` with a green CI run publishes `edge` (plus an immutable
+`edge-<short-sha>` tag) for both images, with no release cut. It is for trying
+what is on main right now, not a promise: a migration that lands on `edge` may
+not run backwards to a release, so back up `/data` before following it, and pin
+the `edge-<short-sha>` tag if you want to stay on one specific build.
+
 Forks without a `DOCKERHUB_TOKEN` secret still release: the Docker Hub login is
 skipped and the `docker.io` image names are dropped from `.goreleaser.yaml`, so
 the images go to `ghcr.io` alone. `release-tag-guard.sh`,
