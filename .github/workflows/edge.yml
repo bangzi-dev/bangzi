@@ -115,14 +115,10 @@ jobs:
             server_tags+=(docker.io/bangzidev/bangzi:edge "docker.io/bangzidev/bangzi:$EDGE_VERSION")
             probe_tags+=(docker.io/bangzidev/bangzi-probe:edge "docker.io/bangzidev/bangzi-probe:$EDGE_VERSION")
           fi
-          as_tags() {
-            local -n out=$1; shift
-            out=()
-            local t
-            for t in "$@"; do out+=(-t "$t"); done
-          }
-          as_tags server_args "${server_tags[@]}"
-          as_tags probe_args "${probe_tags[@]}"
+          server_args=()
+          for t in "${server_tags[@]}"; do server_args+=(-t "$t"); done
+          probe_args=()
+          for t in "${probe_tags[@]}"; do probe_args+=(-t "$t"); done
           docker buildx build --platform=linux/amd64,linux/arm64 --push \
             -f Dockerfile \
             --label "org.opencontainers.image.title=bangzi" \
