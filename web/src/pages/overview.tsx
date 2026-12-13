@@ -85,8 +85,8 @@ function StatCard({
   return (
     <Panel
       className={cn(
-        "relative gap-1.5 p-3.5 transition sm:gap-2 sm:p-5",
-        onClick && "cursor-pointer hover:-translate-y-0.5 hover:ring-brand/40",
+        "relative gap-1.5 p-3.5 transition-[transform,box-shadow] sm:gap-2 sm:p-5",
+        onClick && "cursor-pointer motion-safe:hover:-translate-y-0.5 hover:ring-brand/40",
         active && "bg-brand-soft ring-brand",
       )}
     >
@@ -145,7 +145,7 @@ function StatusSummary({
             {alert ? (
               <span
                 className={cn(
-                  "absolute inset-0 rounded-full opacity-30 animate-ping",
+                  "absolute inset-0 rounded-full opacity-30 animate-ping motion-reduce:animate-none",
                   headline.status === "down" ? "bg-down" : "bg-degraded",
                 )}
               />
