@@ -98,58 +98,26 @@ jobs:
           # GoReleaser reads git history and publishes through the API, never with a
           # git push, so the token has no business staying in .git/config.
           persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          # go.mod carries the patch level (1.27.5), and the images now ship whatever
-          # this toolchain compiles, so the pin lives in one file.
-          go-version-file: go.mod
-          cache: true
       # Unlike the Dockerfile, GoReleaser has no frontend stage, and the embed
       # cannot tell the difference: a fresh checkout holds only dist/.gitkeep,
       # `all:dist` is satisfied by it, the build succeeds, and every request on
       # the released binary answers 404. So the SPA is built into the embed
-      # directory here. The generated files are gitignored, which keeps the
-      # working tree clean enough for GoReleaser's git check.
-      - uses: oven-sh/setup-bun@v2
+      # directory here (embed: "true"). The generated files are gitignored,
+      # which keeps the working tree clean enough for GoReleaser's git check.
+      - uses: ./.github/actions/setup
         with:
-          bun-version: latest
-      - name: Install web dependencies
-        run: cd web && bun install --frozen-lockfile
-      - name: Build the SPA into the embed directory
-        run: make embed
-      # dockers_v2 builds linux/amd64 and linux/arm64 in a single buildx run, and an
-      # amd64 runner only reaches the second one through binfmt. Native arm64 runners
-      # are the alternative, but they mean splitting the release across jobs and merging
-      # the manifests by hand.
-      #
-      # A dry run skips the image pipe entirely, so it needs neither of these.
-      - uses: docker/setup-qemu-action@v4
-        if: env.DRY_RUN != 'true'
-      - uses: docker/setup-buildx-action@v4
-        if: env.DRY_RUN != 'true'
-      # The builds go out through buildx with use: buildx, so the builder needs
-      # the credentials before GoReleaser runs; GITHUB_TOKEN is what is allowed
-      # to write the package here.
-      - uses: docker/login-action@v4
+          embed: "true"
+      # dockers_v2 builds linux/amd64 and linux/arm64 in a single buildx run
+      # through QEMU, and the builder needs the registry credentials before
+      # GoReleaser runs. A dry run skips the image pipe entirely, so it needs
+      # none of this; a fork without the Docker Hub token gets no Docker Hub
+      # login and no Docker Hub names, and releases to GHCR alone.
+      - uses: ./.github/actions/docker-publish
         if: env.DRY_RUN != 'true'
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      # Docker Hub needs a personal access token with Read & Write, not the account
-      # password. The username is public information, and it is the namespace the
-      # images are named under in .goreleaser.yaml, so only the token is a secret.
-      #
-      # The login is skipped when the token is absent, and .goreleaser.yaml drops
-      # the docker.io image names in the same case, so a fork releases to ghcr
-      # instead of failing on a step it cannot satisfy. Skipping the login rather
-      # than failing it also keeps a missing token from looking like an auth bug.
-      - uses: docker/login-action@v4
-        if: env.DRY_RUN != 'true' && env.DOCKERHUB_ENABLED == 'true'
-        with:
-          registry: docker.io
-          username: bangzidev
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          ghcr-token: ${{ secrets.GITHUB_TOKEN }}
+          dockerhub-enabled: ${{ env.DOCKERHUB_ENABLED }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
       # The release body answers "how do I go back", and only git history knows
       # whether this tag carries a migration. Computing both here, into
       # GITHUB_ENV, is what lets .goreleaser.yaml's release.header/footer

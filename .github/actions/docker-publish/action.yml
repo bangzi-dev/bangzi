@@ -1,0 +1,43 @@
+name: Docker publish setup
+description: >-
+  QEMU + buildx and registry logins for publishing the multi-arch images.
+  Docker Hub is skipped entirely when dockerhub-enabled is not "true", so a
+  fork without the token publishes to GHCR alone instead of failing.
+
+inputs:
+  ghcr-token:
+    description: Token allowed to write the GHCR package (the workflow's GITHUB_TOKEN)
+    required: false
+    default: ""
+  dockerhub-enabled:
+    description: Whether to also log in to (and publish to) Docker Hub
+    required: false
+    default: "false"
+  dockerhub-token:
+    description: Docker Hub access token (bangzidev), used only when enabled
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # dockers_v2/buildx builds linux/amd64 and linux/arm64 in a single run,
+    # and an amd64 runner only reaches the second platform through binfmt.
+    - uses: docker/setup-qemu-action@v4
+    - uses: docker/setup-buildx-action@v4
+    # Credentials go to the builder before any build step runs; the
+    # GITHUB_TOKEN is what is allowed to write the GHCR package.
+    - uses: docker/login-action@v4
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ inputs.ghcr-token }}
+    # Docker Hub needs a personal access token with Read & Write, not the
+    # account password. The username is public information — it is the
+    # namespace the images are named under in .goreleaser.yaml and edge.yml.
+    - uses: docker/login-action@v4
+      if: inputs.dockerhub-enabled == 'true'
+      with:
+        registry: docker.io
+        username: bangzidev
+        password: ${{ inputs.dockerhub-token }}
