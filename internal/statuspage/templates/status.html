@@ -159,8 +159,7 @@ body {
 .monitor-name { font-size: 1rem; font-weight: 600; margin: 0; }
 .monitor-name a { color: inherit; text-decoration: none; }
 .monitor-name a:hover { text-decoration: underline; }
-.monitor-uptime, .monitor-message, .monitor-target, .monitor-tags { color: var(--bangzi-muted, var(--fallback-muted)); font-size: .8rem; margin: 0; }
-.monitor-target { word-break: break-all; }
+.monitor-uptime, .monitor-message, .monitor-tags { color: var(--bangzi-muted, var(--fallback-muted)); font-size: .8rem; margin: 0; }
 .monitor-tags { margin-top: .15rem; }
 .monitor-cert { color: var(--bangzi-muted, var(--fallback-muted)); font-size: .8rem; margin: 0; }
 .monitor-cert.soon { color: var(--bangzi-degraded, var(--fallback-degraded)); }
@@ -352,7 +351,6 @@ body {
         </h3>
         <span class="monitor-status {{.Status}}">{{$.Text (statusKey .Status)}}</span>
       </div>
-      <p class="monitor-target">{{.Target}}</p>
       {{if and $.ShowTags .Tags}}<p class="monitor-tags">{{range .Tags}}<span class="tag">{{.}}</span>{{end}}</p>{{end}}
       {{if .Beats}}
       <div class="uptime-bar{{if $.OnlyLastHeartbeat}} single{{end}}">
