@@ -546,14 +546,14 @@ export function MonitorForm({
         ) : null}
 
         <div className="grid items-start gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
-          <aside className="sticky top-6 hidden pt-3 lg:block">
+          <aside className="sticky top-6 hidden pt-2 lg:block">
             <nav className="flex flex-col gap-1">
               {railItems.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => scrollToSection(item.id)}
-                  className="rounded-lg px-3 py-2 text-left transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+                  className="flex h-11 items-center rounded-lg px-3 text-left transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
                   <span className="block text-sm font-medium">{item.title}</span>
                 </button>
