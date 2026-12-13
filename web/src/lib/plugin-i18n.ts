@@ -14,7 +14,10 @@ const FORM_FIELDS = ["title", "description"] as const;
 export type LocalizedLabels = {
   name: string | null;
   description: string | null;
-  config: Record<string, Partial<Record<(typeof FORM_FIELDS)[number], string>> & { enumLabels?: Record<string, string> }>;
+  config: Record<
+    string,
+    Partial<Record<(typeof FORM_FIELDS)[number], string>> & { enumLabels?: Record<string, string> }
+  >;
 };
 
 /** Whatever carries plugin labels: an installed manifest or a market entry. */

@@ -61,7 +61,11 @@ test("enum labels merge per value along the chain over the English root labels",
     properties: { mode: { type: "string", enum: ["a", "b", "c"], enumLabels: { a: "A", b: "B", c: "C" } } },
   };
   const out = localizeSchema(schema, nested, "zh-CN")!;
-  expect(((out.properties as Record<string, { enumLabels?: Record<string, string> }>).mode).enumLabels).toEqual({ a: "甲一", b: "乙", c: "C" });
+  expect((out.properties as Record<string, { enumLabels?: Record<string, string> }>).mode.enumLabels).toEqual({
+    a: "甲一",
+    b: "乙",
+    c: "C",
+  });
   const fields = fieldsFromSchema(out, {});
   expect(fields[0].enumLabels).toEqual({ a: "甲一", b: "乙", c: "C" });
 });
