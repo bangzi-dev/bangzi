@@ -1,5 +1,6 @@
 import { ArrowRight } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { Chip } from "@/components/chip";
 import { ActiveFilterBar, type ActiveFilter } from "@/components/filter-bar";
 import { SearchInput, useSearchShortcut } from "@/components/search-input";
@@ -209,32 +210,65 @@ function StatusSummary({
   );
 }
 
-function AttentionRow({ card, status, downForSec }: { card: MonitorCard; status: Status; downForSec?: number }) {
-  const { t, locale } = useI18n();
-  const paused = !card.enabled;
-  const statusLabel = paused ? t("monitors.paused") : t(`status.${status}`);
+// Shared shell for the overview list rows: status dot, a stretched-link
+// title (the whole row is the link target) and trailing columns. Each row
+// supplies its own subtitle line and trailing cells.
+function RowShell({
+  status,
+  paused,
+  monitorId,
+  title,
+  subtitle,
+  children,
+}: {
+  status: Status;
+  paused?: boolean;
+  monitorId: number;
+  title: string;
+  subtitle: ReactNode;
+  children?: ReactNode;
+}) {
   return (
     <div className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40">
       <StatusDot status={status} paused={paused} />
       <div className="min-w-0 flex-1">
         <RouteLink
-          route={{ name: "monitor", id: card.id }}
+          route={{ name: "monitor", id: monitorId }}
           className="block truncate font-medium after:absolute after:inset-0 hover:underline"
         >
-          {card.name}
+          {title}
         </RouteLink>
+        {subtitle}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function AttentionRow({ card, status, downForSec }: { card: MonitorCard; status: Status; downForSec?: number }) {
+  const { t, locale } = useI18n();
+  const paused = !card.enabled;
+  const statusLabel = paused ? t("monitors.paused") : t(`status.${status}`);
+  return (
+    <RowShell
+      status={status}
+      paused={paused}
+      monitorId={card.id}
+      title={card.name}
+      subtitle={
         <p className="truncate text-xs text-muted-foreground">
           <span className={cn(paused && "text-degraded")}>{statusLabel}</span>
           {downForSec === undefined ? null : <span className="num"> · {formatUptimeDuration(downForSec)}</span>}
         </p>
-      </div>
+      }
+    >
       <span className="num hidden text-xs text-muted-foreground sm:inline">
         {card.states.length === 0 ? EMPTY : formatPercent(card.uptime24h, 2, locale)}
       </span>
       <span className="num hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">
         {formatInterval(card.intervalSec)}
       </span>
-    </div>
+    </RowShell>
   );
 }
 
@@ -248,17 +282,13 @@ function MonitorRow({ card, status, now }: { card: MonitorCard; status: Status; 
     .at(-1);
 
   return (
-    <div className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40">
-      <StatusDot status={status} paused={paused} />
-      <div className="min-w-0 flex-1">
-        <RouteLink
-          route={{ name: "monitor", id: card.id }}
-          className="block truncate font-medium after:absolute after:inset-0 hover:underline"
-        >
-          {card.name}
-        </RouteLink>
-        <p className="truncate font-mono text-xs text-muted-foreground">{card.target}</p>
-      </div>
+    <RowShell
+      status={status}
+      paused={paused}
+      monitorId={card.id}
+      title={card.name}
+      subtitle={<p className="truncate font-mono text-xs text-muted-foreground">{card.target}</p>}
+    >
       <div className="hidden w-24 shrink-0 sm:block">
         <StatusMeter ratio={card.uptime24h} status={status} />
       </div>
@@ -274,7 +304,7 @@ function MonitorRow({ card, status, now }: { card: MonitorCard; status: Status; 
         <span className="sr-only">{t("overview.colLastCheck")}: </span>
         {formatRelativeTime(lastCheck, now, locale)}
       </span>
-    </div>
+    </RowShell>
   );
 }
 
@@ -283,27 +313,24 @@ function IncidentRow({ incident, name, now }: { incident: Incident; name: string
   const ongoing = isOngoing(incident);
   const endedAt = incident.resolvedAt ? Date.parse(incident.resolvedAt) : now;
   return (
-    <div className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40">
-      <StatusDot status={ongoing ? "down" : "up"} />
-      <div className="min-w-0 flex-1">
-        <RouteLink
-          route={{ name: "monitor", id: incident.monitorId }}
-          className="block truncate font-medium after:absolute after:inset-0 hover:underline"
-        >
-          {name}
-        </RouteLink>
+    <RowShell
+      status={ongoing ? "down" : "up"}
+      monitorId={incident.monitorId}
+      title={name}
+      subtitle={
         <p className="truncate text-xs text-muted-foreground" title={incident.lastError ?? undefined}>
           <span className="font-mono">{incident.probeId}</span>
           {ongoing ? (incident.lastError ? ` · ${incident.lastError}` : "") : ` · ${t("overview.recovered")}`}
         </p>
-      </div>
+      }
+    >
       <span className="num hidden text-xs text-muted-foreground sm:inline">
         {formatRelativeTime(incident.startedAt, now, locale)}
       </span>
       <span className="num w-20 text-right text-xs font-medium">
         {formatDuration((endedAt - Date.parse(incident.startedAt)) / 1000, locale)}
       </span>
-    </div>
+    </RowShell>
   );
 }
 
