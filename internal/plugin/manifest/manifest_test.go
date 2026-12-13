@@ -54,6 +54,37 @@ func TestValidateEnumLabels(t *testing.T) {
 	}
 }
 
+func TestValidateEnumLabelsWalkerShapes(t *testing.T) {
+	withSchema := func(schema string) Manifest {
+		m := notifier()
+		m.ConfigSchema = json.RawMessage(schema)
+		return m
+	}
+	accepted := []struct{ name, schema string }{
+		{"enum value named enumLabels", `{"type":"object","properties":{"mode":{"type":"string","enum":["enumLabels"],"enumLabels":{"enumLabels":"Self"}}}}`},
+		{"property named enumLabels", `{"type":"object","properties":{"enumLabels":{"type":"string","enum":["x"],"enumLabels":{"x":"Ex"}}}}`},
+		{"enumLabels-shaped default payload", `{"type":"object","properties":{"cfg":{"type":"object","default":{"enumLabels":{"a":"Alpha"}}}}}`},
+		{"null and large-number values keyed the JS way", `{"type":"object","properties":{"v":{"enum":[null,100000000000000000000,true],"enumLabels":{"null":"Nothing","100000000000000000000":"Big","true":"Yes"}}}}`},
+		{"nested object property", `{"type":"object","properties":{"auth":{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":{"a":"Alpha"}}}}}}`},
+	}
+	for _, tc := range accepted {
+		if err := withSchema(tc.schema).Validate(); err != nil {
+			t.Errorf("%s: rejected: %v", tc.name, err)
+		}
+	}
+	rejected := []struct{ name, schema, want string }{
+		{"oneOf subschema checked", `{"type":"object","properties":{"mode":{"oneOf":[{"type":"string","enum":["a"],"enumLabels":{"b":"Bee"}}]}}}`, "is not one of the property enum values (a)"},
+		{"whitespace-only label", `{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":{"a":"   "}}}}`, "must be a non-empty string"},
+		{"empty label table", `{"type":"object","properties":{"mode":{"type":"string","enum":["a"],"enumLabels":{}}}}`, "is empty"},
+	}
+	for _, tc := range rejected {
+		err := withSchema(tc.schema).Validate()
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: expected %q, got %v", tc.name, tc.want, err)
+		}
+	}
+}
+
 func TestValidateAcceptsNotifierEndpointFields(t *testing.T) {
 	m := notifier()
 	m.Permissions.Network = nil

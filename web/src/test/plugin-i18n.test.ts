@@ -70,6 +70,29 @@ test("enum labels merge per value along the chain over the English root labels",
   expect(fields[0].enumLabels).toEqual({ a: "甲一", b: "乙", c: "C" });
 });
 
+test("adversarial keys stay ordinary entries and overlong or blank labels drop", () => {
+  const evil = JSON.parse(
+    '{"zh":{"config":{"__proto__":{"title":"污染"},"mode":{"enumLabels":{"toString":"标签","constructor":"构造","long":"' +
+      "x".repeat(81) +
+      '","blank":"   "}}}}}',
+  ) as PluginI18n;
+  const picked = pickLocalized(evil, "zh");
+  expect(({} as { title?: string }).title).toBeUndefined();
+  const labels = picked.config.mode.enumLabels!;
+  expect(labels["toString"]).toBe("标签");
+  expect(labels["constructor"]).toBe("构造");
+  expect(Object.hasOwn(labels, "long")).toBe(false);
+  expect(Object.hasOwn(labels, "blank")).toBe(false);
+  const fields = fieldsFromSchema(
+    {
+      type: "object",
+      properties: { mode: { type: "string", enum: ["toString", "constructor"], enumLabels: { toString: "T" } } },
+    },
+    {},
+  );
+  expect(fields[0].enumLabels?.["toString"]).toBe("T");
+});
+
 test("localizeSchema swaps the labels a form shows without touching the schema", () => {
   const schema: JsonSchema = {
     type: "object",

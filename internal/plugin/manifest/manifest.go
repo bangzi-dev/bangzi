@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -228,15 +231,20 @@ func (m Manifest) Validate() error {
 			add("configSchema", fmt.Sprintf("is required for kind %q", m.Kind))
 		} else if _, err := compileSchema(m.ConfigSchema); err != nil {
 			add("configSchema", err.Error())
-		} else if problems := enumLabelProblems(m.ConfigSchema); len(problems) > 0 {
+		} else {
 			// enumLabels are display-only option labels; a label for a value
 			// the enum does not declare can only be a typo and would drop in
 			// silence at render time, so it fails the load like secrets do.
-			add("configSchema", strings.Join(problems, "; "))
-		} else if paths := secretPathsUnderArrays(m.ConfigSchema); len(paths) > 0 {
-			// A stored secret is addressed by its dotted path, which has no
-			// stable meaning once array items are reordered or removed.
-			add("configSchema", fmt.Sprintf("secret fields inside arrays are not supported: %s", strings.Join(paths, ", ")))
+			// Independent of the secret check below: Validate reports every
+			// violation, not just the first kind it finds.
+			if problems := enumLabelProblems(m.ConfigSchema); len(problems) > 0 {
+				add("configSchema", strings.Join(problems, "; "))
+			}
+			if paths := secretPathsUnderArrays(m.ConfigSchema); len(paths) > 0 {
+				// A stored secret is addressed by its dotted path, which has no
+				// stable meaning once array items are reordered or removed.
+				add("configSchema", fmt.Sprintf("secret fields inside arrays are not supported: %s", strings.Join(paths, ", ")))
+			}
 		}
 	case model.PluginTheme:
 		if m.Entry != "" {
@@ -398,9 +406,15 @@ const maxEnumLabelLength = 80
 // enumLabelProblems reports every malformed enumLabels table in the schema.
 // Stored enum values are configuration data and never change; labels only
 // rename how an option reads, in the schema's own language or a locale's.
+// The walk follows schema structure (properties, items, combinators, $defs)
+// and never descends into data payloads (default, const, examples, enum
+// values) or into the enumLabels table itself, so an enum value or property
+// literally named "enumLabels" is an ordinary value, not a false positive.
 func enumLabelProblems(raw json.RawMessage) []string {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
 	var doc any
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	if err := dec.Decode(&doc); err != nil {
 		return nil
 	}
 	var problems []string
@@ -413,12 +427,86 @@ func enumLabelProblems(raw json.RawMessage) []string {
 		if labels, present := obj["enumLabels"]; present {
 			problems = append(problems, enumLabelsProblem(labels, obj, where)...)
 		}
-		for key, child := range obj {
-			walk(child, where+"."+key)
+		if props, ok := obj["properties"].(map[string]any); ok {
+			for _, name := range sortedKeys(props) {
+				walk(props[name], where+".properties."+name)
+			}
+		}
+		if patterns, ok := obj["patternProperties"].(map[string]any); ok {
+			for _, name := range sortedKeys(patterns) {
+				walk(patterns[name], where+".patternProperties."+name)
+			}
+		}
+		if items, ok := obj["items"]; ok {
+			walk(items, where+".items")
+		}
+		if extra, ok := obj["additionalProperties"]; ok {
+			walk(extra, where+".additionalProperties")
+		}
+		for _, key := range []string{"allOf", "anyOf", "oneOf", "prefixItems"} {
+			if list, ok := obj[key].([]any); ok {
+				for i, child := range list {
+					walk(child, fmt.Sprintf("%s.%s[%d]", where, key, i))
+				}
+			}
+		}
+		for _, key := range []string{"$defs", "definitions"} {
+			if defs, ok := obj[key].(map[string]any); ok {
+				for _, name := range sortedKeys(defs) {
+					walk(defs[name], where+"."+key+"."+name)
+				}
+			}
+		}
+		if not, ok := obj["not"]; ok {
+			walk(not, where+".not")
 		}
 	}
-	walk(doc, "configSchema")
+	walk(doc, "")
+	for i := range problems {
+		problems[i] = strings.TrimPrefix(problems[i], ".")
+	}
+	if len(problems) > 1 {
+		sort.Strings(problems)
+	}
 	return problems
+}
+
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// enumValueKey canonicalizes one enum value the way the console looks labels
+// up (JavaScript String(value)): null is "null", integral numbers render
+// without an exponent, and booleans are "true"/"false". Using fmt.Sprint on
+// the decoded forms ("<nil>", "1e+20") would validate against keys the
+// console can never produce.
+func enumValueKey(value any) string {
+	switch v := value.(type) {
+	case nil:
+		return "null"
+	case bool:
+		if v {
+			return "true"
+		}
+		return "false"
+	case json.Number:
+		if f, err := v.Float64(); err == nil {
+			if f == math.Trunc(f) && math.Abs(f) < 1e21 {
+				return strconv.FormatFloat(f, 'f', 0, 64)
+			}
+			return strconv.FormatFloat(f, 'g', -1, 64)
+		}
+		return v.String()
+	case string:
+		return v
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func enumLabelsProblem(labels any, property map[string]any, where string) []string {
@@ -427,24 +515,31 @@ func enumLabelsProblem(labels any, property map[string]any, where string) []stri
 	if !ok {
 		return []string{at + " must be an object keyed by enum value"}
 	}
+	if len(table) == 0 {
+		return []string{at + " is empty: omit it until a label is translated"}
+	}
 	rawEnum, ok := property["enum"].([]any)
 	if !ok {
 		return []string{at + " requires the property to declare enum values"}
 	}
 	declared := make(map[string]bool, len(rawEnum))
+	declaredList := make([]string, 0, len(rawEnum))
 	for _, value := range rawEnum {
-		declared[fmt.Sprint(value)] = true
+		key := enumValueKey(value)
+		declared[key] = true
+		declaredList = append(declaredList, key)
 	}
 	var problems []string
-	for key, value := range table {
+	for _, key := range sortedKeys(table) {
+		value := table[key]
 		if !declared[key] {
-			problems = append(problems, at+"."+key+" is not one of the property enum values")
+			problems = append(problems, at+"."+key+" is not one of the property enum values ("+strings.Join(declaredList, ", ")+")")
 		}
 		text, ok := value.(string)
-		if !ok || text == "" {
+		if !ok || strings.TrimSpace(text) == "" {
 			problems = append(problems, at+"."+key+" must be a non-empty string")
-		} else if len([]rune(text)) > maxEnumLabelLength {
-			problems = append(problems, fmt.Sprintf("%s.%s is %d characters; an option label must fit in %d", at, key, len([]rune(text)), maxEnumLabelLength))
+		} else if n := len([]rune(text)); n > maxEnumLabelLength {
+			problems = append(problems, fmt.Sprintf("%s.%s is %d characters; an option label must fit in %d", at, key, n, maxEnumLabelLength))
 		}
 	}
 	return problems

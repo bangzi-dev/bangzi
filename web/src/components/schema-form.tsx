@@ -227,7 +227,9 @@ function FieldControl({ field, values, errors, onChange, idPrefix }: ControlProp
           <SelectContent>
             {field.enum.map((option) => (
               <SelectItem key={String(option)} value={String(option)}>
-                {field.enumLabels?.[String(option)] ?? String(option)}
+                {(field.enumLabels && Object.hasOwn(field.enumLabels, String(option))
+                  ? field.enumLabels[String(option)]
+                  : undefined) ?? String(option)}
               </SelectItem>
             ))}
           </SelectContent>

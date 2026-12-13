@@ -130,9 +130,11 @@ function toField(name: string, path: string, raw: unknown, required: boolean, se
     if (options.length > 0) field.enum = options;
   }
   if (field.enum && isRecord(schema.enumLabels)) {
-    const labels: Record<string, string> = {};
+    // Null-prototype: an enum value like "toString" must read as a plain
+    // entry (or miss), never as an inherited Object member at render time.
+    const labels: Record<string, string> = Object.create(null);
     for (const [key, value] of Object.entries(schema.enumLabels)) {
-      if (typeof value === "string" && value !== "") labels[key] = value;
+      if (typeof value === "string" && value.trim() !== "" && [...value].length <= 80) labels[key] = value;
     }
     field.enumLabels = labels;
   }
