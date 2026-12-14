@@ -1,9 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  detectLanguage,
   LANGUAGE_LOCALES,
+  parseLanguagePreference,
+  resolveLanguagePreference,
   translate,
   type Language,
+  type LanguagePreference,
   type PluralKey,
   type TranslationKey,
 } from "./i18n";
@@ -11,56 +13,67 @@ import {
 const STORAGE_KEY = "bangzi.lang";
 
 type I18n = {
+  // The language the UI actually renders in, resolved from the preference.
   language: Language;
+  // What the user picked: a concrete language, or "auto" to follow the browser.
+  preference: LanguagePreference;
   locale: string;
-  setLanguage: (language: Language) => void;
+  setPreference: (preference: LanguagePreference) => void;
   t: (key: TranslationKey | PluralKey, params?: Record<string, string | number>) => string;
 };
 
 const I18nContext = createContext<I18n | null>(null);
 
-function initialLanguage(): Language {
+function browserLanguages(): readonly string[] {
+  return navigator.languages ?? [navigator.language];
+}
+
+function initialPreference(): LanguagePreference {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (
-      stored === "en" ||
-      stored === "zh" ||
-      stored === "zh-TW" ||
-      stored === "ja" ||
-      stored === "pt-BR" ||
-      stored === "de" ||
-      stored === "fr" ||
-      stored === "es" ||
-      stored === "ko" ||
-      stored === "ru"
-    )
-      return stored;
+    return parseLanguagePreference(localStorage.getItem(STORAGE_KEY));
   } catch {
-    // Storage may be blocked; fall back to the browser preference.
+    // Storage may be blocked; following the browser needs no storage to work.
+    return "auto";
   }
-  return detectLanguage(navigator.languages ?? [navigator.language]);
 }
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [language, setLanguage] = useState<Language>(initialLanguage);
+  const [preference, setPreference] = useState<LanguagePreference>(initialPreference);
+  const [systemLanguages, setSystemLanguages] = useState<readonly string[]>(browserLanguages);
+
+  // "auto" must keep following the browser for as long as it stays selected,
+  // so a languagechange re-resolves instead of freezing the first detection.
+  useEffect(() => {
+    const onLanguageChange = () => setSystemLanguages(browserLanguages());
+    window.addEventListener("languagechange", onLanguageChange);
+    return () => window.removeEventListener("languagechange", onLanguageChange);
+  }, []);
+
+  const language = resolveLanguagePreference(preference, systemLanguages);
 
   useEffect(() => {
     document.documentElement.lang = LANGUAGE_LOCALES[language];
+  }, [language]);
+
+  // Persist the preference, never the resolved language: storing the
+  // resolved value would turn an automatic detection into a fixed choice.
+  useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, language);
+      localStorage.setItem(STORAGE_KEY, preference);
     } catch {
       // A missing preference is not worth failing the render for.
     }
-  }, [language]);
+  }, [preference]);
 
   const value = useMemo<I18n>(
     () => ({
       language,
+      preference,
       locale: LANGUAGE_LOCALES[language],
-      setLanguage,
+      setPreference,
       t: (key, params) => translate(language, key, params),
     }),
-    [language],
+    [language, preference],
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;

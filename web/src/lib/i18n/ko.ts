@@ -436,6 +436,7 @@ export const ko: Record<TranslationKey, string> = {
 
   "theme.toggle": "색상 체계 전환",
   "lang.toggle": "언어 변경",
+  "lang.auto": "기본값",
 
   "statusPages.title": "상태 페이지",
   "statusPages.subtitle": "청중별로 게시하는 공개 페이지예요.",
@@ -473,7 +474,7 @@ export const ko: Record<TranslationKey, string> = {
   "statusPageEditor.markdownHint": "Markdown을 지원해요.",
   "statusPageEditor.footer": "푸터",
   "statusPageEditor.language": "페이지 언어",
-  "statusPageEditor.languageAuto": "방문자를 따르기 (자동)",
+  "statusPageEditor.languageAuto": "기본값",
   "statusPageEditor.languageEn": "영어",
   "statusPageEditor.languageZh": "중국어(간체)",
   "statusPageEditor.languageZhTw": "중국어(번체, 대만)",
@@ -484,8 +485,7 @@ export const ko: Record<TranslationKey, string> = {
   "statusPageEditor.languageEs": "스페인어",
   "statusPageEditor.languageKo": "한국어",
   "statusPageEditor.languageRu": "러시아어",
-  "statusPageEditor.languageHint":
-    "「자동」은 방문자의 Accept-Language 헤더를 읽어요. 언어를 고정하면 그 설정이 우선해요.",
+  "statusPageEditor.languageHint": "기본값은 방문자 브라우저 언어를 따릅니다.",
   "statusPageEditor.rssTitle": "피드 제목",
   "statusPageEditor.rssTitleHint": "기본값은 페이지 제목이에요.",
   "statusPageEditor.published": "이 페이지 게시",

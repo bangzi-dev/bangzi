@@ -432,6 +432,7 @@ export const en = {
 
   "theme.toggle": "Toggle colour scheme",
   "lang.toggle": "Switch language",
+  "lang.auto": "Default",
 
   "statusPages.title": "Status pages",
   "statusPages.subtitle": "Public pages you publish, one per audience.",
@@ -469,7 +470,7 @@ export const en = {
   "statusPageEditor.markdownHint": "Markdown is supported.",
   "statusPageEditor.footer": "Footer",
   "statusPageEditor.language": "Page language",
-  "statusPageEditor.languageAuto": "Follow the visitor (auto)",
+  "statusPageEditor.languageAuto": "Default",
   "statusPageEditor.languageEn": "English",
   "statusPageEditor.languageZh": "Chinese (Simplified)",
   "statusPageEditor.languageZhTw": "Chinese (Traditional, Taiwan)",
@@ -480,7 +481,7 @@ export const en = {
   "statusPageEditor.languageEs": "Spanish",
   "statusPageEditor.languageKo": "Korean",
   "statusPageEditor.languageRu": "Russian",
-  "statusPageEditor.languageHint": "Auto reads the visitor's Accept-Language header. Pinning a language overrides it.",
+  "statusPageEditor.languageHint": "Default follows the visitor's browser language.",
   "statusPageEditor.rssTitle": "Feed title",
   "statusPageEditor.rssTitleHint": "Defaults to the page title.",
   "statusPageEditor.published": "Publish this page",

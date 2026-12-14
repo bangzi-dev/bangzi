@@ -1,6 +1,7 @@
 import { Check, Eye, EyeOff } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { BrandMark } from "@/components/brand";
+import { LanguageMenu } from "@/components/language-menu";
 import { REPO_URL } from "@/components/project-links";
 import { ErrorBlock } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,9 @@ export function LoginPage({ setupRequired, onAuthenticated }: { setupRequired: b
 
   return (
     <div className="relative flex min-h-dvh items-center justify-center overflow-hidden px-4 py-12">
+      <div className="absolute top-4 right-4">
+        <LanguageMenu />
+      </div>
       <div
         aria-hidden
         className="pointer-events-none absolute -top-48 left-1/2 size-[38rem] -translate-x-1/2 rounded-full bg-brand-soft/70 blur-3xl"
