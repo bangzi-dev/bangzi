@@ -438,7 +438,7 @@ export const es: Record<TranslationKey, string> = {
 
   "theme.toggle": "Cambiar esquema de colores",
   "lang.toggle": "Cambiar idioma",
-  "lang.auto": "Seguir al navegador (automático)",
+  "lang.auto": "Seguir al navegador",
 
   "statusPages.title": "Páginas de estado",
   "statusPages.subtitle": "Páginas públicas que publicas, una por audiencia.",
@@ -477,7 +477,7 @@ export const es: Record<TranslationKey, string> = {
   "statusPageEditor.markdownHint": "Markdown es compatible.",
   "statusPageEditor.footer": "Pie de página",
   "statusPageEditor.language": "Idioma de la página",
-  "statusPageEditor.languageAuto": "Seguir al visitante (automático)",
+  "statusPageEditor.languageAuto": "Seguir al visitante",
   "statusPageEditor.languageEn": "Inglés",
   "statusPageEditor.languageZh": "Chino (simplificado)",
   "statusPageEditor.languageZhTw": "Chino (tradicional, Taiwán)",

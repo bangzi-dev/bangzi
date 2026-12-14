@@ -428,7 +428,7 @@ export const zh: Record<TranslationKey, string> = {
 
   "theme.toggle": "切换深浅色",
   "lang.toggle": "切换语言",
-  "lang.auto": "跟随浏览器（自动）",
+  "lang.auto": "跟随浏览器",
 
   "statusPages.title": "状态页",
   "statusPages.subtitle": "你对外发布的页面，每个受众一个。",
@@ -466,7 +466,7 @@ export const zh: Record<TranslationKey, string> = {
   "statusPageEditor.markdownHint": "支持 Markdown。",
   "statusPageEditor.footer": "页脚",
   "statusPageEditor.language": "页面语言",
-  "statusPageEditor.languageAuto": "跟随访客（auto）",
+  "statusPageEditor.languageAuto": "跟随访客",
   "statusPageEditor.languageEn": "英文",
   "statusPageEditor.languageZh": "简体中文",
   "statusPageEditor.languageZhTw": "繁體中文（台灣）",
