@@ -489,8 +489,7 @@ export const de: Record<TranslationKey, string> = {
   "statusPageEditor.languageEs": "Spanisch",
   "statusPageEditor.languageKo": "Koreanisch",
   "statusPageEditor.languageRu": "Russisch",
-  "statusPageEditor.languageHint":
-    "„Standard“ liest den Accept-Language-Header des Besuchers. Eine festgelegte Sprache hat Vorrang.",
+  "statusPageEditor.languageHint": "Standard folgt der Browsersprache des Besuchers.",
   "statusPageEditor.rssTitle": "Feed-Titel",
   "statusPageEditor.rssTitleHint": "Standard ist der Seitentitel.",
   "statusPageEditor.published": "Diese Seite veröffentlichen",

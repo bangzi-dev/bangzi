@@ -499,8 +499,7 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "statusPageEditor.languageEs": "Испанский",
   "statusPageEditor.languageKo": "Корейский",
   "statusPageEditor.languageRu": "Русский",
-  "statusPageEditor.languageHint":
-    "«По умолчанию» читает заголовок Accept-Language посетителя. Закреплённый язык переопределяет его.",
+  "statusPageEditor.languageHint": "По умолчанию следует языку браузера посетителя.",
   "statusPageEditor.rssTitle": "Заголовок ленты",
   "statusPageEditor.rssTitleHint": "По умолчанию — заголовок страницы.",
   "statusPageEditor.published": "Опубликовать эту страницу",

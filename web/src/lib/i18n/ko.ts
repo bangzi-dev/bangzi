@@ -485,8 +485,7 @@ export const ko: Record<TranslationKey, string> = {
   "statusPageEditor.languageEs": "스페인어",
   "statusPageEditor.languageKo": "한국어",
   "statusPageEditor.languageRu": "러시아어",
-  "statusPageEditor.languageHint":
-    "「기본값」은 방문자의 Accept-Language 헤더를 읽어요. 언어를 고정하면 그 설정이 우선해요.",
+  "statusPageEditor.languageHint": "기본값은 방문자 브라우저 언어를 따릅니다.",
   "statusPageEditor.rssTitle": "피드 제목",
   "statusPageEditor.rssTitleHint": "기본값은 페이지 제목이에요.",
   "statusPageEditor.published": "이 페이지 게시",

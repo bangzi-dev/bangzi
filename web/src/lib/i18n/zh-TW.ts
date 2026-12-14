@@ -465,7 +465,7 @@ export const zhTW: Record<TranslationKey, string> = {
   "statusPageEditor.languageEs": "西班牙語",
   "statusPageEditor.languageKo": "韓語",
   "statusPageEditor.languageRu": "俄語",
-  "statusPageEditor.languageHint": "「預設」會讀取瀏覽器的 Accept-Language；固定語言則覆蓋它。",
+  "statusPageEditor.languageHint": "預設跟隨訪客的瀏覽器語言。",
   "statusPageEditor.rssTitle": "訂閱源標題",
   "statusPageEditor.rssTitleHint": "預設使用頁面標題。",
   "statusPageEditor.published": "釋出該頁面",

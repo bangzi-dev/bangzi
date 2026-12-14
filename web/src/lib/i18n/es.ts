@@ -488,8 +488,7 @@ export const es: Record<TranslationKey, string> = {
   "statusPageEditor.languageEs": "Español",
   "statusPageEditor.languageKo": "Coreano",
   "statusPageEditor.languageRu": "Ruso",
-  "statusPageEditor.languageHint":
-    "«Predeterminado» lee el encabezado Accept-Language del visitante. Fijar un idioma lo sustituye.",
+  "statusPageEditor.languageHint": "Predeterminado sigue el idioma del navegador del visitante.",
   "statusPageEditor.rssTitle": "Título del feed",
   "statusPageEditor.rssTitleHint": "Por defecto, el título de la página.",
   "statusPageEditor.published": "Publicar esta página",
