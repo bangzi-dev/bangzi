@@ -204,6 +204,10 @@ test("parses stored language preferences", () => {
 // fallback), while a concrete preference ignores the browser entirely.
 test("auto resolves from the browser list, a concrete preference wins", () => {
   expect(resolveLanguagePreference("auto", ["fr-FR", "en-US"])).toBe("fr");
+  // An English-default browser resolves to English even with Chinese later
+  // in its list: the first supported language wins, as everywhere else.
+  expect(resolveLanguagePreference("auto", ["en-US"])).toBe("en");
+  expect(resolveLanguagePreference("auto", ["en-US", "zh-CN"])).toBe("en");
   expect(resolveLanguagePreference("auto", ["zh-Hant-TW"])).toBe("zh-TW");
   expect(resolveLanguagePreference("auto", ["pt-PT"])).toBe("en");
   expect(resolveLanguagePreference("auto", ["xx"])).toBe("en");
