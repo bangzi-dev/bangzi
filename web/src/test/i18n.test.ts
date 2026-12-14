@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { detectLanguage, translate, TRANSLATION_KEYS } from "@/lib/i18n";
+import {
+  detectLanguage,
+  parseLanguagePreference,
+  resolveLanguagePreference,
+  translate,
+  TRANSLATION_KEYS,
+} from "@/lib/i18n";
 
 test("looks a key up in the requested language", () => {
   expect(translate("en", "nav.monitors")).toBe("Monitors");
@@ -178,6 +184,38 @@ test("detects Korean from a language list", () => {
 });
 
 // Russian: bare ru and ru-RU land on the Russian dictionary.
+// The stored preference is what survives a reload: a concrete language, or
+// "auto" to follow the browser. Anything unreadable means auto, so a stale
+// or hand-edited value can never strand the UI in an unknown language.
+test("parses stored language preferences", () => {
+  expect(parseLanguagePreference("auto")).toBe("auto");
+  expect(parseLanguagePreference("zh")).toBe("zh");
+  expect(parseLanguagePreference("zh-TW")).toBe("zh-TW");
+  expect(parseLanguagePreference("pt-BR")).toBe("pt-BR");
+  expect(parseLanguagePreference(null)).toBe("auto");
+  expect(parseLanguagePreference(undefined)).toBe("auto");
+  expect(parseLanguagePreference("")).toBe("auto");
+  expect(parseLanguagePreference("xx")).toBe("auto");
+  expect(parseLanguagePreference("ZH")).toBe("auto");
+});
+
+// Resolution is where auto earns its keep: it re-detects from the browser
+// list every time (script before region, first supported wins, English
+// fallback), while a concrete preference ignores the browser entirely.
+test("auto resolves from the browser list, a concrete preference wins", () => {
+  expect(resolveLanguagePreference("auto", ["fr-FR", "en-US"])).toBe("fr");
+  // An English-default browser resolves to English even with Chinese later
+  // in its list: the first supported language wins, as everywhere else.
+  expect(resolveLanguagePreference("auto", ["en-US"])).toBe("en");
+  expect(resolveLanguagePreference("auto", ["en-US", "zh-CN"])).toBe("en");
+  expect(resolveLanguagePreference("auto", ["zh-Hant-TW"])).toBe("zh-TW");
+  expect(resolveLanguagePreference("auto", ["pt-PT"])).toBe("en");
+  expect(resolveLanguagePreference("auto", ["xx"])).toBe("en");
+  expect(resolveLanguagePreference("auto", [])).toBe("en");
+  expect(resolveLanguagePreference("zh", ["fr-FR"])).toBe("zh");
+  expect(resolveLanguagePreference("en", ["ja-JP"])).toBe("en");
+});
+
 test("detects Russian from a language list", () => {
   expect(detectLanguage(["ru-RU"])).toBe("ru");
   expect(detectLanguage(["ru"])).toBe("ru");

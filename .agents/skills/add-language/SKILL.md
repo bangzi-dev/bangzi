@@ -18,7 +18,7 @@ Console (`web/`):
 
 1. `web/src/lib/i18n.ts` — add the dictionary object; extend the `Language` union; add the entry to `LANGUAGE_LOCALES` (Intl locale) and `LANGUAGES` (menu, name written in its own language); register it in `DICTIONARIES`. TypeScript's `Record<TranslationKey, string>` enforces key completeness — a missing key is a type error.
 2. `web/src/lib/i18n.ts` `detectLanguage` — resolution order matters: **script before region before base** (`zh-Hant*` / `zh-TW` / `zh-HK` / `zh-MO` beat generic `zh`; first *supported* language in `navigator.languages` wins). Never let a Traditional tag fall through to the Simplified dictionary.
-3. `web/src/lib/use-i18n.tsx` — the stored-value whitelist must accept the new code (the `locale` and `document.lang` already read `LANGUAGE_LOCALES`).
+3. `web/src/lib/use-i18n.tsx` — the stored-value whitelist must accept the new code (it lives in `parseLanguagePreference` in `web/src/lib/i18n.ts`, which derives the concrete codes from `LANGUAGES` and also accepts the `auto` pseudo-preference; the `locale` and `document.lang` already read `LANGUAGE_LOCALES`). The provider stores the *preference* (`auto` included), never the resolved language — persisting the resolution would freeze first detection as a fixed choice. `languagechange` re-resolves while `auto` is selected.
 4. `web/src/pages/status-page-editor.tsx` — add a `SelectItem` for the pinned page language, plus a `statusPageEditor.languageXX` label key in **every** dictionary.
 
 Status pages (`internal/statuspage/i18n.go`):

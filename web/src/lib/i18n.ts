@@ -105,6 +105,25 @@ export function detectLanguage(languages: readonly string[]): Language {
   return "en";
 }
 
+// A language preference is what the console stores: a concrete language, or
+// "auto" to follow the browser's language list. The stored preference and
+// the resolved language are separate values on purpose: persisting the
+// resolved language would freeze the first detection as if the user had
+// chosen it, and there would be no way back to automatic.
+export type LanguagePreference = Language | "auto";
+
+export function parseLanguagePreference(value: string | null | undefined): LanguagePreference {
+  if (value === "auto") return "auto";
+  if (value && LANGUAGES.some((option) => option.code === value)) return value as Language;
+  return "auto";
+}
+
+// Resolves a preference against a browser language list: "auto" detects
+// from the list, a concrete language always wins over it.
+export function resolveLanguagePreference(preference: LanguagePreference, languages: readonly string[]): Language {
+  return preference === "auto" ? detectLanguage(languages) : preference;
+}
+
 // Plural forms: a base key like "overview.monitorCount" with a numeric
 // `count` param selects the category Intl.PluralRules reports for the
 // language (one / few / many / other), falling back to ".other" when the

@@ -436,6 +436,7 @@ export const ptBR: Record<TranslationKey, string> = {
 
   "theme.toggle": "Alternar esquema de cores",
   "lang.toggle": "Trocar idioma",
+  "lang.auto": "Padrão",
 
   "statusPages.title": "Páginas de status",
   "statusPages.subtitle": "Páginas públicas que você publica, uma por público.",
@@ -473,7 +474,7 @@ export const ptBR: Record<TranslationKey, string> = {
   "statusPageEditor.markdownHint": "Markdown é suportado.",
   "statusPageEditor.footer": "Rodapé",
   "statusPageEditor.language": "Idioma da página",
-  "statusPageEditor.languageAuto": "Seguir o visitante (automático)",
+  "statusPageEditor.languageAuto": "Padrão",
   "statusPageEditor.languageEn": "Inglês",
   "statusPageEditor.languageZh": "Chinês (simplificado)",
   "statusPageEditor.languageZhTw": "Chinês (tradicional, Taiwan)",
@@ -484,8 +485,7 @@ export const ptBR: Record<TranslationKey, string> = {
   "statusPageEditor.languageEs": "Espanhol",
   "statusPageEditor.languageKo": "Coreano",
   "statusPageEditor.languageRu": "Russo",
-  "statusPageEditor.languageHint":
-    "O automático lê o cabeçalho Accept-Language do visitante. Fixar um idioma substitui isso.",
+  "statusPageEditor.languageHint": "O padrão segue o idioma do navegador do visitante.",
   "statusPageEditor.rssTitle": "Título do feed",
   "statusPageEditor.rssTitleHint": "Padrão: título da página.",
   "statusPageEditor.published": "Publicar esta página",
