@@ -418,6 +418,7 @@ export const zhTW: Record<TranslationKey, string> = {
   "form.no": "否",
   "theme.toggle": "切換深淺色",
   "lang.toggle": "切換語言",
+  "lang.auto": "跟隨瀏覽器（自動）",
   "statusPages.title": "狀態頁面",
   "statusPages.subtitle": "你對外發布的頁面，每個受眾一個。",
   "statusPages.new": "新建頁面",

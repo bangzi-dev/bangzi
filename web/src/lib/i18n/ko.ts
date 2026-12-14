@@ -436,6 +436,7 @@ export const ko: Record<TranslationKey, string> = {
 
   "theme.toggle": "색상 체계 전환",
   "lang.toggle": "언어 변경",
+  "lang.auto": "브라우저를 따르기 (자동)",
 
   "statusPages.title": "상태 페이지",
   "statusPages.subtitle": "청중별로 게시하는 공개 페이지예요.",

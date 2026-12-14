@@ -432,6 +432,7 @@ export const en = {
 
   "theme.toggle": "Toggle colour scheme",
   "lang.toggle": "Switch language",
+  "lang.auto": "Follow the browser (auto)",
 
   "statusPages.title": "Status pages",
   "statusPages.subtitle": "Public pages you publish, one per audience.",

@@ -440,6 +440,7 @@ export const fr: Record<TranslationKey, string> = {
 
   "theme.toggle": "Basculer le schéma de couleurs",
   "lang.toggle": "Changer de langue",
+  "lang.auto": "Suivre le navigateur (automatique)",
 
   "statusPages.title": "Pages de statut",
   "statusPages.subtitle": "Pages publiques que vous publiez, une par audience.",

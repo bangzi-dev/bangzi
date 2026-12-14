@@ -447,6 +447,7 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
 
   "theme.toggle": "Переключить цветовую схему",
   "lang.toggle": "Сменить язык",
+  "lang.auto": "Следовать за браузером (авто)",
 
   "statusPages.title": "Страницы статуса",
   "statusPages.subtitle": "Публичные страницы, которые вы публикуете, по одной на аудиторию.",

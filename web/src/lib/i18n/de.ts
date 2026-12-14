@@ -438,6 +438,7 @@ export const de: Record<TranslationKey, string> = {
 
   "theme.toggle": "Farbschema umschalten",
   "lang.toggle": "Sprache wechseln",
+  "lang.auto": "Dem Browser folgen (automatisch)",
 
   "statusPages.title": "Statusseiten",
   "statusPages.subtitle": "Öffentliche Seiten, die Sie für je ein Publikum veröffentlichen.",

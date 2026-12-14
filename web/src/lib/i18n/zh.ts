@@ -428,6 +428,7 @@ export const zh: Record<TranslationKey, string> = {
 
   "theme.toggle": "切换深浅色",
   "lang.toggle": "切换语言",
+  "lang.auto": "跟随浏览器（自动）",
 
   "statusPages.title": "状态页",
   "statusPages.subtitle": "你对外发布的页面，每个受众一个。",

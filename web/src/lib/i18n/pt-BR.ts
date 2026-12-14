@@ -436,6 +436,7 @@ export const ptBR: Record<TranslationKey, string> = {
 
   "theme.toggle": "Alternar esquema de cores",
   "lang.toggle": "Trocar idioma",
+  "lang.auto": "Seguir o navegador (automático)",
 
   "statusPages.title": "Páginas de status",
   "statusPages.subtitle": "Páginas públicas que você publica, uma por público.",
