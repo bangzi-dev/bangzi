@@ -436,7 +436,7 @@ export const ptBR: Record<TranslationKey, string> = {
 
   "theme.toggle": "Alternar esquema de cores",
   "lang.toggle": "Trocar idioma",
-  "lang.auto": "Seguir o navegador",
+  "lang.auto": "Padrão",
 
   "statusPages.title": "Páginas de status",
   "statusPages.subtitle": "Páginas públicas que você publica, uma por público.",
@@ -474,7 +474,7 @@ export const ptBR: Record<TranslationKey, string> = {
   "statusPageEditor.markdownHint": "Markdown é suportado.",
   "statusPageEditor.footer": "Rodapé",
   "statusPageEditor.language": "Idioma da página",
-  "statusPageEditor.languageAuto": "Seguir o visitante",
+  "statusPageEditor.languageAuto": "Padrão",
   "statusPageEditor.languageEn": "Inglês",
   "statusPageEditor.languageZh": "Chinês (simplificado)",
   "statusPageEditor.languageZhTw": "Chinês (tradicional, Taiwan)",

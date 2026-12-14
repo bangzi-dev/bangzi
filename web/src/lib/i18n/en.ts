@@ -432,7 +432,7 @@ export const en = {
 
   "theme.toggle": "Toggle colour scheme",
   "lang.toggle": "Switch language",
-  "lang.auto": "Follow the browser",
+  "lang.auto": "Default",
 
   "statusPages.title": "Status pages",
   "statusPages.subtitle": "Public pages you publish, one per audience.",
@@ -470,7 +470,7 @@ export const en = {
   "statusPageEditor.markdownHint": "Markdown is supported.",
   "statusPageEditor.footer": "Footer",
   "statusPageEditor.language": "Page language",
-  "statusPageEditor.languageAuto": "Follow the visitor",
+  "statusPageEditor.languageAuto": "Default",
   "statusPageEditor.languageEn": "English",
   "statusPageEditor.languageZh": "Chinese (Simplified)",
   "statusPageEditor.languageZhTw": "Chinese (Traditional, Taiwan)",

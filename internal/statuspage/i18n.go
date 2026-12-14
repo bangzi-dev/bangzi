@@ -194,7 +194,7 @@ var catalog = map[Language]messages{
 		"statusMaintenance": "maintenance",
 		"statusPaused":      "paused",
 		"language":          "Language",
-		"languageAuto":      "Follow browser",
+		"languageAuto":      "Default",
 	},
 	LanguageZH: {
 		"bannerDown":        "部分系统不可用",
@@ -226,7 +226,7 @@ var catalog = map[Language]messages{
 		"statusMaintenance": "维护中",
 		"statusPaused":      "已暂停",
 		"language":          "语言",
-		"languageAuto":      "跟随浏览器",
+		"languageAuto":      "默认",
 	},
 	LanguageZHTW: {
 		"bannerDown":        "部分系統不可用",
@@ -258,7 +258,7 @@ var catalog = map[Language]messages{
 		"statusMaintenance": "維護中",
 		"statusPaused":      "已暫停",
 		"language":          "語言",
-		"languageAuto":      "跟隨瀏覽器",
+		"languageAuto":      "預設",
 	},
 	LanguageJA: {
 		"bannerDown":        "一部のシステムがダウンしています",
@@ -290,7 +290,7 @@ var catalog = map[Language]messages{
 		"statusMaintenance": "メンテナンス中",
 		"statusPaused":      "一時停止中",
 		"language":          "言語",
-		"languageAuto":      "ブラウザに合わせる",
+		"languageAuto":      "デフォルト",
 	},
 	LanguagePTBR: {
 		"bannerDown":        "Alguns sistemas estão inativos",
@@ -322,7 +322,7 @@ var catalog = map[Language]messages{
 		"statusMaintenance": "em manutenção",
 		"statusPaused":      "pausado",
 		"language":          "Idioma",
-		"languageAuto":      "Seguir o navegador",
+		"languageAuto":      "Padrão",
 	},
 	LanguageDE: {
 		"bannerDown":        "Einige Systeme sind inaktiv",
@@ -354,7 +354,7 @@ var catalog = map[Language]messages{
 		"statusMaintenance": "in Wartung",
 		"statusPaused":      "pausiert",
 		"language":          "Sprache",
-		"languageAuto":      "Dem Browser folgen",
+		"languageAuto":      "Standard",
 	},
 	LanguageFR: {
 		"bannerDown":        "Certains systèmes sont inactifs",
@@ -386,7 +386,7 @@ var catalog = map[Language]messages{
 		"statusMaintenance": "en maintenance",
 		"statusPaused":      "en pause",
 		"language":          "Langue",
-		"languageAuto":      "Suivre le navigateur",
+		"languageAuto":      "Par défaut",
 	},
 	LanguageES: {
 		"bannerDown":        "Algunos sistemas están inactivos",
@@ -418,7 +418,7 @@ var catalog = map[Language]messages{
 		"statusMaintenance": "en mantenimiento",
 		"statusPaused":      "en pausa",
 		"language":          "Idioma",
-		"languageAuto":      "Seguir al navegador",
+		"languageAuto":      "Predeterminado",
 	},
 	LanguageKO: {
 		"bannerDown":        "일부 시스템에 장애가 있어요",
@@ -450,7 +450,7 @@ var catalog = map[Language]messages{
 		"statusMaintenance": "유지 관리 중",
 		"statusPaused":      "일시 중지됨",
 		"language":          "언어",
-		"languageAuto":      "브라우저를 따르기",
+		"languageAuto":      "기본값",
 	},
 	LanguageRU: {
 		"bannerDown":        "Некоторые системы недоступны",
@@ -482,7 +482,7 @@ var catalog = map[Language]messages{
 		"statusMaintenance": "на обслуживании",
 		"statusPaused":      "приостановлен",
 		"language":          "Язык",
-		"languageAuto":      "Следовать за браузером",
+		"languageAuto":      "По умолчанию",
 	},
 }
 

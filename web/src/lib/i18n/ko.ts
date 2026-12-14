@@ -436,7 +436,7 @@ export const ko: Record<TranslationKey, string> = {
 
   "theme.toggle": "색상 체계 전환",
   "lang.toggle": "언어 변경",
-  "lang.auto": "브라우저를 따르기",
+  "lang.auto": "기본값",
 
   "statusPages.title": "상태 페이지",
   "statusPages.subtitle": "청중별로 게시하는 공개 페이지예요.",
@@ -474,7 +474,7 @@ export const ko: Record<TranslationKey, string> = {
   "statusPageEditor.markdownHint": "Markdown을 지원해요.",
   "statusPageEditor.footer": "푸터",
   "statusPageEditor.language": "페이지 언어",
-  "statusPageEditor.languageAuto": "방문자를 따르기",
+  "statusPageEditor.languageAuto": "기본값",
   "statusPageEditor.languageEn": "영어",
   "statusPageEditor.languageZh": "중국어(간체)",
   "statusPageEditor.languageZhTw": "중국어(번체, 대만)",

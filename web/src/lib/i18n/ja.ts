@@ -439,7 +439,7 @@ export const ja: Record<TranslationKey, string> = {
 
   "theme.toggle": "カラースキームを切り替え",
   "lang.toggle": "言語を切り替え",
-  "lang.auto": "ブラウザに合わせる",
+  "lang.auto": "デフォルト",
 
   "statusPages.title": "ステータスページ",
   "statusPages.subtitle": "オーディエンスごとに公開するパブリックページです。",
@@ -478,7 +478,7 @@ export const ja: Record<TranslationKey, string> = {
   "statusPageEditor.markdownHint": "Markdown に対応しています。",
   "statusPageEditor.footer": "フッター",
   "statusPageEditor.language": "ページの言語",
-  "statusPageEditor.languageAuto": "訪問者に合わせる",
+  "statusPageEditor.languageAuto": "デフォルト",
   "statusPageEditor.languageEn": "英語",
   "statusPageEditor.languageZh": "簡体字中国語",
   "statusPageEditor.languageZhTw": "繁体字中国語（台湾）",

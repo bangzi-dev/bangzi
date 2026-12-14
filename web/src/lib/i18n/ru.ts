@@ -447,7 +447,7 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
 
   "theme.toggle": "Переключить цветовую схему",
   "lang.toggle": "Сменить язык",
-  "lang.auto": "Следовать за браузером",
+  "lang.auto": "По умолчанию",
 
   "statusPages.title": "Страницы статуса",
   "statusPages.subtitle": "Публичные страницы, которые вы публикуете, по одной на аудиторию.",
@@ -488,7 +488,7 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "statusPageEditor.markdownHint": "Markdown поддерживается.",
   "statusPageEditor.footer": "Подвал",
   "statusPageEditor.language": "Язык страницы",
-  "statusPageEditor.languageAuto": "Следовать за посетителем",
+  "statusPageEditor.languageAuto": "По умолчанию",
   "statusPageEditor.languageEn": "Английский",
   "statusPageEditor.languageZh": "Китайский (упрощённый)",
   "statusPageEditor.languageZhTw": "Китайский (традиционный, Тайвань)",

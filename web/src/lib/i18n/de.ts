@@ -438,7 +438,7 @@ export const de: Record<TranslationKey, string> = {
 
   "theme.toggle": "Farbschema umschalten",
   "lang.toggle": "Sprache wechseln",
-  "lang.auto": "Dem Browser folgen",
+  "lang.auto": "Standard",
 
   "statusPages.title": "Statusseiten",
   "statusPages.subtitle": "Öffentliche Seiten, die Sie für je ein Publikum veröffentlichen.",
@@ -478,7 +478,7 @@ export const de: Record<TranslationKey, string> = {
   "statusPageEditor.markdownHint": "Markdown wird unterstützt.",
   "statusPageEditor.footer": "Fußzeile",
   "statusPageEditor.language": "Seitensprache",
-  "statusPageEditor.languageAuto": "Dem Besucher folgen",
+  "statusPageEditor.languageAuto": "Standard",
   "statusPageEditor.languageEn": "Englisch",
   "statusPageEditor.languageZh": "Chinesisch (vereinfacht)",
   "statusPageEditor.languageZhTw": "Chinesisch (traditionell, Taiwan)",

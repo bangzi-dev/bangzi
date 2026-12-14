@@ -228,7 +228,7 @@ func TestPageLanguageSwitcher(t *testing.T) {
 	}
 	// The switcher leads with auto, labelled in the language this response
 	// renders in (Japanese here), ahead of every concrete language.
-	if !strings.Contains(body, `<a href="?lang=auto" lang="auto">ブラウザに合わせる</a>`) {
+	if !strings.Contains(body, `<a href="?lang=auto" lang="auto">デフォルト</a>`) {
 		t.Errorf("the switcher should offer auto back to the browser language: %s", body[:min(len(body), 1200)])
 	}
 	if auto, en := strings.Index(body, `href="?lang=auto"`), strings.Index(body, `href="?lang=en"`); auto < 0 || en < 0 || auto > en {
