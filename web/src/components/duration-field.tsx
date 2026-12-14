@@ -192,6 +192,12 @@ export function DurationField({
           </SelectContent>
         </Select>
       </div>
+      {invalid ? (
+        <FieldErrorMessage>{invalid}</FieldErrorMessage>
+      ) : warning ? (
+        <p className="text-xs leading-normal text-amber-700 dark:text-amber-400">{warning}</p>
+      ) : null}
+      {description && !invalid ? <FieldDescription>{description}</FieldDescription> : null}
       {presets && presets.length > 0 ? (
         <div className="flex flex-wrap gap-1">
           {presets.map((preset) => (
@@ -208,15 +214,6 @@ export function DurationField({
             </Button>
           ))}
         </div>
-      ) : null}
-      {invalid ? (
-        <FieldErrorMessage>{invalid}</FieldErrorMessage>
-      ) : warning ? (
-        <p className="text-xs leading-normal text-amber-700 dark:text-amber-400">{warning}</p>
-      ) : null}
-      {description ? <FieldDescription>{description}</FieldDescription> : null}
-      {total !== null && total > 0 && !invalid ? (
-        <FieldDescription>{t("monitors.durationEquals", { duration: formatDuration(total, locale) })}</FieldDescription>
       ) : null}
     </Field>
   );

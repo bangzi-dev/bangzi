@@ -2,6 +2,8 @@ export type Route =
   | { name: "overview" }
   | { name: "monitors" }
   | { name: "monitor"; id: number }
+  | { name: "monitor-new"; kind?: string; cloneId?: number }
+  | { name: "monitor-edit"; id: number }
   | { name: "channels" }
   | { name: "plugins" }
   | { name: "probes" }
@@ -22,9 +24,24 @@ const STATIC: Record<string, Route["name"]> = {
   "/settings": "settings",
 };
 
+const MONITOR_KINDS = ["http", "tcp", "icmp", "dns", "push", "plugin"];
+
 export function parseRoute(hash: string): Route {
-  const path = hash.replace(/^#/, "").split("?")[0] ?? "";
+  const raw = hash.replace(/^#/, "");
+  const queryIndex = raw.indexOf("?");
+  const path = queryIndex >= 0 ? raw.slice(0, queryIndex) : raw;
+  const query = new URLSearchParams(queryIndex >= 0 ? raw.slice(queryIndex + 1) : "");
   if (path in STATIC) return { name: STATIC[path] } as Route;
+  if (path === "/monitors/new") {
+    const route: Route = { name: "monitor-new" };
+    const kind = query.get("kind");
+    if (kind && MONITOR_KINDS.includes(kind)) route.kind = kind;
+    const clone = Number(query.get("clone"));
+    if (Number.isInteger(clone) && clone > 0) route.cloneId = clone;
+    return route;
+  }
+  const monitorEdit = /^\/monitors\/(\d+)\/edit$/.exec(path);
+  if (monitorEdit) return { name: "monitor-edit", id: Number(monitorEdit[1]) };
   const monitor = /^\/monitors\/(\d+)$/.exec(path);
   if (monitor) return { name: "monitor", id: Number(monitor[1]) };
   const statusPage = /^\/status-pages\/(\d+)$/.exec(path);
@@ -36,6 +53,15 @@ export function routePath(route: Route): string {
   switch (route.name) {
     case "monitor":
       return `/monitors/${route.id}`;
+    case "monitor-new": {
+      const params = new URLSearchParams();
+      if (route.cloneId !== undefined) params.set("clone", String(route.cloneId));
+      if (route.kind !== undefined) params.set("kind", route.kind);
+      const suffix = params.toString();
+      return suffix ? `/monitors/new?${suffix}` : "/monitors/new";
+    }
+    case "monitor-edit":
+      return `/monitors/${route.id}/edit`;
     case "status-page":
       return `/status-pages/${route.id}`;
     case "overview":

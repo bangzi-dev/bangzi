@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { FlaskConical, LoaderCircle } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, FlaskConical, LoaderCircle } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Field,
   FieldLabel,
@@ -17,15 +18,9 @@ import { usePluginConfigForm } from "@/lib/use-plugin-config-form";
 import { KindIcon } from "@/components/kind-icon";
 import { PluginPicker } from "@/components/plugin-picker";
 import { ErrorBlock } from "@/components/states";
+import { Panel } from "@/components/panel";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -36,16 +31,24 @@ import type { CheckOutcome, Monitor, MonitorInput, MonitorKind } from "@/lib/typ
 import { useChannelsQuery } from "@/lib/queries/channels";
 import { usePluginQuery, usePluginsQuery } from "@/lib/queries/plugins";
 import { useProbesQuery } from "@/lib/queries/probes";
+import { invalidateMonitorQueries } from "@/lib/queries/monitors";
 import { useI18n } from "@/lib/use-i18n";
+import { navigate, type Route } from "@/lib/router";
 import { parseBoundedInteger } from "@/lib/form-validation";
 import { formatDuration, formatLatency } from "@/lib/format";
 import { MONITOR_KINDS, NO_PLUGIN, monitorKindLabel } from "@/lib/kind-label";
-import { errorMessage, parseTags, toggleValue } from "@/lib/utils";
+import { cn, errorMessage, parseTags, toggleValue } from "@/lib/utils";
 import { toast } from "sonner";
 
 function quorumOf(policy: string | undefined): number | undefined {
   const match = /^quorum:(\d+)$/.exec(policy ?? "");
   return match ? Number(match[1]) : undefined;
+}
+
+/** Stored policies serialize quorum as `quorum:N`; the select works with the bare kind. */
+function policyOf(policy: string | undefined): string {
+  if (policy?.startsWith("quorum:")) return "quorum";
+  return policy === "all" || policy === "any" ? policy : "any";
 }
 
 // Duration bounds mirror the server (internal/server/api_monitors.go) so the
@@ -115,33 +118,136 @@ function NumberField({
   );
 }
 
-function FormSection({ title, children }: { title: string; children: ReactNode }) {
+/**
+ * A card that can fold away, showing a one-line summary of its current
+ * values while collapsed. Optional sections (locations, notifications,
+ * timing, other) start folded at their defaults; required/core sections stay expanded
+ * via FormSection. Callers own the open state so non-default stored
+ * values and errors can force a section open.
+ */
+function CollapsibleCard({
+  id,
+  title,
+  summary,
+  open,
+  onOpenChange,
+  children,
+}: {
+  id: string;
+  title: string;
+  summary: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}) {
   return (
-    <section className="flex flex-col gap-3">
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
-      {children}
-    </section>
+    <Panel id={id} className="scroll-mt-6 px-(--card-spacing)">
+      <Collapsible open={open} onOpenChange={onOpenChange}>
+        <CollapsibleTrigger
+          render={
+            <button
+              type="button"
+              className="flex w-full items-center justify-between gap-4 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            />
+          }
+        >
+          <span className="min-w-0">
+            <span className="block text-base font-semibold tracking-tight">{title}</span>
+            {!open ? <span className="mt-1 block truncate text-sm text-muted-foreground">{summary}</span> : null}
+          </span>
+          <ChevronDown className={cn("size-4 shrink-0 transition-transform", open && "rotate-180")} aria-hidden />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="pt-4">
+          <div className="flex flex-col gap-4">{children}</div>
+        </CollapsibleContent>
+      </Collapsible>
+    </Panel>
   );
 }
 
+/** One task-sized section of the page: a titled card, not a flat heading. */
+function FormSection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <Panel id={id} className="scroll-mt-6 px-(--card-spacing)">
+      <h2 className="text-base font-semibold tracking-tight">{title}</h2>
+      <div className="flex flex-col gap-4">{children}</div>
+    </Panel>
+  );
+}
+
+/**
+ * Probe/channel choice as toggle chips: at a glance the page shows what is
+ * selected, without a bordered scroll box that is taller than the choice
+ * itself. Long lists keep the searchable checklist instead of wrapping
+ * into many rows of chips.
+ */
+function OptionChips({
+  options,
+  selected,
+  emptyMessage,
+  emptyAction,
+  onToggle,
+}: {
+  options: Array<{ value: string; label: string }>;
+  selected: readonly string[];
+  emptyMessage: string;
+  emptyAction?: ReactNode;
+  onToggle: (value: string) => void;
+}) {
+  if (options.length === 0) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="text-sm text-muted-foreground">{emptyMessage}</p>
+        {emptyAction}
+      </div>
+    );
+  }
+  if (options.length > 8) {
+    return <CheckList options={options} selected={selected} emptyMessage={emptyMessage} onToggle={onToggle} />;
+  }
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {options.map((option) => {
+        const active = selected.includes(option.value);
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onToggle(option.value)}
+            className={cn(
+              "inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+              active
+                ? "border-brand/40 bg-brand-soft font-medium text-brand-ink"
+                : "border-border bg-background text-foreground/75 hover:bg-muted hover:text-foreground",
+            )}
+          >
+            {active ? <Check className="size-3.5 shrink-0" aria-hidden /> : null}
+            <span className="truncate">{option.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function scrollToSection(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 export function MonitorForm({
-  open,
-  onOpenChange,
   monitor,
   cloneFrom,
   presetKind,
-  onSaved,
 }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
   monitor?: Monitor;
   /** Seeds a new monitor from an existing one's settings (without its secrets or push token). */
   cloneFrom?: Monitor;
   /** Pre-selects the type when creating a monitor; ignored when editing. */
   presetKind?: MonitorKind;
-  onSaved: () => void;
 }) {
   const { t, locale } = useI18n();
+  const queryClient = useQueryClient();
   const source = monitor ?? cloneFrom;
   const [name, setName] = useState(monitor?.name ?? (cloneFrom ? `${cloneFrom.name}${t("monitors.cloneSuffix")}` : ""));
   const [kind, setKind] = useState<MonitorKind>(source?.kind ?? presetKind ?? "http");
@@ -154,7 +260,7 @@ export function MonitorForm({
   const [retries, setRetries] = useState(String(source?.retries ?? 2));
   const [retryIntervalSec, setRetryIntervalSec] = useState(String(source?.retryIntervalSec ?? 30));
   const [remindAfterMin, setRemindAfterMin] = useState(String(source?.remindAfterMin ?? 0));
-  const [policy, setPolicy] = useState(source?.probePolicy ?? "any");
+  const [policy, setPolicy] = useState(policyOf(source?.probePolicy));
   const [quorum, setQuorum] = useState(String(quorumOf(source?.probePolicy) ?? 2));
   const [tags, setTags] = useState<string[]>(source?.tags ?? []);
   const [probeIds, setProbeIds] = useState<string[]>(source?.probeIds ?? ["local"]);
@@ -168,16 +274,17 @@ export function MonitorForm({
   const [testing, setTesting] = useState(false);
   const [testOutcome, setTestOutcome] = useState<CheckOutcome | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
-  // A sub-20s interval the user touched this time opening the dialog asks
-  // once before saving; an untouched stored short interval does not nag.
+  // Null until toggled: the timing section starts collapsed at its sensible
+  // defaults and expands itself when a stored monitor carries non-default
+  // timing, mirroring the schema form's advanced-fields rule.
+  const [timingOpen, setTimingOpen] = useState<boolean | null>(null);
+  const [locationsOpen, setLocationsOpen] = useState<boolean | null>(null);
+  const [notifyOpen, setNotifyOpen] = useState<boolean | null>(null);
+  const [otherOpen, setOtherOpen] = useState<boolean | null>(null);
+  // A sub-20s interval the user touched this visit asks once before saving;
+  // an untouched stored short interval does not nag.
   const lowIntervalEdited = useRef(false);
   const lowIntervalConfirmed = useRef(false);
-  useEffect(() => {
-    if (open) {
-      lowIntervalEdited.current = false;
-      lowIntervalConfirmed.current = false;
-    }
-  }, [open]);
 
   const channelsQuery = useChannelsQuery();
   const probesQuery = useProbesQuery();
@@ -222,8 +329,18 @@ export function MonitorForm({
     channelIds,
     enabled,
   };
-  const dirtyForm = useDirtyForm(formState, submitting, () => onOpenChange(false), pluginForm.configDirty);
+  const backRoute: Route = monitor ? { name: "monitor", id: monitor.id } : { name: "monitors" };
+  const dirtyForm = useDirtyForm(formState, submitting, () => navigate(backRoute), pluginForm.configDirty);
   const requestClose = dirtyForm.requestClose;
+  // A full page has no backdrop to guard: warn on refresh/close instead.
+  useEffect(() => {
+    if (!dirtyForm.dirty) return;
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [dirtyForm.dirty]);
   // A test verdict belongs to the exact settings it ran against: changing
   // any field afterwards expires it instead of leaving a stale pass on screen.
   const formSignature = JSON.stringify(formState) + JSON.stringify(pluginForm.values);
@@ -317,6 +434,52 @@ export function MonitorForm({
   const remindSecondsValue =
     Number.isFinite(remindAmount) && remindAfterMin.trim() !== "" ? String(remindAmount * 60) : "";
 
+  // Timing lives in Advanced settings: collapsed while it holds the
+  // defaults a new monitor ships with, expanded when a stored monitor
+  // carries its own timing or a validation error needs a visible field.
+  const timingHasError = ["intervalSec", "timeoutSec", "retries", "retryIntervalSec"].some((key) => numericErrors[key]);
+  const timingIsDefault = intervalTotal === 60 && timeoutTotal === 10 && retriesAmount === 2 && retryTotal === 30;
+  const timingShown = timingHasError || (timingOpen ?? !timingIsDefault);
+  const timingSummary = [
+    `${t("monitors.interval")} ${intervalTotal !== null ? formatDuration(intervalTotal, locale) : intervalSec || "—"}`,
+    `${t("monitors.timeout")} ${timeoutTotal !== null ? formatDuration(timeoutTotal, locale) : timeoutSec || "—"}`,
+    `${t("monitors.retries")} ${retries.trim() || "0"}`,
+  ].join(" · ");
+
+  // Locations, notifications, and Other follow the same rule as timing:
+  // folded while they hold the defaults a new monitor ships with,
+  // expanded when a stored monitor carries non-default values there or
+  // a validation error needs a visible field. The summary keeps the
+  // folded state legible, so a monitor with no channel still reads as one.
+  const locationsHasError = Boolean(numericErrors.quorum);
+  const locationsIsDefault = probeIds.length === 1 && probeIds[0] === "local" && policy === "any";
+  const locationsShown = locationsHasError || (locationsOpen ?? !locationsIsDefault);
+  const locationsSummary = [
+    probeOptions
+      .filter((option) => probeIds.includes(option.value))
+      .map((option) => option.label)
+      .join(", "),
+    policyPreview,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const notifyHasError = Boolean(numericErrors.remindAfterMin);
+  const notifyIsDefault = channelIds.length === 0 && remindAmount === 0;
+  const notifyShown = notifyHasError || (notifyOpen ?? !notifyIsDefault);
+  const notifySummary = [
+    channelOptions
+      .filter((option) => channelIds.includes(Number(option.value)))
+      .map((option) => option.label)
+      .join(", "),
+    remindAmount === 0
+      ? t("monitors.remindPresetNone")
+      : `${t("monitors.remindAfter")} ${formatDuration(remindAmount * 60, locale)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const otherShown = otherOpen ?? (tags.length > 0 || !enabled);
+  const otherSummary = `${enabled ? t("monitors.enabled") : t("monitors.paused")}${tags.length > 0 ? ` · ${tags.join(", ")}` : ""}`;
+
   // Validates the whole form and builds the payload, or reports the first
   // problem on its field and returns null. Shared by save and draft-test so
   // both always test/save exactly the same configuration.
@@ -350,8 +513,8 @@ export function MonitorForm({
     if (intervalParsed === null) fieldErrors.intervalSec = rangeError(INTERVAL_MIN_SEC, INTERVAL_MAX_SEC);
     if (timeoutParsed === null) fieldErrors.timeoutSec = rangeError(TIMEOUT_MIN_SEC, TIMEOUT_MAX_SEC);
     if (retriesParsed === null) fieldErrors.retries = t("monitors.invalidNumber");
-    // With retries at 0 the retry-interval field is disabled, so its value
-    // must not block the save; the payload falls back to the interval below.
+    // With retries at 0 the retry-interval field is not rendered, so its
+    // value must not block the save; the payload falls back to the interval.
     if (retriesParsed !== 0) {
       if (retryParsed === null) fieldErrors.retryIntervalSec = rangeError(RETRY_INTERVAL_MIN_SEC, INTERVAL_MAX_SEC);
       else if (intervalParsed !== null && retryParsed > intervalParsed)
@@ -419,11 +582,10 @@ export function MonitorForm({
     setSubmitting(true);
     setError(null);
     try {
-      if (monitor) await api.updateMonitor(monitor.id, input);
-      else await api.createMonitor(input);
+      const saved = monitor ? await api.updateMonitor(monitor.id, input) : await api.createMonitor(input);
       toast(monitor ? t("monitors.updated") : t("monitors.created"));
-      onSaved();
-      onOpenChange(false);
+      await invalidateMonitorQueries(queryClient, saved.id);
+      navigate({ name: "monitor", id: saved.id });
     } catch (cause) {
       setError(cause);
     } finally {
@@ -431,338 +593,442 @@ export function MonitorForm({
     }
   };
 
+  // The rail is a plain section index: titles only, so every row has the
+  // same height. Explanations stay with their fields inside the cards.
+  const railItems = [
+    { id: "monitor-section-basic", title: t("monitors.sectionBasic") },
+    ...(pluginForm.fields.length > 0 ? [{ id: "monitor-section-config", title: t("monitors.config") }] : []),
+    {
+      id: "monitor-section-locations",
+      title: t("monitors.sectionLocations"),
+      expand: () => setLocationsOpen(true),
+    },
+    {
+      id: "monitor-section-notify",
+      title: t("channels.title"),
+      expand: () => setNotifyOpen(true),
+    },
+    {
+      id: "monitor-section-timing",
+      title: t("monitors.sectionTiming"),
+      expand: () => setTimingOpen(true),
+    },
+    { id: "monitor-section-other", title: t("monitors.sectionOther"), expand: () => setOtherOpen(true) },
+  ];
+
   return (
     <>
-      <Dialog
-        open={open}
-        onOpenChange={(next) => {
-          if (!next) requestClose();
-        }}
-      >
-        <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>{monitor ? t("monitors.edit") : t("monitors.new")}</DialogTitle>
-            <DialogDescription>{t("monitors.subtitle")}</DialogDescription>
-          </DialogHeader>
-          <form id="monitor-form" className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
-            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-1 pb-6">
-              {error ? (
-                <div ref={errorRef}>
-                  <ErrorBlock error={errorMessage(error, () => t("state.networkError"))} />
+      <form id="monitor-form" className="flex flex-col gap-6" onSubmit={submit}>
+        <div className="flex flex-col">
+          <button
+            type="button"
+            onClick={requestClose}
+            className="inline-flex items-center gap-1.5 self-start rounded-md text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <ArrowLeft className="size-4" aria-hidden />
+            {t("action.back")}
+          </button>
+          <h1 className="mt-4 text-2xl font-semibold tracking-tight">
+            {monitor ? t("monitors.edit") : t("monitors.new")}
+          </h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">{t("monitors.subtitle")}</p>
+        </div>
+
+        {error ? (
+          <div ref={errorRef}>
+            <ErrorBlock error={errorMessage(error, () => t("state.networkError"))} />
+          </div>
+        ) : null}
+
+        <div className="grid items-start gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
+          <aside className="sticky top-6 hidden pt-2 lg:block">
+            <nav className="flex flex-col gap-1">
+              {railItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    item.expand?.();
+                    scrollToSection(item.id);
+                  }}
+                  className="flex h-11 items-center rounded-lg px-3 text-left transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <span className="block text-sm font-medium">{item.title}</span>
+                </button>
+              ))}
+            </nav>
+          </aside>
+
+          <div className="flex min-w-0 flex-col gap-5">
+            <FormSection id="monitor-section-basic" title={t("monitors.sectionBasic")}>
+              <Field>
+                <FieldLabel htmlFor="monitor-name" required>
+                  {t("monitors.name")}
+                </FieldLabel>
+                <Input
+                  autoFocus={!monitor}
+                  id="monitor-name"
+                  placeholder={t("monitors.namePlaceholder")}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  required
+                />
+              </Field>
+
+              <Field>
+                <FieldLabel id="monitor-kind-label">{t("monitors.kind")}</FieldLabel>
+                <div
+                  aria-labelledby="monitor-kind-label"
+                  className="grid auto-rows-fr grid-cols-2 items-stretch gap-2 sm:grid-cols-3"
+                >
+                  {MONITOR_KINDS.map((option) => {
+                    const active = kind === option;
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setKind(option)}
+                        className={cn(
+                          "inline-flex h-full w-full items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+                          active
+                            ? "border-brand/40 bg-brand-soft font-medium text-brand-ink"
+                            : "border-border bg-background text-foreground/75 hover:bg-muted hover:text-foreground",
+                        )}
+                      >
+                        <KindIcon kind={option} />
+                        <span className="min-w-0 leading-snug">{monitorKindLabel(t, option)}</span>
+                      </button>
+                    );
+                  })}
                 </div>
+              </Field>
+
+              {kind === "plugin" ? (
+                <PluginPicker
+                  id="monitor-plugin"
+                  label={t("monitors.plugin")}
+                  value={pluginId === NO_PLUGIN ? "" : pluginId}
+                  onChange={(next) => {
+                    setPluginId(next);
+                    setPluginInvalid(false);
+                  }}
+                  plugins={checkPlugins}
+                  loading={pluginsQuery.isPending}
+                  invalid={pluginInvalid}
+                  errorText={pluginInvalid ? t("monitors.pluginRequired") : undefined}
+                  placeholder={t("monitors.selectPlugin")}
+                  emptyTitle={t("monitors.noCheckPlugins")}
+                />
               ) : null}
-              <FormSection title={t("monitors.sectionBasic")}>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field>
-                    <FieldLabel htmlFor="monitor-name" required>
-                      {t("monitors.name")}
-                    </FieldLabel>
-                    <Input
-                      autoFocus={!monitor}
-                      id="monitor-name"
-                      placeholder={t("monitors.namePlaceholder")}
-                      value={name}
-                      onChange={(event) => setName(event.target.value)}
-                      required
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="monitor-kind">{t("monitors.kind")}</FieldLabel>
-                    <Select value={kind} onValueChange={(value) => setKind(value as MonitorKind)}>
-                      <SelectTrigger id="monitor-kind">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {MONITOR_KINDS.map((option) => (
-                          <SelectItem key={option} value={option}>
-                            <span className="flex items-center gap-2">
-                              <KindIcon kind={option} />
-                              {monitorKindLabel(t, option)}
-                            </span>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                </div>
 
-                {kind === "plugin" ? (
-                  <PluginPicker
-                    id="monitor-plugin"
-                    label={t("monitors.plugin")}
-                    value={pluginId === NO_PLUGIN ? "" : pluginId}
-                    onChange={(next) => {
-                      setPluginId(next);
-                      setPluginInvalid(false);
-                    }}
-                    plugins={checkPlugins}
-                    loading={pluginsQuery.isPending}
-                    invalid={pluginInvalid}
-                    errorText={pluginInvalid ? t("monitors.pluginRequired") : undefined}
-                    placeholder={t("monitors.selectPlugin")}
-                    emptyTitle={t("monitors.noCheckPlugins")}
+              <Field>
+                <FieldLabel htmlFor="monitor-target" required={kind !== "push"}>
+                  {t("monitors.target")}
+                </FieldLabel>
+                {kind === "push" ? (
+                  <Input
+                    id="monitor-target"
+                    className="font-mono"
+                    placeholder={targetPlaceholder}
+                    value={target}
+                    readOnly
                   />
-                ) : null}
+                ) : (
+                  <Input
+                    id="monitor-target"
+                    className="font-mono"
+                    inputMode={kind === "http" ? "url" : "text"}
+                    placeholder={targetPlaceholder}
+                    value={target}
+                    onChange={(event) => setTarget(event.target.value)}
+                    required
+                  />
+                )}
+                {kind === "push" ? (
+                  <FieldDescription>{t("monitors.pushTargetHint")}</FieldDescription>
+                ) : (
+                  <>
+                    {targetWarning ? (
+                      <p className="text-xs leading-normal text-amber-700 dark:text-amber-400">{targetWarning}</p>
+                    ) : null}
+                    <FieldDescription>{t("monitors.targetHint")}</FieldDescription>
+                  </>
+                )}
+              </Field>
+            </FormSection>
 
-                <Field>
-                  <FieldLabel htmlFor="monitor-target" required={kind !== "push"}>
-                    {t("monitors.target")}
-                  </FieldLabel>
-                  {kind === "push" ? (
-                    <Input
-                      id="monitor-target"
-                      className="font-mono"
-                      placeholder={targetPlaceholder}
-                      value={target}
-                      readOnly
-                    />
-                  ) : (
-                    <Input
-                      id="monitor-target"
-                      className="font-mono"
-                      inputMode={kind === "http" ? "url" : "text"}
-                      placeholder={targetPlaceholder}
-                      value={target}
-                      onChange={(event) => setTarget(event.target.value)}
-                      required
-                    />
-                  )}
-                  {kind === "push" ? (
-                    <FieldDescription>{t("monitors.pushTargetHint")}</FieldDescription>
-                  ) : (
-                    <>
-                      {targetWarning ? (
-                        <p className="text-xs leading-normal text-amber-700 dark:text-amber-400">{targetWarning}</p>
-                      ) : null}
-                      <FieldDescription>{t("monitors.targetHint")}</FieldDescription>
-                    </>
-                  )}
-                </Field>
+            {pluginForm.fields.length > 0 ? (
+              <FormSection id="monitor-section-config" title={t("monitors.config")}>
+                <SchemaForm
+                  fields={pluginForm.fields}
+                  values={pluginForm.values}
+                  errors={pluginForm.errors}
+                  idPrefix="monitor-config"
+                  columns
+                  onChange={pluginForm.onChange}
+                />
               </FormSection>
+            ) : null}
 
-              {pluginForm.fields.length > 0 ? (
-                <FormSection title={t("monitors.config")}>
-                  <SchemaForm
-                    fields={pluginForm.fields}
-                    values={pluginForm.values}
-                    errors={pluginForm.errors}
-                    idPrefix="monitor-config"
-                    onChange={pluginForm.onChange}
-                  />
-                </FormSection>
-              ) : null}
+            <CollapsibleCard
+              id="monitor-section-locations"
+              title={t("monitors.sectionLocations")}
+              summary={locationsSummary}
+              open={locationsShown}
+              onOpenChange={setLocationsOpen}
+            >
+              <Field>
+                <FieldLabel className="sr-only">{t("monitors.probes")}</FieldLabel>
+                <OptionChips
+                  options={probeOptions}
+                  selected={probeIds}
+                  emptyMessage={t("state.empty")}
+                  onToggle={(value) => setProbeIds((current) => toggleValue(current, value))}
+                />
+                <FieldDescription>{t("monitors.probesHint")}</FieldDescription>
+              </Field>
 
-              <FormSection title={t("monitors.sectionTiming")}>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  <DurationField
-                    id="monitor-interval"
-                    label={t("monitors.interval")}
-                    value={intervalSec}
-                    invalid={numericErrors.intervalSec}
-                    warning={lowIntervalWarning}
-                    description={rangeDescription(INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)}
-                    presets={[60, 300, 1800, 3600, 86400].map((seconds) => ({ seconds }))}
-                    onChange={handleIntervalChange}
-                  />
-                  <DurationField
-                    id="monitor-timeout"
-                    label={t("monitors.timeout")}
-                    value={timeoutSec}
-                    units={["second", "minute"]}
-                    invalid={numericErrors.timeoutSec}
-                    warning={timeoutWarning}
-                    description={rangeDescription(TIMEOUT_MIN_SEC, TIMEOUT_MAX_SEC)}
-                    presets={[10, 30, 60, 300].map((seconds) => ({ seconds }))}
-                    onChange={setTimeoutSec}
-                  />
-                  <NumberField
-                    id="monitor-retries"
-                    label={t("monitors.retries")}
-                    value={retries}
-                    min={0}
-                    errorText={numericErrors.retries}
-                    onChange={setRetries}
-                  />
+              <Field>
+                <FieldLabel htmlFor="monitor-policy">{t("monitors.probePolicy")}</FieldLabel>
+                <Select value={policy} onValueChange={(value) => value && setPolicy(value)}>
+                  <SelectTrigger id="monitor-policy">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="any">{t("monitors.policyAny")}</SelectItem>
+                    <SelectItem value="all">{t("monitors.policyAll")}</SelectItem>
+                    <SelectItem value="quorum">{t("monitors.policyQuorum")}</SelectItem>
+                  </SelectContent>
+                </Select>
+                {policy === "quorum" ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">{t("monitors.policyQuorumLabel")}</span>
+                    <Input
+                      id="monitor-quorum"
+                      aria-label={t("monitors.policyQuorumCount")}
+                      className="w-20"
+                      type="number"
+                      inputMode="numeric"
+                      min={2}
+                      placeholder="2"
+                      aria-invalid={numericErrors.quorum ? true : undefined}
+                      value={quorum}
+                      onChange={(event) => setQuorum(event.target.value)}
+                    />
+                    {numericErrors.quorum ? <FieldErrorMessage>{t("monitors.invalidNumber")}</FieldErrorMessage> : null}
+                  </div>
+                ) : null}
+                <FieldDescription>{policyPreview}</FieldDescription>
+              </Field>
+            </CollapsibleCard>
+
+            <CollapsibleCard
+              id="monitor-section-notify"
+              title={t("channels.title")}
+              summary={notifySummary}
+              open={notifyShown}
+              onOpenChange={setNotifyOpen}
+            >
+              <Field>
+                <FieldLabel className="sr-only">{t("monitors.channels")}</FieldLabel>
+                <OptionChips
+                  options={channelOptions}
+                  selected={channelIds.map(String)}
+                  emptyMessage={t("channels.noChannels")}
+                  emptyAction={
+                    <a
+                      href="#/channels"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-sm font-medium text-brand-ink underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                    >
+                      {t("channels.new")}
+                    </a>
+                  }
+                  onToggle={(value) => setChannelIds((current) => toggleValue(current, Number(value)))}
+                />
+                <FieldDescription>{t("monitors.channelsHint")}</FieldDescription>
+              </Field>
+
+              <DurationField
+                id="monitor-remind"
+                label={t("monitors.remindAfter")}
+                value={remindSecondsValue}
+                units={["minute", "hour", "day"]}
+                invalid={numericErrors.remindAfterMin}
+                description={t("monitors.remindAfterHint")}
+                presets={[
+                  { seconds: 0, label: t("monitors.remindPresetNone") },
+                  { seconds: 3600 },
+                  { seconds: 21600 },
+                  { seconds: 86400 },
+                ]}
+                onChange={(seconds) => setRemindAfterMin(seconds === "" ? "" : String(Number(seconds) / 60))}
+              />
+            </CollapsibleCard>
+
+            <CollapsibleCard
+              id="monitor-section-timing"
+              title={t("monitors.sectionTiming")}
+              summary={timingSummary}
+              open={timingShown}
+              onOpenChange={setTimingOpen}
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <DurationField
+                  id="monitor-interval"
+                  label={t("monitors.interval")}
+                  value={intervalSec}
+                  invalid={numericErrors.intervalSec}
+                  warning={lowIntervalWarning}
+                  description={rangeDescription(INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)}
+                  presets={[60, 300, 1800, 3600].map((seconds) => ({ seconds }))}
+                  onChange={handleIntervalChange}
+                />
+                <DurationField
+                  id="monitor-timeout"
+                  label={t("monitors.timeout")}
+                  value={timeoutSec}
+                  units={["second", "minute"]}
+                  invalid={numericErrors.timeoutSec}
+                  warning={timeoutWarning}
+                  description={rangeDescription(TIMEOUT_MIN_SEC, TIMEOUT_MAX_SEC)}
+                  onChange={setTimeoutSec}
+                />
+                <NumberField
+                  id="monitor-retries"
+                  label={t("monitors.retries")}
+                  value={retries}
+                  min={0}
+                  errorText={numericErrors.retries}
+                  onChange={setRetries}
+                />
+                {!retryDisabled ? (
                   <DurationField
                     id="monitor-retry-interval"
                     label={t("monitors.retryInterval")}
                     value={retryIntervalSec}
                     invalid={numericErrors.retryIntervalSec}
                     warning={retryLowWarning}
-                    disabled={retryDisabled}
-                    description={
-                      retryDisabled
-                        ? t("monitors.retryIntervalDisabledHint")
-                        : rangeDescription(RETRY_INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)
-                    }
-                    presets={[30, 60, 300]
-                      .filter((seconds) => seconds <= (intervalTotal ?? INTERVAL_MAX_SEC))
-                      .map((seconds) => ({ seconds }))}
+                    description={rangeDescription(RETRY_INTERVAL_MIN_SEC, INTERVAL_MAX_SEC)}
                     onChange={handleRetryIntervalChange}
                   />
-                  <DurationField
-                    id="monitor-remind"
-                    label={t("monitors.remindAfter")}
-                    value={remindSecondsValue}
-                    units={["minute", "hour", "day"]}
-                    invalid={numericErrors.remindAfterMin}
-                    description={t("monitors.remindAfterHint")}
-                    presets={[
-                      { seconds: 0, label: t("monitors.remindPresetNone") },
-                      { seconds: 3600 },
-                      { seconds: 21600 },
-                      { seconds: 86400 },
-                    ]}
-                    className="col-span-2 sm:col-span-1"
-                    onChange={(seconds) => setRemindAfterMin(seconds === "" ? "" : String(Number(seconds) / 60))}
-                  />
-                  <Field className="col-span-2 sm:col-span-1">
-                    <FieldLabel htmlFor="monitor-policy">{t("monitors.probePolicy")}</FieldLabel>
-                    <Select value={policy} onValueChange={(value) => value && setPolicy(value)}>
-                      <SelectTrigger id="monitor-policy">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="any">{t("monitors.policyAny")}</SelectItem>
-                        <SelectItem value="all">{t("monitors.policyAll")}</SelectItem>
-                        <SelectItem value="quorum">{t("monitors.policyQuorum")}</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    {policy === "quorum" ? (
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-muted-foreground">{t("monitors.policyQuorumLabel")}</span>
-                        <Input
-                          id="monitor-quorum"
-                          aria-label={t("monitors.policyQuorumCount")}
-                          className="w-20"
-                          type="number"
-                          inputMode="numeric"
-                          min={2}
-                          placeholder="2"
-                          aria-invalid={numericErrors.quorum ? true : undefined}
-                          value={quorum}
-                          onChange={(event) => setQuorum(event.target.value)}
-                        />
-                        {numericErrors.quorum ? (
-                          <FieldErrorMessage>{t("monitors.invalidNumber")}</FieldErrorMessage>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    <FieldDescription>{policyPreview}</FieldDescription>
-                  </Field>
-                </div>
-              </FormSection>
-
-              <FormSection title={t("monitors.sectionDelivery")}>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field>
-                    <FieldLabel>{t("monitors.probes")}</FieldLabel>
-                    <CheckList
-                      options={probeOptions}
-                      selected={probeIds}
-                      emptyMessage={t("state.empty")}
-                      onToggle={(value) => setProbeIds((current) => toggleValue(current, value))}
-                    />
-                    <FieldDescription>{t("monitors.probesHint")}</FieldDescription>
-                  </Field>
-                  <Field>
-                    <FieldLabel>{t("monitors.channels")}</FieldLabel>
-                    <CheckList
-                      options={channelOptions}
-                      selected={channelIds.map(String)}
-                      emptyMessage={t("channels.noChannels")}
-                      onToggle={(value) => setChannelIds((current) => toggleValue(current, Number(value)))}
-                    />
-                    <FieldDescription>{t("monitors.channelsHint")}</FieldDescription>
-                  </Field>
-                </div>
-              </FormSection>
-
-              <FormSection title={t("monitors.sectionOther")}>
-                <TagsField
-                  id="monitor-tags"
-                  label={t("monitors.tags")}
-                  value={tags}
-                  placeholder={t("monitors.tagsPlaceholder")}
-                  description={t("monitors.tagsHint")}
-                  onChange={setTags}
-                />
-
-                <Field orientation="horizontal" className="border-t pt-3">
-                  <FieldContent>
-                    <FieldLabel htmlFor="monitor-enabled">{t("monitors.enabled")}</FieldLabel>
-                  </FieldContent>
-                  <Switch
-                    id="monitor-enabled"
-                    aria-label={t("monitors.enabled")}
-                    checked={enabled}
-                    onCheckedChange={setEnabled}
-                  />
-                </Field>
-              </FormSection>
-            </div>
-            {testOutcome || testError ? (
-              <div className="border-t px-1 pt-3 pb-3" role="status">
-                {testError ? (
-                  <p className="text-sm text-destructive">{testError}</p>
-                ) : testOutcome ? (
-                  <p className="text-sm">
-                    <span
-                      className={
-                        testOutcome.ok
-                          ? "font-medium text-emerald-700 dark:text-emerald-400"
-                          : "font-medium text-destructive"
-                      }
-                    >
-                      {testOutcome.ok ? t("monitors.testPassed") : t("monitors.testFailed")}
-                    </span>
-                    {testOutcome.statusCode !== undefined ? (
-                      <span className="text-muted-foreground"> · HTTP {testOutcome.statusCode}</span>
-                    ) : null}
-                    {testOutcome.latencyMs > 0 ? (
-                      <span className="text-muted-foreground"> · {formatLatency(testOutcome.latencyMs)}</span>
-                    ) : null}
-                    {testOutcome.message ? (
-                      <span className="text-muted-foreground"> · {testOutcome.message}</span>
-                    ) : null}
-                    {testOutcome.warning ? (
-                      <span className="text-amber-700 dark:text-amber-400"> · {testOutcome.warning}</span>
-                    ) : null}
-                  </p>
                 ) : null}
               </div>
-            ) : null}
-            <DialogFooter>
-              {kind !== "push" ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full sm:mr-auto sm:w-auto"
-                  title={t("monitors.testCheckHint")}
-                  disabled={testing || submitting}
-                  onClick={() => void runTest()}
+            </CollapsibleCard>
+
+            <CollapsibleCard
+              id="monitor-section-other"
+              title={t("monitors.sectionOther")}
+              summary={otherSummary}
+              open={otherShown}
+              onOpenChange={setOtherOpen}
+            >
+              <TagsField
+                id="monitor-tags"
+                label={t("monitors.tags")}
+                value={tags}
+                placeholder={t("monitors.tagsPlaceholder")}
+                description={t("monitors.tagsHint")}
+                onChange={setTags}
+              />
+
+              <Field orientation="horizontal" className="border-t pt-3">
+                <FieldContent>
+                  <FieldLabel htmlFor="monitor-enabled">{t("monitors.enabled")}</FieldLabel>
+                </FieldContent>
+                <Switch
+                  id="monitor-enabled"
+                  aria-label={t("monitors.enabled")}
+                  checked={enabled}
+                  onCheckedChange={setEnabled}
+                />
+              </Field>
+            </CollapsibleCard>
+          </div>
+        </div>
+
+        {/* Full-bleed sticky bar: the negative margins cancel AppShell's main padding
+            (px-4 sm:px-6 lg:px-10 / py-6 lg:py-8 in app-shell.tsx) so the bar spans the
+            viewport width and, via -mb-*, also sits flush at the viewport bottom once
+            the page end returns it to flow. Keep both in sync if the shell padding changes. */}
+        <div className="sticky bottom-0 z-10 -mx-4 -mb-6 flex h-16 items-center border-t border-border/60 bg-background/95 px-4 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-10 lg:-mb-8 lg:px-10">
+          {testOutcome || testError ? (
+            <div
+              role="status"
+              className="pointer-events-none absolute inset-x-4 bottom-full mb-2 min-w-0 sm:inset-x-6 lg:pointer-events-auto lg:static lg:mb-0 lg:mr-2 lg:flex-1 lg:pl-[264px]"
+            >
+              {testError ? (
+                <p
+                  className="line-clamp-2 w-fit max-w-full rounded-lg border border-border bg-card px-3 py-1.5 text-sm text-destructive shadow-sm lg:truncate lg:border-0 lg:bg-transparent lg:px-0 lg:py-0 lg:shadow-none"
+                  title={testError}
                 >
-                  {testing ? <LoaderCircle className="animate-spin" /> : <FlaskConical />}
-                  {testing ? t("monitors.testing") : t("monitors.testCheck")}
-                </Button>
+                  {testError}
+                </p>
+              ) : testOutcome ? (
+                <p className="line-clamp-2 w-fit max-w-full rounded-lg border border-border bg-card px-3 py-1.5 text-sm shadow-sm lg:truncate lg:border-0 lg:bg-transparent lg:px-0 lg:py-0 lg:shadow-none">
+                  <span
+                    className={
+                      testOutcome.ok
+                        ? "font-medium text-emerald-700 dark:text-emerald-400"
+                        : "font-medium text-destructive"
+                    }
+                  >
+                    {testOutcome.ok ? t("monitors.testPassed") : t("monitors.testFailed")}
+                  </span>
+                  {testOutcome.statusCode !== undefined ? (
+                    <span className="text-muted-foreground"> · HTTP {testOutcome.statusCode}</span>
+                  ) : null}
+                  {testOutcome.latencyMs > 0 ? (
+                    <span className="text-muted-foreground"> · {formatLatency(testOutcome.latencyMs)}</span>
+                  ) : null}
+                  {testOutcome.message ? <span className="text-muted-foreground"> · {testOutcome.message}</span> : null}
+                  {testOutcome.warning ? (
+                    <span className="text-amber-700 dark:text-amber-400"> · {testOutcome.warning}</span>
+                  ) : null}
+                </p>
               ) : null}
-              <Button type="button" variant="outline" disabled={submitting} onClick={requestClose}>
-                {t("action.cancel")}
+            </div>
+          ) : null}
+          <div className={cn("flex flex-1 items-center gap-2", !testOutcome && !testError && "lg:pl-[264px]")}>
+            {kind !== "push" ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="mr-auto"
+                title={t("monitors.testCheckHint")}
+                disabled={testing || submitting}
+                onClick={() => void runTest()}
+              >
+                {testing ? <LoaderCircle className="animate-spin" /> : <FlaskConical />}
+                {testing ? t("monitors.testing") : t("monitors.testCheck")}
               </Button>
-              <Button type="submit" disabled={submitting}>
-                {submitting ? (
-                  <>
-                    <LoaderCircle className="animate-spin" />
-                    {t("action.save")}
-                  </>
-                ) : (
-                  t("action.save")
-                )}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              className={kind === "push" ? "ml-auto" : undefined}
+              disabled={submitting}
+              onClick={requestClose}
+            >
+              {t("action.cancel")}
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? (
+                <>
+                  <LoaderCircle className="animate-spin" />
+                  {t("action.save")}
+                </>
+              ) : monitor ? (
+                t("action.save")
+              ) : (
+                t("monitors.new")
+              )}
+            </Button>
+          </div>
+        </div>
+      </form>
       <DiscardChangesDialog
         open={dirtyForm.confirmOpen}
         onConfirm={dirtyForm.confirmDiscard}

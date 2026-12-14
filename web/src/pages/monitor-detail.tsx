@@ -1,7 +1,7 @@
 import { ChevronRight, MoreHorizontal, Pause, Pencil, Play, Send, ShieldAlert } from "lucide-react";
 import { Area, ComposedChart, CartesianGrid, ReferenceArea, Scatter, XAxis, YAxis } from "recharts";
 import { useMemo, useRef, useState } from "react";
-import { MonitorForm } from "@/components/monitor-form";
+import { navigate } from "@/lib/router";
 import { Panel } from "@/components/panel";
 import { EmptyBlock, ErrorBlock, LoadingBlock } from "@/components/states";
 import { StatusBadge, StatusDot } from "@/components/status-badge";
@@ -149,7 +149,6 @@ export function MonitorDetailPage({ id }: { id: number }) {
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [appliedRange, setAppliedRange] = useState<{ from?: string; to?: string }>({});
-  const [formOpen, setFormOpen] = useState(false);
   const [testBusy, setTestBusy] = useState(false);
   const [toggleBusy, setToggleBusy] = useState(false);
   const [rangeError, setRangeError] = useState(false);
@@ -329,7 +328,7 @@ export function MonitorDetailPage({ id }: { id: number }) {
 
           {monitor ? (
             <div className="flex shrink-0 flex-wrap items-center gap-2 pt-1">
-              <Button size="sm" onClick={() => setFormOpen(true)}>
+              <Button size="sm" onClick={() => navigate({ name: "monitor-edit", id: monitor.id })}>
                 <Pencil />
                 {t("monitors.configure")}
               </Button>
@@ -734,15 +733,6 @@ export function MonitorDetailPage({ id }: { id: number }) {
             </Panel>
           </div>
         </>
-      ) : null}
-
-      {formOpen && monitor ? (
-        <MonitorForm
-          open={formOpen}
-          onOpenChange={setFormOpen}
-          monitor={monitor}
-          onSaved={() => void invalidateMonitorQueries(queryClient, id)}
-        />
       ) : null}
     </>
   );

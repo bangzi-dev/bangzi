@@ -38,7 +38,8 @@ const NAV: ReadonlyArray<{ route: Route; label: TranslationKey; icon: typeof Act
 ];
 
 function isActive(current: Route, target: Route): boolean {
-  if (current.name === "monitor") return target.name === "monitors";
+  if (current.name === "monitor" || current.name === "monitor-new" || current.name === "monitor-edit")
+    return target.name === "monitors";
   if (current.name === "status-page") return target.name === "status-pages";
   return current.name === target.name;
 }
