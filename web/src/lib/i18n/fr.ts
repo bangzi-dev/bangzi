@@ -440,6 +440,7 @@ export const fr: Record<TranslationKey, string> = {
 
   "theme.toggle": "Basculer le schéma de couleurs",
   "lang.toggle": "Changer de langue",
+  "lang.auto": "Par défaut",
 
   "statusPages.title": "Pages de statut",
   "statusPages.subtitle": "Pages publiques que vous publiez, une par audience.",
@@ -478,7 +479,7 @@ export const fr: Record<TranslationKey, string> = {
   "statusPageEditor.markdownHint": "Markdown est pris en charge.",
   "statusPageEditor.footer": "Pied de page",
   "statusPageEditor.language": "Langue de la page",
-  "statusPageEditor.languageAuto": "Suivre le visiteur (automatique)",
+  "statusPageEditor.languageAuto": "Par défaut",
   "statusPageEditor.languageEn": "Anglais",
   "statusPageEditor.languageZh": "Chinois (simplifié)",
   "statusPageEditor.languageZhTw": "Chinois (traditionnel, Taïwan)",
@@ -489,8 +490,7 @@ export const fr: Record<TranslationKey, string> = {
   "statusPageEditor.languageEs": "Espagnol",
   "statusPageEditor.languageKo": "Coréen",
   "statusPageEditor.languageRu": "Russe",
-  "statusPageEditor.languageHint":
-    "« Automatique » lit l’en-tête Accept-Language du visiteur. Épingler une langue la fait primer.",
+  "statusPageEditor.languageHint": "Par défaut suit la langue du navigateur du visiteur.",
   "statusPageEditor.rssTitle": "Titre du flux",
   "statusPageEditor.rssTitleHint": "Par défaut : le titre de la page.",
   "statusPageEditor.published": "Publier cette page",

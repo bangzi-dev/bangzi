@@ -439,6 +439,7 @@ export const ja: Record<TranslationKey, string> = {
 
   "theme.toggle": "カラースキームを切り替え",
   "lang.toggle": "言語を切り替え",
+  "lang.auto": "デフォルト",
 
   "statusPages.title": "ステータスページ",
   "statusPages.subtitle": "オーディエンスごとに公開するパブリックページです。",
@@ -477,7 +478,7 @@ export const ja: Record<TranslationKey, string> = {
   "statusPageEditor.markdownHint": "Markdown に対応しています。",
   "statusPageEditor.footer": "フッター",
   "statusPageEditor.language": "ページの言語",
-  "statusPageEditor.languageAuto": "訪問者に合わせる（自動）",
+  "statusPageEditor.languageAuto": "デフォルト",
   "statusPageEditor.languageEn": "英語",
   "statusPageEditor.languageZh": "簡体字中国語",
   "statusPageEditor.languageZhTw": "繁体字中国語（台湾）",
@@ -488,8 +489,7 @@ export const ja: Record<TranslationKey, string> = {
   "statusPageEditor.languageEs": "スペイン語",
   "statusPageEditor.languageKo": "韓国語",
   "statusPageEditor.languageRu": "ロシア語",
-  "statusPageEditor.languageHint":
-    "「自動」は訪問者の Accept-Language ヘッダーを読み取ります。言語を固定するとそれが優先されます。",
+  "statusPageEditor.languageHint": "デフォルトは訪問者のブラウザ言語に従います。",
   "statusPageEditor.rssTitle": "フィードのタイトル",
   "statusPageEditor.rssTitleHint": "デフォルトはページタイトルです。",
   "statusPageEditor.published": "このページを公開",

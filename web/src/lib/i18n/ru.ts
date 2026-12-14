@@ -447,6 +447,7 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
 
   "theme.toggle": "Переключить цветовую схему",
   "lang.toggle": "Сменить язык",
+  "lang.auto": "По умолчанию",
 
   "statusPages.title": "Страницы статуса",
   "statusPages.subtitle": "Публичные страницы, которые вы публикуете, по одной на аудиторию.",
@@ -487,7 +488,7 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "statusPageEditor.markdownHint": "Markdown поддерживается.",
   "statusPageEditor.footer": "Подвал",
   "statusPageEditor.language": "Язык страницы",
-  "statusPageEditor.languageAuto": "Следовать за посетителем (авто)",
+  "statusPageEditor.languageAuto": "По умолчанию",
   "statusPageEditor.languageEn": "Английский",
   "statusPageEditor.languageZh": "Китайский (упрощённый)",
   "statusPageEditor.languageZhTw": "Китайский (традиционный, Тайвань)",
@@ -498,8 +499,7 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "statusPageEditor.languageEs": "Испанский",
   "statusPageEditor.languageKo": "Корейский",
   "statusPageEditor.languageRu": "Русский",
-  "statusPageEditor.languageHint":
-    "«Авто» читает заголовок Accept-Language посетителя. Закреплённый язык переопределяет его.",
+  "statusPageEditor.languageHint": "По умолчанию следует языку браузера посетителя.",
   "statusPageEditor.rssTitle": "Заголовок ленты",
   "statusPageEditor.rssTitleHint": "По умолчанию — заголовок страницы.",
   "statusPageEditor.published": "Опубликовать эту страницу",
