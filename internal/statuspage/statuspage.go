@@ -486,10 +486,16 @@ func explicitLanguage(req *http.Request) (Language, bool) {
 }
 
 // rememberLanguage stores an explicit ?lang= choice so later visits without
-// the parameter keep it. Cookie-sourced choices are not rewritten: the
-// cookie already carries them, and refreshing its age on every page view
-// would keep a choice alive that the visitor may have long abandoned.
+// the parameter keep it, and clears that cookie again on ?lang=auto, which
+// is the visitor handing the choice back to the browser language. Cookie-
+// sourced choices are not rewritten: the cookie already carries them, and
+// refreshing its age on every page view would keep a choice alive that the
+// visitor may have long abandoned.
 func rememberLanguage(w http.ResponseWriter, req *http.Request) {
+	if requestedAuto(req) {
+		clearLanguageCookie(w)
+		return
+	}
 	choice, ok := explicitLanguage(req)
 	if !ok {
 		return
@@ -507,24 +513,52 @@ func rememberLanguage(w http.ResponseWriter, req *http.Request) {
 	})
 }
 
+// requestedAuto reports a visitor explicitly asking for automatic language
+// selection. An absent parameter also parses to auto, so it must be ruled
+// out first: only a submitted ?lang=auto clears a remembered choice.
+func requestedAuto(req *http.Request) bool {
+	if strings.TrimSpace(req.URL.Query().Get("lang")) == "" {
+		return false
+	}
+	choice, err := ParseLanguage(req.URL.Query().Get("lang"))
+	return err == nil && choice == LanguageAuto
+}
+
+func clearLanguageCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     languageCookie,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
 // languageOptions lists every language the switcher offers, marking the one
 // this response renders in. Each option links to the same page in that
 // language, carrying the history cursor along so switching does not jump
 // back to the newest page. The href is query-only, so it resolves against
-// whatever path served the page, custom domains included.
+// whatever path served the page, custom domains included. The auto entry
+// comes first and is never the marked one: a response always renders in a
+// concrete language, so the current marker stays on that language while
+// auto remains the way back to following the browser.
 func languageOptions(current Language, before string) []LanguageOption {
-	options := make([]LanguageOption, 0, len(Languages())-1)
+	options := make([]LanguageOption, 0, len(Languages()))
 	for _, language := range Languages() {
-		if language == LanguageAuto {
-			continue
-		}
 		query := "lang=" + string(language)
 		if before != "" {
 			query = "before=" + url.QueryEscape(before) + "&" + query
 		}
+		name := languageNames[language]
+		if language == LanguageAuto {
+			// Auto has no endonym; its label is written in the language this
+			// response renders in, from that language's catalog.
+			name = current.text("languageAuto")
+		}
 		options = append(options, LanguageOption{
 			Code:    string(language),
-			Name:    languageNames[language],
+			Name:    name,
 			Current: language == current,
 			Href:    "?" + query,
 		})

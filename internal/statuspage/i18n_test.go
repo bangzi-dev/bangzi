@@ -132,7 +132,9 @@ func TestCatalogCoversEveryTemplateString(t *testing.T) {
 	// The status words are reached through statusKey, so they are in the
 	// catalog without appearing as literals; poweredBy is likewise reached
 	// through the PoweredBy method, which inserts the brand link.
-	for _, key := range []string{"statusUp", "statusDown", "statusDegraded", "statusPending", "statusMaintenance", "statusPaused", "poweredBy"} {
+	// languageAuto never appears in the template either: languageOptions
+	// labels the switcher's auto entry from the current catalog in Go.
+	for _, key := range []string{"statusUp", "statusDown", "statusDegraded", "statusPending", "statusMaintenance", "statusPaused", "poweredBy", "languageAuto"} {
 		used[key] = true
 	}
 
@@ -224,6 +226,14 @@ func TestPageLanguageSwitcher(t *testing.T) {
 			t.Errorf("the switcher is missing %s", option)
 		}
 	}
+	// The switcher leads with auto, labelled in the language this response
+	// renders in (Japanese here), ahead of every concrete language.
+	if !strings.Contains(body, `<a href="?lang=auto" lang="auto">自動（ブラウザ）</a>`) {
+		t.Errorf("the switcher should offer auto back to the browser language: %s", body[:min(len(body), 1200)])
+	}
+	if auto, en := strings.Index(body, `href="?lang=auto"`), strings.Index(body, `href="?lang=en"`); auto < 0 || en < 0 || auto > en {
+		t.Errorf("auto should precede the concrete languages in the switcher")
+	}
 	cookie := ""
 	for _, raw := range rec.Header().Values("Set-Cookie") {
 		if strings.HasPrefix(raw, "bangzi_status_lang=ja") {
@@ -244,11 +254,44 @@ func TestPageLanguageSwitcher(t *testing.T) {
 	}
 
 	// The remembered cookie alone keeps the page in Japanese on the next
-	// visit, without any query parameter.
-	_, body = fetchWithRaw(t, f.handler, "/status/auto", "en-US,en;q=0.9",
+	// visit, without any query parameter, and is not refreshed on the way.
+	rec, body = fetchWithRaw(t, f.handler, "/status/auto", "en-US,en;q=0.9",
 		&http.Cookie{Name: "bangzi_status_lang", Value: "ja"})
 	if !strings.Contains(body, `lang="ja"`) || !strings.Contains(body, "すべてのシステムが正常に稼働しています") {
 		t.Errorf("the cookie should keep the page Japanese: %s", body[:min(len(body), 1200)])
+	}
+	for _, raw := range rec.Header().Values("Set-Cookie") {
+		if strings.HasPrefix(raw, "bangzi_status_lang=") {
+			t.Errorf("a cookie-only visit must not rewrite the remembered choice: %s", raw)
+		}
+	}
+
+	// ?lang=auto hands the choice back: it ignores the remembered cookie for
+	// this request and clears it, so later visits negotiate again. On a
+	// pinned page that means returning to the pinned language.
+	cleared := func(rec *httptest.ResponseRecorder) bool {
+		for _, raw := range rec.Header().Values("Set-Cookie") {
+			if strings.HasPrefix(raw, "bangzi_status_lang=;") && strings.Contains(raw, "Max-Age=0") {
+				return true
+			}
+		}
+		return false
+	}
+	rec, body = fetchWithRaw(t, f.handler, "/status/auto?lang=auto", "en-US,en;q=0.9",
+		&http.Cookie{Name: "bangzi_status_lang", Value: "ja"})
+	if !strings.Contains(body, `lang="en"`) || !strings.Contains(body, "All systems operational") {
+		t.Errorf("?lang=auto should ignore the remembered cookie: %s", body[:min(len(body), 1200)])
+	}
+	if !cleared(rec) {
+		t.Errorf("?lang=auto should clear the remembered choice: %v", rec.Header().Values("Set-Cookie"))
+	}
+	rec, body = fetchWithRaw(t, f.handler, "/status/pinned?lang=auto", "ja-JP",
+		&http.Cookie{Name: "bangzi_status_lang", Value: "ja"})
+	if !strings.Contains(body, `lang="en"`) || !strings.Contains(body, "All systems operational") {
+		t.Errorf("?lang=auto on a pinned page should return to the pinned language: %s", body[:min(len(body), 1200)])
+	}
+	if !cleared(rec) {
+		t.Errorf("?lang=auto on a pinned page should clear the remembered choice: %v", rec.Header().Values("Set-Cookie"))
 	}
 
 	// An explicit choice also beats a page pinned to English, while the
