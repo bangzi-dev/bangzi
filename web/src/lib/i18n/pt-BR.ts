@@ -486,7 +486,7 @@ export const ptBR: Record<TranslationKey, string> = {
   "statusPageEditor.languageKo": "Coreano",
   "statusPageEditor.languageRu": "Russo",
   "statusPageEditor.languageHint":
-    "O automático lê o cabeçalho Accept-Language do visitante. Fixar um idioma substitui isso.",
+    "O padrão lê o cabeçalho Accept-Language do visitante. Fixar um idioma substitui isso.",
   "statusPageEditor.rssTitle": "Título do feed",
   "statusPageEditor.rssTitleHint": "Padrão: título da página.",
   "statusPageEditor.published": "Publicar esta página",

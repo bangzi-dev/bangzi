@@ -500,7 +500,7 @@ export const ru: Record<TranslationKey, string> & Record<string, string> = {
   "statusPageEditor.languageKo": "Корейский",
   "statusPageEditor.languageRu": "Русский",
   "statusPageEditor.languageHint":
-    "«Авто» читает заголовок Accept-Language посетителя. Закреплённый язык переопределяет его.",
+    "«По умолчанию» читает заголовок Accept-Language посетителя. Закреплённый язык переопределяет его.",
   "statusPageEditor.rssTitle": "Заголовок ленты",
   "statusPageEditor.rssTitleHint": "По умолчанию — заголовок страницы.",
   "statusPageEditor.published": "Опубликовать эту страницу",

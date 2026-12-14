@@ -489,7 +489,7 @@ export const es: Record<TranslationKey, string> = {
   "statusPageEditor.languageKo": "Coreano",
   "statusPageEditor.languageRu": "Ruso",
   "statusPageEditor.languageHint":
-    "«Automático» lee el encabezado Accept-Language del visitante. Fijar un idioma lo sustituye.",
+    "«Predeterminado» lee el encabezado Accept-Language del visitante. Fijar un idioma lo sustituye.",
   "statusPageEditor.rssTitle": "Título del feed",
   "statusPageEditor.rssTitleHint": "Por defecto, el título de la página.",
   "statusPageEditor.published": "Publicar esta página",
